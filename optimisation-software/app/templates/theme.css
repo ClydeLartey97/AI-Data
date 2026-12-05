@@ -14,7 +14,7 @@ border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.32);transitio
 .theme-toggle input:checked+.theme-track:after{transform:translateX(16px)}
 .theme-toggle input:focus-visible+.theme-track{outline:3px solid color-mix(in srgb,var(--blue,var(--price)) 35%,transparent);outline-offset:2px}
 @media(max-width:620px){.theme-control{position:absolute;top:10px;right:10px}.theme-control>span{display:none}}
-.product-nav{display:flex!important;align-items:center;gap:3px!important;max-width:100%;
+.product-nav{display:flex!important;margin:0!important;align-items:center;gap:3px!important;max-width:100%;
 overflow-x:auto;padding:4px!important;border:1px solid var(--sep)!important;border-radius:12px!important;
 background:color-mix(in srgb,var(--card) 76%,transparent)!important;scrollbar-width:none}
 .product-nav::-webkit-scrollbar{display:none}.product-nav a{display:inline-flex;align-items:center;
@@ -24,9 +24,15 @@ font-size:12.5px!important;font-weight:620!important;text-decoration:none!import
 .product-nav a.on,.product-nav a[aria-current="page"]{color:var(--text)!important;background:var(--card)!important;
 box-shadow:0 1px 3px rgba(0,0,0,.10)!important}
 .product-nav .nav-divider{width:1px;height:20px;background:var(--sep);margin:0 2px;flex:none}
-.product-name{display:block;margin:0 0 5px;color:var(--blue,var(--price));font-size:11px;
-font-weight:750;letter-spacing:.1em;text-transform:uppercase}
 @media(max-width:620px){.product-nav{width:100%}.product-nav a{padding:7px 11px!important}}
 .page-loading{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:10003;padding:9px 14px;
 border:1px solid var(--sep);border-radius:10px;background:var(--card);color:var(--text);box-shadow:var(--shadow);
 font-size:13px}
+html{overflow-x:clip}
+.top-bar{position:sticky;top:0;z-index:50;box-sizing:border-box;height:58px;display:flex;align-items:center;
+justify-content:space-between;gap:16px;margin:0 calc(50% - 50vw);
+padding:0 max(190px,calc((100vw - 1280px)/2)) 0 max(22px,calc((100vw - 1280px)/2));
+border-bottom:1px solid var(--sep);background:color-mix(in srgb,var(--card) 90%,transparent);
+backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
+.top-bar-name{font-size:17px;font-weight:700;letter-spacing:-.02em;color:var(--text);white-space:nowrap}
+@media(max-width:860px){.top-bar{height:auto;padding:12px 58px 12px 16px;flex-direction:column;align-items:flex-start;gap:8px}}

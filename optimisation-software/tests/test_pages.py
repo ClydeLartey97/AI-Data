@@ -423,13 +423,21 @@ def test_site_declaration_page_renders_with_no_leftover_tokens():
 
 
 def test_every_page_reserves_space_for_the_appearance_control():
-    """`+` never matched: THEME_CONTROL emits a script between the two.
+    """The fixed Light/Dark toggle sits over the right end of the top bar.
 
-    The rule sat dead on every bar-style header, and a five-item nav simply
-    happened to fit. Adding a sixth exposed it by hiding two links under the
-    toggle, so the general sibling combinator is the one that must be used.
+    The shared top bar keeps 190px clear on the right so the last nav links
+    are never hidden under the toggle.
     """
     from app import decisions, site
+    from app.theme import THEME_CSS
+    assert "padding:0 max(190px," in THEME_CSS
     for page in (decisions.render(), site.render()):
-        assert "body>.theme-control~header" in page
-        assert "body>.theme-control+header" not in page
+        assert '<header class="top-bar">' in page
+
+
+def test_every_page_template_uses_the_shared_top_bar():
+    from app import template
+    for name in ("dashboard", "planner", "simulator", "workloads", "site", "decisions"):
+        page = template.load(f"{name}.html")
+        assert page.count('<header class="top-bar">') == 1, name
+        assert "product-name" not in page, name

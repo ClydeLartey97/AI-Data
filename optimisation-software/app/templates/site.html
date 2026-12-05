@@ -8,12 +8,7 @@
 --text-2:var(--muted);--sep:var(--line);--text-3:#a4a4aa;--orange:#b35300;--shadow:0 1px 3px rgba(0,0,0,.08);
 font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",Helvetica,Arial,sans-serif}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-size:14px}
-header{height:58px;padding:0 max(22px,calc((100% - 1280px)/2));display:flex;align-items:center;
-justify-content:space-between;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--card) 90%,transparent);
-position:sticky;top:0;z-index:4;backdrop-filter:blur(18px)}h1{font-size:17px;margin:0;letter-spacing:-.02em}
-body>.theme-control~header{padding-right:max(190px,calc((100% - 1280px)/2))}
-nav{display:flex;gap:4px}nav a{color:var(--muted);text-decoration:none;padding:7px 10px;border-radius:8px}
-nav a:hover,nav a.on{color:var(--text);background:var(--bg)}
+
 main{max-width:1280px;margin:auto;padding:34px 22px 60px}
 .intro h2{font-size:34px;letter-spacing:-.04em;margin:0 0 6px}
 .intro p{margin:0 0 22px;color:var(--muted);max-width:720px;line-height:1.45}
@@ -41,13 +36,12 @@ border-bottom:1px solid var(--line)}.summary div:last-child{border-bottom:0}
 .summary span{color:var(--muted)}.summary b{font-weight:600;text-align:right}
 .warn{color:var(--amber);line-height:1.5;margin:10px 0 0}
 @media(max-width:900px){.split{grid-template-columns:1fr}}
-@media(max-width:700px){header{height:auto;padding:12px 58px 12px 16px;align-items:flex-start;gap:8px;
-flex-direction:column}body>.theme-control~header{padding-right:58px}main{padding-top:24px}}
+@media(max-width:700px){main{padding-top:24px}}
 __FLEET_CSS__
 __THEME_CSS__
 </style></head>
 <body>__THEME_CONTROL__
-<header><h1>Optimisation Software</h1>__PRODUCT_NAV__</header>
+<header class="top-bar"><span class="top-bar-name">Optimisation Software</span>__PRODUCT_NAV__</header>
 <main>
 <div class="intro"><div class="eyebrow">Setup step 1</div><h2>Site setup</h2>
 <p>Enter the site once. Everything here comes from a connection agreement, a power purchase agreement or a datasheet — the software does the arithmetic and keeps the source of every figure attached to it. Generation you own or take over a dedicated wire raises how much compute can run at the same time; a contractual instrument is recorded and never powers an accelerator.</p></div>
