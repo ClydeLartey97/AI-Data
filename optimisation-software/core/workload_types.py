@@ -19,7 +19,7 @@ changes duration with price, and a test checks this.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
 from typing import Callable

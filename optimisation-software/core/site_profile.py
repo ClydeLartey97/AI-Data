@@ -21,14 +21,13 @@ from __future__ import annotations
 
 import json
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from core import generation
 from core.energy import DELIVERY_TYPES, DISPATCH_PRIORITIES, SOURCE_KINDS
-from core.renewables import solar_capacity_factor, wind_capacity_factor
 
 VERSION = "facility-energy-v1"
 

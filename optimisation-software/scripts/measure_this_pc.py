@@ -740,7 +740,7 @@ def main(argv: list[str] | None = None) -> int:
         "measurement_id": str(uuid.uuid4()),
         "status": "accepted" if validation["accepted"] else "rejected",
         "platform": "nvidia-cuda",
-        "host": host, "device": units, "summary": summary,
+        "host": host, "device_units": units, "summary": summary,
         "conditions": conditions, "validation": validation,
         "power": power, "runs": repeats,
         "captured_at": datetime.now(timezone.utc).isoformat(),
