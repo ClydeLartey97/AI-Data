@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "optimisation-software"
+dynamic = ["version"]
+description = "Decides which accelerator runs which AI workload, where and when, against measured hardware and real electricity price and carbon signals."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "Proprietary. All rights reserved." }
+authors = [{ name = "Clyde Lartey" }]
+
+# Everything else (HTTP server, JSON, SQLite) is standard library.
+dependencies = [
+    "pandas>=2.0",
+    "requests>=2.31",
+    "psutil>=5.9",
+]
+
+[project.optional-dependencies]
+# Apple Silicon benchmarking only. No wheels for other platforms.
+apple = [
+    "mlx>=0.32",
+    "mlx-lm>=0.31",
+]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+optimisation-software = "app.serve:main"
+
+[project.urls]
+Repository = "https://github.com/ClydeLartey97/AI-Data"
+
+[tool.setuptools]
+packages = ["adapters", "adapters.gb_sources", "adapters.gb_sources.elexon",
+            "app", "core", "hardware"]
+
+[tool.setuptools.package-data]
+app = ["templates/*"]
+
+[tool.setuptools.dynamic]
+version = { attr = "app.api.PRODUCT_VERSION" }

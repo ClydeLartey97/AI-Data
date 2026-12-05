@@ -15,9 +15,7 @@ through the GitHub account that hosts this repository.
 Third-party files remain under their own licences and are not covered by this
 notice:
 
-  - grid-aware-scheduler/app/static/vendor/klinecharts.min.js
-    KLineChart, Copyright (c) 2019 lihu, Apache License 2.0
-  - grid-aware-scheduler/tests/fixtures/redfish/
+  - optimisation-software/tests/fixtures/redfish/
     DMTF Redfish mockup data, Copyright DMTF, BSD-3-Clause
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR

@@ -1,0 +1,121 @@
+"""
+Time-series chart for grid data.
+
+Area, line, candle, bar and baseline views; wheel zoom, drag to pan,
+shift-drag box zoom; moving averages, Bollinger bands, log scale, percent
+change; a crosshair with OHLC readout; timezone switching; keyboard control;
+CSV export.
+
+Grid-specific parts:
+
+- Candles use each bucket's open, high, low and close.
+- A spread pane (high minus low per bucket) replaces volume. It shows how
+  much can be saved by moving a job within that bucket.
+- p10/p90 percentile bands instead of RSI.
+- A histogram of the series and an hour-of-day by day-of-week heatmap.
+- Zooming does not interpolate. Finer detail needs a shorter range.
+
+The markup and JavaScript are in ``app/templates/`` with ``__TOKEN__``
+placeholders rather than in an f-string, which avoids brace-escaping bugs.
+"""
+from __future__ import annotations
+
+import html
+import json
+from dataclasses import dataclass, field
+from datetime import datetime
+
+from core.resample import RANGES
+from app import template
+
+
+@dataclass
+class Band:
+    """A highlighted span - e.g. the window a job was scheduled into."""
+
+    start: datetime
+    end: datetime
+    label: str = ""
+
+
+@dataclass
+class ChartSeries:
+    key: str
+    label: str
+    unit: str
+    points: list[tuple]
+    color_var: str = "--price"
+    precision: int = 0
+    prefix: str = ""
+    bands: list = field(default_factory=list)
+    now: datetime | None = None
+
+
+def _native(series: ChartSeries) -> list[dict]:
+    """The raw half-hourly series. Bucketing happens in the page, so interval
+    and range can be set separately. A month of half-hours is about 1,400
+    points."""
+    return [{"t": int(ts.timestamp() * 1000), "v": round(v, 4)}
+            for ts, v in series.points if v is not None]
+
+
+def chart(series: ChartSeries, *, height: int = 340, default_range: str = "1W") -> str:
+    points = _native(series)
+    if not points:
+        return '<p class="empty">No data.</p>'
+
+    cid = f"ch-{series.key}"
+    pills = "".join(
+        f'<button type="button" data-r="{r.key}"'
+        f'{" class=on" if r.key == default_range else ""}>{html.escape(r.label)}</button>'
+        for r in RANGES)
+    intervals = "".join(
+        f'<button type="button" data-iv="{sec}"'
+        f'{" class=on" if sec == 0 else ""}>{html.escape(lbl)}</button>'
+        for sec, lbl in INTERVALS)
+
+    cfg = {
+        "id": cid, "height": height, "precision": series.precision,
+        "prefix": series.prefix, "unit": series.unit, "key": series.key,
+        "label": series.label, "start": default_range,
+        "ranges": {r.key: (int(r.span.total_seconds() * 1000) if r.span else None)
+                   for r in RANGES},
+        "bands": [{"a": int(b.start.timestamp() * 1000),
+                   "b": int(b.end.timestamp() * 1000), "label": b.label}
+                  for b in series.bands],
+        "now": int(series.now.timestamp() * 1000) if series.now else None,
+    }
+
+    body = template.fill(_MARKUP, {
+        "__ID__": cid,
+        "__LABEL__": html.escape(series.label),
+        "__UNIT__": html.escape(series.unit),
+        "__PILLS__": pills,
+        "__INTERVALS__": intervals,
+        "__COLOR__": series.color_var,
+        "__H__": height,
+        "__HSUB__": _SUB_H,
+    })
+    script = template.fill(_JS, {
+        "__POINTS__": json.dumps(points),
+        "__CFG__": json.dumps(cfg),
+        "__HSUB__": _SUB_H,
+    })
+    return body + "\n<script>\n" + script + "\n</script>"
+
+
+#: Candle intervals, in seconds. 0 = automatic, chosen so the visible window
+#: lands near a readable number of candles.
+INTERVALS = [(0, "Auto"), (1800, "30m"), (3600, "1h"), (7200, "2h"),
+             (21600, "6h"), (86400, "1D"), (604800, "1W")]
+
+
+#: Height of the spread sub-pane, in viewBox units.
+_SUB_H = 64
+
+
+_MARKUP = template.load("chart.html")
+_JS = template.load("chart.js")
+
+
+CHART_CSS = template.load("chart.css")
