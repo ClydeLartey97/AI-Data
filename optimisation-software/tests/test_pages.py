@@ -200,7 +200,8 @@ def test_chart_ships_interaction_controls():
                   'data-act="expand"', "ch-full-close", "ch-full",
                   'data-act="grid"', 'data-act="cross"', 'data-act="y-in"',
                   'data-act="y-out"', "ch-latest-line", "ch-ybadge",
-                  "ch-xbadge", "Shift-wheel zooms Y"):
+                  "ch-xbadge", "Shift-wheel zooms Y", "ch-nav", "data-from",
+                  'data-act="measure"', 'data-ov="prev"', 'data-days="weekdays"', "data-keystats"):
         assert token in html, f"missing {token}"
     assert ".ch svg[hidden]" in CHART_CSS
 

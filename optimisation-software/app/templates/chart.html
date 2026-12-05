@@ -1,4 +1,3 @@
-
 <figure class="ch" id="__ID__" style="--series: var(__COLOR__);" tabindex="0">
   <figcaption class="ch-head">
     <div class="ch-id">
@@ -7,21 +6,42 @@
     </div>
     <div class="ch-read">
       <span class="ch-val" data-val>—</span>
+      <span class="ch-chg" data-chg></span>
       <span class="ch-when" data-when></span>
     </div>
     <div class="ch-ohlc" data-ohlc></div>
-    <span class="ch-ivtag" data-iv></span>
-    <div class="ch-stats" data-stats></div>
   </figcaption>
 
-  <div class="ch-bar">
-    <span class="ch-grp" role="group" aria-label="Time range">
-      <span class="ch-lbl">Range</span>
-      <span class="ch-seg ch-ranges">__PILLS__</span>
+  <div class="ch-timebar">
+    <span class="ch-seg ch-ranges" role="group" aria-label="Time range">__PILLS__</span>
+    <span class="ch-step">
+      <button type="button" class="ch-btn ch-icon" data-act="prev" title="Previous period (←)" aria-label="Previous period">‹</button>
+      <button type="button" class="ch-btn ch-icon" data-act="next" title="Next period (→)" aria-label="Next period">›</button>
     </span>
+    <span class="ch-dates" role="group" aria-label="Date range">
+      <input type="date" data-from aria-label="From date">
+      <span class="ch-dash">–</span>
+      <input type="date" data-to aria-label="To date">
+      <button type="button" class="ch-btn" data-act="dates">Go</button>
+    </span>
+    <span class="ch-winlabel"><span data-winlabel></span><span class="ch-ivtag" data-iv></span></span>
+  </div>
+
+  <div class="ch-bar">
     <span class="ch-grp" role="group" aria-label="Candle interval">
       <span class="ch-lbl">Interval</span>
       <span class="ch-seg ch-intervals">__INTERVALS__</span>
+    </span>
+    <span class="ch-grp" role="group" aria-label="Days and hours">
+      <span class="ch-lbl">Filter</span>
+      <span class="ch-seg ch-days">
+        <button type="button" data-days="all" class="on">All days</button>
+        <button type="button" data-days="weekdays">Weekdays</button>
+        <button type="button" data-days="weekends">Weekends</button>
+      </span>
+      <select class="ch-select" data-hfrom aria-label="From hour"></select>
+      <span class="ch-dash">–</span>
+      <select class="ch-select" data-hto aria-label="To hour"></select>
     </span>
     <span class="ch-grp" role="group" aria-label="Chart type">
       <span class="ch-lbl">Type</span>
@@ -38,6 +58,7 @@
     <span class="ch-grp" role="group" aria-label="Overlays">
       <span class="ch-lbl">Overlay</span>
       <span class="ch-seg ch-overlays">
+        <button type="button" data-ov="prev">Previous period</button>
         <button type="button" data-ov="ma">MA</button>
         <button type="button" data-ov="ema">EMA</button>
         <button type="button" data-ov="pct">Percentiles</button>
@@ -51,6 +72,7 @@
       <button type="button" class="ch-btn" data-act="pctchg" aria-pressed="false" title="Show as percent change from range start">Δ%</button>
     </span>
     <span class="ch-grp ch-right">
+      <button type="button" class="ch-btn" data-act="measure" aria-pressed="false" title="Drag across the chart to measure the change (M)">Measure</button>
       <button type="button" class="ch-btn" data-act="zone">UTC</button>
       <button type="button" class="ch-btn on" data-act="grid" aria-pressed="true">Grid</button>
       <button type="button" class="ch-btn on" data-act="cross" aria-pressed="true">Crosshair</button>
@@ -69,16 +91,22 @@
     <div class="ch-tip" data-tip hidden></div>
     <svg viewBox="0 0 1000 __H__" preserveAspectRatio="none" role="img"
          aria-label="__LABEL__ over time in __UNIT__">
+      <g class="ch-gaps"></g>
       <g class="ch-grid"></g>
       <g class="ch-spans"></g>
       <path class="ch-envelope" d=""/>
       <g class="ch-pct" hidden><path class="ch-pctband" d=""/></g>
       <g class="ch-boll" hidden><path class="ch-bollband" d=""/><path class="ch-bollmid" d=""/></g>
+      <path class="ch-prev" d="" hidden/>
       <g class="ch-marks"></g>
       <path class="ch-ma" d="" hidden/>
       <path class="ch-ema" d="" hidden/>
       <g class="ch-now" hidden><line class="ch-nowline"/></g>
       <rect class="ch-sel" hidden/>
+      <g class="ch-meas" hidden>
+        <rect class="ch-measband"/><line class="ch-measline"/>
+        <circle class="ch-measdot ch-measa" r="4"/><circle class="ch-measdot ch-measb" r="4"/>
+      </g>
       <g class="ch-cross" hidden>
         <line class="ch-vline"/><line class="ch-hline"/>
         <circle class="ch-dot2" r="4"/>
@@ -98,6 +126,20 @@
       <g class="ch-subbars"></g>
       <text class="ch-sublabel" x="4" y="11">spread (high − low)</text>
     </svg>
+    <svg class="ch-nav" viewBox="0 0 1000 __HNAV__" preserveAspectRatio="none"
+         aria-label="Whole history. Drag the window to move it, drag its edges to resize it.">
+      <g class="ch-navgaps"></g>
+      <path class="ch-navarea" d=""/>
+      <path class="ch-navline" d=""/>
+      <g class="ch-navticks"></g>
+      <path class="ch-navshade" d=""/>
+      <rect class="ch-navwin" y="1" rx="4"/>
+      <rect class="ch-navh ch-navh-a" y="10" width="6" rx="3"/>
+      <rect class="ch-navh ch-navh-b" y="10" width="6" rx="3"/>
+    </svg>
   </div>
-  <p class="ch-hint">Wheel zooms X · Shift-wheel zooms Y · drag pans X · Alt-drag pans Y · shift-drag selects · double-click resets</p>
+  <p class="ch-hint">Pinch or Ctrl-wheel zooms time · Shift-wheel zooms Y · drag pans · Alt-drag pans Y · Shift-drag zooms to a selection · M then drag measures · ← → step a period · double-click resets</p>
+
+  <div class="ch-perf" data-perf></div>
+  <div class="ch-keystats" data-keystats></div>
 </figure>

@@ -1,10 +1,15 @@
 """
 Time-series chart for grid data.
 
-Area, line, candle, bar and baseline views; wheel zoom, drag to pan,
-shift-drag box zoom; moving averages, Bollinger bands, log scale, percent
-change; a crosshair with OHLC readout; timezone switching; keyboard control;
-CSV export.
+Area, line, candle, bar and baseline views on a real time axis, so gaps in
+the data show as gaps. Time filtering: range buttons (1D to Max, including
+YTD), a navigator strip over the whole history, date pickers, previous and
+next period, and day-of-week and hour-of-day filters. Wheel zoom, drag to
+pan, shift-drag box zoom, a measure tool; moving averages, Bollinger bands,
+percentiles, previous-period comparison, log scale, percent change; a
+crosshair with OHLC readout and change since the start of the range; key
+statistics and period changes under the chart; timezone switching; keyboard
+control; CSV export.
 
 Grid-specific parts:
 
@@ -25,7 +30,6 @@ import json
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from core.resample import RANGES
 from app import template
 
 
@@ -66,9 +70,9 @@ def chart(series: ChartSeries, *, height: int = 340, default_range: str = "1W") 
 
     cid = f"ch-{series.key}"
     pills = "".join(
-        f'<button type="button" data-r="{r.key}"'
-        f'{" class=on" if r.key == default_range else ""}>{html.escape(r.label)}</button>'
-        for r in RANGES)
+        f'<button type="button" data-r="{key}"'
+        f'{" class=on" if key == default_range else ""}>{html.escape(label)}</button>'
+        for key, label, _ in RANGES)
     intervals = "".join(
         f'<button type="button" data-iv="{sec}"'
         f'{" class=on" if sec == 0 else ""}>{html.escape(lbl)}</button>'
@@ -78,8 +82,7 @@ def chart(series: ChartSeries, *, height: int = 340, default_range: str = "1W") 
         "id": cid, "height": height, "precision": series.precision,
         "prefix": series.prefix, "unit": series.unit, "key": series.key,
         "label": series.label, "start": default_range,
-        "ranges": {r.key: (int(r.span.total_seconds() * 1000) if r.span else None)
-                   for r in RANGES},
+        "ranges": {key: span for key, _, span in RANGES},
         "bands": [{"a": int(b.start.timestamp() * 1000),
                    "b": int(b.end.timestamp() * 1000), "label": b.label}
                   for b in series.bands],
@@ -95,13 +98,25 @@ def chart(series: ChartSeries, *, height: int = 340, default_range: str = "1W") 
         "__COLOR__": series.color_var,
         "__H__": height,
         "__HSUB__": _SUB_H,
+        "__HNAV__": _NAV_H,
     })
     script = template.fill(_JS, {
         "__POINTS__": json.dumps(points),
         "__CFG__": json.dumps(cfg),
         "__HSUB__": _SUB_H,
+        "__HNAV__": _NAV_H,
     })
     return body + "\n<script>\n" + script + "\n</script>"
+
+
+_DAY_MS = 86_400_000
+
+#: Range buttons: key, label and span in milliseconds. "ytd" runs from
+#: 1 January of the latest reading's year; None is the whole history.
+RANGES = [("1D", "1D", _DAY_MS), ("5D", "5D", 5 * _DAY_MS), ("1W", "1W", 7 * _DAY_MS),
+          ("1M", "1M", 30 * _DAY_MS), ("3M", "3M", 91 * _DAY_MS),
+          ("6M", "6M", 182 * _DAY_MS), ("YTD", "YTD", "ytd"),
+          ("1Y", "1Y", 365 * _DAY_MS), ("MAX", "Max", None)]
 
 
 #: Candle intervals, in seconds. 0 = automatic, chosen so the visible window
@@ -112,6 +127,9 @@ INTERVALS = [(0, "Auto"), (1800, "30m"), (3600, "1h"), (7200, "2h"),
 
 #: Height of the spread sub-pane, in viewBox units.
 _SUB_H = 64
+
+#: Height of the navigator strip under the chart, in viewBox units.
+_NAV_H = 56
 
 
 _MARKUP = template.load("chart.html")
