@@ -11,7 +11,8 @@ Running as a local process also means it can read hardware power draw and
 stay up long enough to start a deferred job later.
 
 Data is cached briefly between requests, since the market signals only change
-every half hour.
+every half hour. A background thread fills any missing days in the local GB
+history when the server starts and checks again every three hours.
 """
 from __future__ import annotations
 
@@ -29,6 +30,7 @@ from urllib.parse import parse_qs, urlsplit
 from app import (api, dashboard, decisions, planner, simulator, site,
                  workloads)
 from app.markets import load_market, summarise_market
+from core import backfill
 from core import (audit_store, energy, evidence_store, objectives,
                   pilot_report, site_profile, workload_types)
 from core.grid import Job
@@ -718,6 +720,9 @@ def main() -> None:
         ("127.0.0.1", args.port),
         make_handler(args.days, job, _Cache(), _Cache(), _Cache(), _Cache()),
     )
+
+    backfill.keep_filled(args.days, "GB",
+                         log=lambda message: print(message, flush=True))
 
     print(f"Optimisation Software running at {url}")
     print("  Local only - nothing is exposed to the network. Ctrl-C to stop.")
