@@ -55,6 +55,8 @@ MIN_SAMPLE_SECONDS = 0.05
 MAX_BATCH = 1000
 #: Seconds of full load before each repeat, so the GPU clock is already up.
 GPU_WARMUP_SECONDS = 2.0
+#: Tries for one measurement whose own readings wobble; see steady().
+MAX_ATTEMPTS = 3
 #: Whole-benchmark repeats. A single reading can be too high as easily as
 #: too low.
 REPEATS = 3
@@ -367,16 +369,34 @@ def warm_gpu(mx, seconds: float = GPU_WARMUP_SECONDS) -> None:
         mx.eval(left @ left)
 
 
+def steady(measure, *args, **kwargs) -> dict:
+    """Measure, and measure again if the readings inside the measurement
+    wobble by more than the spread limit.
+
+    A wobble inside one measurement means something else used the GPU while
+    it was timed. On a shared M1 Ultra one fp32 reading came out 12% low this
+    way and failed the whole run. The steadiest attempt is kept, not the
+    fastest, so retrying does not favour high numbers."""
+    best = measure(*args, **kwargs)
+    attempts = 1
+    while best["relative_spread"] > MAX_RELATIVE_SPREAD and attempts < MAX_ATTEMPTS:
+        again = measure(*args, **kwargs)
+        attempts += 1
+        if again["relative_spread"] < best["relative_spread"]:
+            best = again
+    return {**best, "attempts": attempts}
+
+
 def run_once(mx) -> list[dict]:
     warm_gpu(mx)
     results = []
     for size in GEMM_SIZES:
         for dtype_name in DTYPES:
-            results.append(measure_gemm(mx, size, dtype_name))
-    results.append(measure_bandwidth(mx))
-    results.append(measure_gemv(mx, 4096))
+            results.append(steady(measure_gemm, mx, size, dtype_name))
+    results.append(steady(measure_bandwidth, mx))
+    results.append(steady(measure_gemv, mx, 4096))
     try:
-        results.append(measure_gemv(mx, 4096, bits=4))
+        results.append(steady(measure_gemv, mx, 4096, bits=4))
     except (AttributeError, TypeError, ValueError, RuntimeError):
         pass  # older MLX without quantized matmul
     return results

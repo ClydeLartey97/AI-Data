@@ -278,3 +278,26 @@ def test_full_measurement_imports_three_runs_and_establishes_a_baseline(tmp_path
     from hardware import baseline_store
     latest = baseline_store.history("Apple M1 Ultra", path=database)[0]
     assert latest["sustained"]["steady_gflops"] == 9000.0
+
+
+def test_an_interrupted_measurement_is_retried_and_the_steadiest_kept():
+    results = iter([
+        {"rate": 9200.0, "relative_spread": 0.127},
+        {"rate": 10480.0, "relative_spread": 0.007},
+        {"rate": 99999.0, "relative_spread": 0.001},
+    ])
+    kept = mac.steady(lambda: next(results))
+    assert kept["rate"] == 10480.0
+    assert kept["attempts"] == 2
+
+
+def test_a_measurement_that_never_settles_stops_after_three_tries():
+    calls = []
+
+    def noisy():
+        calls.append(1)
+        return {"rate": 300.0 + len(calls), "relative_spread": 0.2 - len(calls) / 100}
+
+    kept = mac.steady(noisy)
+    assert len(calls) == mac.MAX_ATTEMPTS
+    assert kept["relative_spread"] == 0.2 - 3 / 100
