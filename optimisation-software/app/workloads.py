@@ -265,6 +265,10 @@ def render(context: MarketContext) -> str:
         "__TEMPLATE_CARDS__": template_cards,
         "__SOURCE_ROWS__": source_rows,
         "__GRID_TIMESTAMPS__": grid_timestamps,
+        "__GRID_PRICES__": json.dumps([
+            None if point.price is None else round(point.price, 2)
+            for point in context.series
+        ]),
         "__CURRENT_PRICE__": (
             f"{context.symbol}{current.price:.2f}/MWh"
             if current.price is not None else "Unavailable"

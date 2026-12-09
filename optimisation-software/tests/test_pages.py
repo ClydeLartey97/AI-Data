@@ -143,8 +143,8 @@ def test_workload_queue_javascript_parses():
         ok, err = _check_js(block)
         assert ok, f"workload queue script block {i} invalid:\n{err}"
     for token in (
-        "Operations overview", "Current plan",
-        "What is ready", "/api/v1/portfolio?market=",
+        "Operations overview", "Your jobs",
+        "Build schedule", "/api/v1/portfolio?market=",
         "Total facility capacity", "Operator utility", "Minimum quality",
         "Estimated scenario", "Plan JSON", "Schedule CSV", "Plan work",
         "Generation-aware AI training", "Available power",
