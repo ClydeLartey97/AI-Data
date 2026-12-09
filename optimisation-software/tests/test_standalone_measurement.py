@@ -178,3 +178,103 @@ def test_same_measurement_file_cannot_count_as_three_runs(tmp_path: Path):
     import pytest
     with pytest.raises(ValueError, match="already imported"):
         measurement_import.import_one(source, database)
+
+
+POWER_LOG = """Machine model: Mac14,2
+
+*** Sampled system activity (Wed Dec  9 10:00:00 2026 +0000) (1001.20ms elapsed) ***
+
+**** Processor usage ****
+CPU Power: 2000 mW
+GPU Power: 8000 mW
+ANE Power: 0 mW
+Combined Power (CPU + GPU + ANE): 10000 mW
+
+*** Sampled system activity (Wed Dec  9 10:00:01 2026 +0000) (1000.80ms elapsed) ***
+
+CPU Power: 3000 mW
+GPU Power: 9000 mW
+ANE Power: 0 mW
+Combined Power (CPU + GPU + ANE): 12000 mW
+
+*** Sampled system activity (Wed Dec  9 10:05:00 2026 +0000) (1000.00ms elapsed) ***
+
+CPU Power: 500 mW
+GPU Power: 100 mW
+ANE Power: 0 mW
+Combined Power (CPU + GPU + ANE): 600 mW
+"""
+
+
+def test_power_log_is_parsed_and_averaged_per_phase():
+    samples = mac.parse_power_log(POWER_LOG)
+    assert [s["combined"] for s in samples] == [10.0, 12.0, 0.6]
+    start = samples[0]["time"]
+    phases = mac.power_by_phase(samples, [
+        {"name": "sustained", "start": start, "end": start + 1},
+        {"name": "idle", "start": start + 299, "end": start + 301},
+        {"name": "empty", "start": start + 1000, "end": start + 1001},
+    ])
+    assert phases[0] == {"phase": "sustained", "samples": 2, "cpu_watts": 2.5,
+                         "gpu_watts": 8.5, "ane_watts": 0.0, "combined_watts": 11.0}
+    assert phases[1]["combined_watts"] == 0.6
+    assert len(phases) == 2
+
+
+def test_power_is_attached_to_a_finished_result(tmp_path: Path):
+    samples = mac.parse_power_log(POWER_LOG)
+    result = tmp_path / "result.json"
+    result.write_text(json.dumps({
+        "schema": "ai-energy-hardware-bundle-v1",
+        "sustained": {"steady_gflops": 5500.0},
+        "phases": [{"name": "sustained", "start": samples[0]["time"],
+                    "end": samples[1]["time"]}],
+    }))
+    log = tmp_path / "power.txt"
+    log.write_text(POWER_LOG)
+
+    power = mac.attach_power(log, result)
+
+    assert power["sustained_gflops_per_watt"] == 500.0
+    assert json.loads(result.read_text())["power"]["samples"] == 3
+
+
+def test_sustained_summary_finds_throttling():
+    samples = [{"elapsed_seconds": 10.0 * i, "gflops": rate}
+               for i, rate in enumerate([100, 100, 98, 85, 84, 83, 82, 82, 82], 1)]
+    summary = mac.summarise_sustained(samples, 2048)
+    assert summary["peak_gflops"] == 100
+    assert summary["steady_gflops"] == 82
+    assert summary["retention_percent"] == 82.0
+    assert summary["time_to_90_percent_seconds"] == 40.0
+
+
+def test_full_measurement_imports_three_runs_and_establishes_a_baseline(tmp_path: Path):
+    runs = []
+    for index in range(3):
+        run = _accepted_payload()
+        run["observed_at"] = f"2026-12-09T10:0{index}:00+00:00"
+        run["measurements"] = [
+            {"name": "gemm", "dtype": "float16", "rate": 10_000.0 + index},
+            {"name": "decode", "dtype": "4bit", "rate": 40.0 + index},
+        ]
+        runs.append(run)
+    rejected = _accepted_payload()
+    rejected["status"] = "rejected"
+    source = tmp_path / "bundle.json"
+    source.write_text(json.dumps({
+        "schema": "ai-energy-hardware-bundle-v1",
+        "runs": [*runs, rejected],
+        "sustained": {"steady_gflops": 9000.0},
+        "power": None,
+    }))
+    database = tmp_path / "baselines.sqlite"
+
+    run_id, state = measurement_import.import_one(source, database)
+
+    assert run_id == 3
+    assert state["established"]
+    assert state["metrics"]["decode_tokens_per_second"]["median"] == 41.0
+    from hardware import baseline_store
+    latest = baseline_store.history("Apple M1 Ultra", path=database)[0]
+    assert latest["sustained"]["steady_gflops"] == 9000.0

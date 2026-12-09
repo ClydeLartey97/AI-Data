@@ -18,7 +18,8 @@ def test_timing_forces_evaluation_once_per_iteration_and_discards_warmup():
         evaluated.append(1)
 
     samples = microbench._time_iterations(operation, evaluate,
-                                          iterations=4, warmup=2)
+                                          iterations=4, warmup=2,
+                                          min_sample_seconds=0)
     assert len(samples) == 4              # only measured iterations returned
     assert len(built) == len(evaluated) == 6   # warm-up ran but was not timed
     assert all(sample >= 0 for sample in samples)
@@ -79,3 +80,13 @@ def test_gemm_rate_is_derived_from_two_n_cubed_flops():
     # A real device cannot exceed a physically absurd rate; catches a
     # regression where evaluation is no longer forced.
     assert result.rate < 100_000
+
+
+def test_fast_operations_are_batched_so_each_sample_lasts_long_enough():
+    calls = []
+    samples = microbench._time_iterations(lambda: calls.append(1), lambda value: None,
+                                          iterations=3, warmup=2,
+                                          min_sample_seconds=0.01)
+    assert len(samples) == 3
+    assert len(calls) > 3 + 2              # several operations per sample
+    assert len(calls) <= 2 + 3 * microbench.MAX_BATCH

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import platform
 import statistics
 import time
@@ -32,6 +33,11 @@ DEFAULT_DTYPES = ("float32", "float16")
 DEFAULT_BANDWIDTH_ELEMENTS = 32 << 20
 WARMUP_ITERATIONS = 3
 MEASURED_ITERATIONS = 10
+#: Each timed sample lasts at least this long; see the timing function.
+MIN_SAMPLE_SECONDS = 0.05
+MAX_BATCH = 1000
+#: Seconds of full load before each repeat, so the GPU clock is already up.
+GPU_WARMUP_SECONDS = 2.0
 
 
 class MLXUnavailable(RuntimeError):
@@ -86,15 +92,30 @@ def _relative_mad(values: list[float], centre: float) -> float:
     return 1.4826 * statistics.median(abs(v - centre) for v in values) / centre
 
 
-def _time_iterations(operation, evaluate, iterations: int, warmup: int) -> list[float]:
-    """Time an operation, forcing evaluation so laziness cannot be timed."""
-    for _ in range(warmup):
+def _time_iterations(operation, evaluate, iterations: int, warmup: int, *,
+                     min_sample_seconds: float = MIN_SAMPLE_SECONDS) -> list[float]:
+    """Time an operation, forcing evaluation inside the timed region. MLX
+    queues work and returns immediately.
+
+    Each sample runs the operation enough times to last at least
+    `min_sample_seconds`. On a fast chip one 2048 matrix multiply takes about
+    1.5 ms, and samples that short swing with the GPU clock: an M1 Ultra
+    showed 23% spread between repeats. The last warm-up is timed to choose
+    how many to run per sample."""
+    batch = 1
+    for index in range(warmup):
+        started = time.perf_counter()
         evaluate(operation())
+        if index == warmup - 1 and min_sample_seconds > 0:
+            elapsed = time.perf_counter() - started
+            batch = max(1, min(MAX_BATCH, math.ceil(
+                min_sample_seconds / max(elapsed, 1e-6))))
     samples = []
     for _ in range(iterations):
         started = time.perf_counter()
-        evaluate(operation())
-        samples.append(time.perf_counter() - started)
+        for _ in range(batch):
+            evaluate(operation())
+        samples.append((time.perf_counter() - started) / batch)
     return samples
 
 
@@ -244,6 +265,15 @@ def run(*, sizes=DEFAULT_GEMM_SIZES, dtypes=DEFAULT_DTYPES,
         context=context,
         warnings=warnings,
     )
+    try:
+        mx = _import_mlx()
+        warm = mx.random.normal((2048, 2048)).astype(mx.float16)
+        mx.eval(warm)
+        deadline = time.perf_counter() + GPU_WARMUP_SECONDS
+        while time.perf_counter() < deadline:
+            mx.eval(warm @ warm)
+    except MLXUnavailable:
+        pass
     for dtype_name in dtypes:
         for size in sizes:
             try:

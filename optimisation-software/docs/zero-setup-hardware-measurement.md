@@ -16,24 +16,43 @@ NVIDIA version also checks GPU load, temperature and other CUDA processes. A
 failed check exits before downloading the large GPU library. A completed run
 is rejected if its three repeats differ by more than 5%.
 
-## M1 Ultra Mac Studio
+## Any Apple-silicon Mac
 
 Open Terminal and paste this as one line:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ClydeLartey97/AI-Data/main/optimisation-software/scripts/measure_mac.command -o ~/Desktop/measure_mac.command && bash ~/Desktop/measure_mac.command
+curl -fsSL https://raw.githubusercontent.com/ClydeLartey97/AI-Data/main/optimisation-software/scripts/measure_mac.command | bash
 ```
 
-The result is named `measurement-apple-m1-ultra-<time>.json`. Send back the
-JSON file, not a screenshot. The file records whether the machine has the
-48-core or 64-core GPU; the collector refuses the run if macOS does not expose
-that distinction.
+It takes about 25 minutes and asks once for the Mac's password, which Apple's
+`powermetrics` tool needs for power readings. Press Ctrl-C at that prompt to
+skip power; the rest still runs. Leave the Mac plugged in. It will not sleep
+while measuring.
 
-This measures GPU compute and shared-memory throughput. It does not measure
-the Neural Engine, and it does not claim whole-machine watts: unprivileged
-macOS does not expose a sufficiently reliable Mac Studio power reading. A
-plug-in wall meter can later add outlet-level power, which is the figure that
-matters for electricity cost.
+What it does:
+
+1. Three separate runs. Each times matrix multiply, memory bandwidth and
+   one-token matrix-vector work three times, then times a small language model
+   (Qwen3 1.7B, 4-bit, a 1 GB download) reading prompts of 128, 512 and 2,048
+   tokens and writing 128 tokens.
+2. A 15-minute test at full load, to find the rate the chip holds once hot.
+3. Average power for each step, if the password was given.
+
+The result is named `measurement-apple-<chip>-<time>.json`. Send back the
+JSON file, not a screenshot. It records the GPU core count, because an M1 Max
+ships with 24 or 32 GPU cores; the run is refused if macOS does not report it.
+
+Settings go before `bash`, for example `... | QUICK=1 bash`:
+
+- `QUICK=1` speed tests only, one run, a few minutes, no password.
+- `NO_POWER=1` skip the password and power readings.
+- `NO_MODEL=1` skip the language-model download.
+- `SUSTAINED_MINUTES=30` a longer test once hot.
+
+Power comes from Apple's own estimate for the CPU, GPU and Neural Engine. It
+leaves out memory, storage, fans and power-supply losses, so it is good for
+comparing work on one Mac but not for comparing energy between machines. A
+plug-in wall meter gives the figure that matters for electricity cost.
 
 ## NVIDIA Dell
 
@@ -71,12 +90,13 @@ be added rather than guessed.
 From the project folder, import an accepted file with:
 
 ```sh
-~/venvs/national-grid/bin/python scripts/import_hardware_measurement.py ~/Desktop/measurement-apple-m1-ultra-YYYYMMDD-HHMMSS.json
+~/venvs/national-grid/bin/python scripts/import_hardware_measurement.py ~/Desktop/measurement-apple-m1-max-YYYYMMDD-HHMMSS.json
 ```
 
 The importer refuses rejected or malformed files and appends accepted runs to
-the existing baseline history. Three separate accepted launcher runs with
-the same device and software-stack fingerprint are required before the product
-establishes a reproduced hardware ceiling. The three repeats inside each run
-are the stability check; they do not replace those three separate runs. The
-same file cannot be imported more than once.
+the existing baseline history. Three separate accepted runs with the same
+device and software-stack fingerprint are required before the product
+establishes a reproduced hardware ceiling. A full Mac measurement contains
+three separate runs, each in its own process, so one file is enough. The
+three repeats inside each run are the stability check; they do not count as
+separate runs. The same file cannot be imported more than once.
