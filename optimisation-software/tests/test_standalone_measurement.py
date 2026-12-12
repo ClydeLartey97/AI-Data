@@ -111,15 +111,17 @@ def test_output_can_be_a_directory_or_an_exact_json_path(tmp_path: Path):
 def test_launchers_are_self_contained_and_preflight_before_gpu_download():
     root = Path(__file__).parents[1]
     mac_launcher = (root / "scripts" / "measure_mac.command").read_text()
-    pc_launcher = (root / "scripts" / "measure_dell.ps1").read_text()
+    pc_launcher = (root / "scripts" / "measure_pc.ps1").read_text()
 
     assert "UV_UNMANAGED_INSTALL" in mac_launcher
     assert "--check-only" in mac_launcher
     assert mac_launcher.index("--check-only") < mac_launcher.index("mlx==0.32.2")
     assert "UV_UNMANAGED_INSTALL" in pc_launcher
     assert "--check-only" in pc_launcher
-    assert pc_launcher.index("--check-only") < pc_launcher.index("--with torch")
-    assert "--torch-backend auto" in pc_launcher
+    assert pc_launcher.index("--check-only") < pc_launcher.index("--torch-backend auto")
+    # Pasted through `irm | iex`, an `exit` would close the user's window.
+    assert "exit " not in pc_launcher
+    assert "--result-path-file" in pc_launcher
     assert "Get-CimInstance Win32_VideoController" in pc_launcher
     assert "windows-inventory-only" in pc_launcher
 
@@ -301,3 +303,54 @@ def test_a_measurement_that_never_settles_stops_after_three_tries():
     kept = mac.steady(noisy)
     assert len(calls) == mac.MAX_ATTEMPTS
     assert kept["relative_spread"] == 0.2 - 3 / 100
+
+
+def test_pc_windows_page_file_and_desktop_gpu_use_are_only_notes():
+    busy = {**PC_HEALTHY, "swap_used_gb": 6.0, "compute_process_count": 2}
+    on_windows = pc.validate_conditions(busy, windows=True)
+    assert on_windows["accepted"]
+    assert len(on_windows["cautions"]) == 2
+    assert not pc.validate_conditions(busy, windows=False)["accepted"]
+
+
+def test_pc_rejects_a_laptop_on_battery_or_a_full_disk():
+    result = pc.validate_conditions(
+        {**PC_HEALTHY, "on_battery": True, "storage_free_gb": 4.0})
+    assert not result["accepted"]
+    assert len(result["blockers"]) == 2
+
+
+def test_pc_power_is_split_by_phase_and_paired_with_the_steady_rate():
+    readings = [{"time": float(t), "watts": 300.0 if t < 100 else 250.0,
+                 "temperature_c": 60.0 + t / 10, "sm_clock_mhz": 2500.0 if t < 100 else 2200.0}
+                for t in range(0, 300)]
+    phases = [{"name": "speed", "start": 0.0, "end": 99.0},
+              {"name": "sustained", "start": 100.0, "end": 299.0}]
+    by_phase = pc.power_by_phase(readings, phases)
+    assert [entry["phase"] for entry in by_phase] == ["speed", "sustained"]
+    assert by_phase[0]["board_watts"] == 300.0
+    paired = pc.sustained_power(readings, phases[1], {"steady_gflops": 50_000.0})
+    assert paired["steady_board_watts"] == 250.0
+    assert paired["sustained_gflops_per_watt"] == 200.0
+    assert paired["steady_sm_clock_mhz"] == 2200.0
+
+
+def test_pc_bundle_report_shows_the_card_model_and_long_test():
+    run = {"status": "accepted", "summary": {"gemm_fp16_gflops": 80_000.0},
+           "power": {"available": True, "median_watts": 280.0},
+           "cpu": {"rate": 900.0},
+           "model": {"available": True, "runs": [
+               {"prefill_tps": 9000.0, "decode_tps": 120.0}]}}
+    text = pc.bundle_report({
+        "runs": [run], "accepted_runs": 1, "required_runs": 3,
+        "device_units": {"name": "NVIDIA GeForce RTX 4070",
+                         "streaming_multiprocessors": 46, "total_memory_gb": 12.9},
+        "host": {"cpu": {"name": "Intel Core i7"}},
+        "sustained": {"peak_gflops": 80_000.0, "steady_gflops": 76_000.0,
+                      "retention_percent": 95.0},
+        "power": {"steady_board_watts": 270.0, "sustained_gflops_per_watt": 281.5},
+    })
+    assert "RTX 4070" in text and "46 SMs" in text
+    assert "Decode (median)" in text and "120.0" in text
+    assert "95.0% of peak" in text
+    assert "281.5 GFLOP/s per watt" in text

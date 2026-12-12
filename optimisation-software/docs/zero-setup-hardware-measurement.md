@@ -54,26 +54,43 @@ leaves out memory, storage, fans and power-supply losses, so it is good for
 comparing work on one Mac but not for comparing energy between machines. A
 plug-in wall meter gives the figure that matters for electricity cost.
 
-## NVIDIA Dell
+## Any Windows PC with an NVIDIA GPU
 
 The normal NVIDIA display driver must already be installed; `nvidia-smi` comes
-with that driver. No separate CUDA toolkit is needed. Open PowerShell and paste
-this as one line:
+with it. No CUDA toolkit, Python or administrator rights are needed. Open
+PowerShell and paste this as one line:
 
 ```powershell
-$s="$env:USERPROFILE\Desktop\measure_dell.ps1"; Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/ClydeLartey97/AI-Data/main/optimisation-software/scripts/measure_dell.ps1 -OutFile $s; powershell.exe -NoProfile -ExecutionPolicy Bypass -File $s
+irm https://raw.githubusercontent.com/ClydeLartey97/AI-Data/main/optimisation-software/scripts/measure_pc.ps1 | iex
 ```
 
-The result is named for the detected NVIDIA card. It includes measured GPU
-compute, memory throughput and `nvidia-smi` board power. Board power excludes
-the CPU, RAM, fans and power-supply losses, so it must not be presented as the
-facility or wall-socket draw.
+It takes about 35 minutes after a download of about 3 GB (PyTorch for the
+installed driver) and 3.4 GB (the model). Leave the PC plugged in; it will
+not sleep while measuring. It runs the same steps as the Mac: three separate
+runs of the speed tests and the model test, then 15 minutes at full load.
+The model is `Qwen/Qwen3-1.7B` in fp16 through Hugging Face transformers,
+because the Mac's 4-bit MLX build does not run on NVIDIA. Prefill and decode
+rates are therefore not directly comparable between the two.
 
-If the Dell does not have a usable NVIDIA driver, the launcher still writes a
-small `measurement-windows-inventory-<time>.json` using Windows' own hardware
-inventory. That file is rejected as benchmark evidence, but identifies the GPU
-without requiring any coding tools so the correct AMD, Intel or driver path can
-be added rather than guessed.
+Board power, temperature and GPU clock are read from `nvidia-smi` once a
+second for the whole measurement. Board power is the card only. It leaves out
+the CPU, RAM, fans and power-supply losses, so it must not be presented as
+the wall-socket draw. The CPU gets one short matrix-multiply test for the
+record; it is not part of the acceptance rule.
+
+Settings, set in the same window before the line above:
+
+- `$env:QUICK = "1"`: speed tests only, one run, a few minutes.
+- `$env:NO_MODEL = "1"`: leave out the model test and its download.
+- `$env:SUSTAINED_MINUTES = "5"`: a shorter long test.
+
+On Linux, run `scripts/measure_this_pc.py` from an environment with `torch`,
+`transformers` and `psutil`.
+
+If the PC has no NVIDIA driver, the launcher writes a small
+`measurement-windows-inventory-<time>.json` from Windows' own hardware list
+instead. That file is not benchmark evidence, but it identifies the GPU so the
+right measurement path can be added.
 
 ## Reading the result
 
