@@ -52,6 +52,7 @@ PROVENANCE_RANK = {
 #: M2 has 8 cores. Against the 10-core peak the result looks like 72%; against
 #: the 8-core peak (2.88 TFLOPS) it is about 90%.
 CATALOGUE_REFERENCE_CORES = {
+    "m1": 8, "m1-pro": 16, "m1-max": 32, "m1-ultra": 64,
     "m2": 10, "m2-pro": 19, "m2-max": 38, "m2-ultra": 76,
 }
 
@@ -152,6 +153,9 @@ class Measurement:
     #: The part's published dense fp16 peak, for the achieved fraction.
     spec_peak_gflops: float | None = None
     runs: int = 3
+    #: False when the bandwidth probe is known to under-read this part. The
+    #: compute figure is still used; bandwidth falls back to the spec.
+    bandwidth_trusted: bool = True
     #: Which compute unit this rate belongs to. Always "gpu" so far (MLX GEMM).
     #: A Neural Engine figure must not be scaled against a GPU one.
     compute_unit: str = "gpu"
@@ -543,3 +547,31 @@ MEASURED_M2 = Measurement(
     spec_peak_gflops=2880.0,
     runs=3,
 )
+
+
+#: The M1 Ultra measurement: a 48-core Mac Studio, three accepted runs on
+#: 9 Dec 2026 (MLX 0.32.2, macOS 27.2), 0.5% spread on fp16 GEMM. It held
+#: 99.8% of this rate over 15 minutes at full load.
+#:
+#: The M2-based projection predicted 12,714 GFLOP/s, within 11% of this, so
+#: projecting compute across generations holds. It predicted 606 GB/s of
+#: bandwidth against 262 GB/s read here. The probe sums a 128 MiB buffer,
+#: about 0.5 ms per pass on this chip, which is too short to fill an
+#: 800 GB/s bus, so the bandwidth reading is not used until the probe is
+#: rerun at a larger size.
+MEASURED_M1_ULTRA = Measurement(
+    chip_key="m1-ultra",
+    gpu_cores=48,
+    gemm_fp16_gflops=11292.3,
+    memory_bandwidth_gbs=262.3,
+    spec_bandwidth_gbs=800.0,
+    # 48-core peak: the catalogue's 21 TFLOPS is the 64-core part.
+    spec_peak_gflops=21000.0 * 48 / 64,
+    runs=3,
+    bandwidth_trusted=False,
+)
+
+#: Every part measured here, by catalogue key.
+MEASURED_ANCHORS: dict[str, Measurement] = {
+    anchor.chip_key: anchor for anchor in (MEASURED_M2, MEASURED_M1_ULTRA)
+}

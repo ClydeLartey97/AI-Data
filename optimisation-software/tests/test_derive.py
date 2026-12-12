@@ -435,3 +435,26 @@ def test_the_m2_anchor_is_the_median_of_the_committed_runs():
     bandwidth = statistics.median(rates("memory_bandwidth", "float32"))
     assert MEASURED_M2.gemm_fp16_gflops == pytest.approx(gemm, abs=0.05)
     assert MEASURED_M2.memory_bandwidth_gbs == pytest.approx(bandwidth, abs=0.05)
+
+
+def test_m1_ultra_is_measured_and_checks_the_cross_generation_projection():
+    from hardware.derive import (MEASURED_ANCHORS, MEASURED_M1_ULTRA,
+                                 PublishedPart, validate_projection)
+    assert MEASURED_ANCHORS["m1-ultra"] is MEASURED_M1_ULTRA
+    target = PublishedPart("m1-ultra", "M1", MEASURED_M1_ULTRA.spec_peak_gflops,
+                           800.0, 128.0, gpu_cores=48, dies=2)
+    score = validate_projection(MEASURED_M2, target, MEASURED_M1_ULTRA)
+    # Compute projected from the M2 lands within tolerance; bandwidth does
+    # not, which is why the M1 Ultra bandwidth reading is not trusted yet.
+    assert 0.8 <= score.compute_ratio <= 1.2
+    assert score.bandwidth_ratio < 0.5
+    assert MEASURED_M1_ULTRA.bandwidth_trusted is False
+
+
+def test_hardware_page_uses_m1_ultra_compute_but_keeps_its_spec_bandwidth():
+    from app.simulator import device_specs
+    specs = device_specs()
+    assert specs["m1-ultra"]["prov"] == "MEASURED"
+    assert specs["m1-ultra"]["bw"] == 800
+    assert specs["m2"]["prov"] == "MEASURED"
+    assert specs["m2"]["bw"] == pytest.approx(75.7)

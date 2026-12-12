@@ -27,7 +27,7 @@ from core import models as model_catalog
 from core.grid import PERIOD_HOURS
 from core.renewables import solar_capacity_factor, wind_capacity_factor
 from hardware import catalogue
-from hardware.derive import MEASURED_M2
+from hardware.derive import MEASURED_ANCHORS
 from hardware.resolve import resolve
 from app import template
 from app.panels import EXPAND_JS, PANEL_CSS
@@ -38,11 +38,15 @@ OUT = Path(__file__).resolve().parent / "build" / "simulator.html"
 COUNTS = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024]
 
 
-#: The committed M2 measurement, so every clone shows the same evidence.
-MEASURED = {MEASURED_M2.chip_key: {
-    "achieved_gflops": MEASURED_M2.gemm_fp16_gflops,
-    "bandwidth_gbs": MEASURED_M2.memory_bandwidth_gbs,
-}}
+#: The committed measurements, so every clone shows the same evidence. A
+#: bandwidth reading the probe is known to under-read is left out, and the
+#: catalogue bus is used instead.
+MEASURED = {
+    key: {"achieved_gflops": anchor.gemm_fp16_gflops,
+          **({"bandwidth_gbs": anchor.memory_bandwidth_gbs}
+             if anchor.bandwidth_trusted else {})}
+    for key, anchor in MEASURED_ANCHORS.items()
+}
 
 
 def device_specs() -> dict:

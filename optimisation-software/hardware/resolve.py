@@ -19,8 +19,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from hardware.derive import (CATALOGUE_REFERENCE_CORES, DERIVED, M2_FAMILY,
-                             MEASURED_M2, PROVENANCE_RANK, DerivationRefused,
-                             derive_family)
+                             MEASURED_ANCHORS, MEASURED_M2, PROVENANCE_RANK,
+                             DerivationRefused, derive_family)
 
 
 @dataclass(frozen=True)
@@ -174,8 +174,9 @@ def resolve(device_key: str, *, measured: dict | None = None,
                              "ESTIMATED", "catalogue assumption")
 
     spec = M2_FAMILY.get(device_key)
+    anchor = MEASURED_ANCHORS.get(device_key)
     cores = dict(
-        measured_gpu_cores=(MEASURED_M2.gpu_cores if device_key == MEASURED_M2.chip_key
+        measured_gpu_cores=(anchor.gpu_cores if anchor
                             else (spec.gpu_cores if spec else None)),
         catalogue_gpu_cores=CATALOGUE_REFERENCE_CORES.get(device_key),
     )
