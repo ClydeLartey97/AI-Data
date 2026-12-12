@@ -354,3 +354,12 @@ def test_pc_bundle_report_shows_the_card_model_and_long_test():
     assert "Decode (median)" in text and "120.0" in text
     assert "95.0% of peak" in text
     assert "281.5 GFLOP/s per watt" in text
+
+
+def test_pc_cpu_load_does_not_reject_a_run_inside_the_full_measurement():
+    # The full run's own power logging keeps the CPU busy on Windows.
+    busy = {**PC_HEALTHY, "cpu_percent": 39.0}
+    assert not pc.validate_conditions(busy)["accepted"]
+    inside = pc.validate_conditions(busy, inside_full_run=True)
+    assert inside["accepted"]
+    assert any("39%" in note for note in inside["cautions"])

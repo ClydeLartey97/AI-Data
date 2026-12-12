@@ -259,7 +259,14 @@ def host_conditions() -> dict:
     return conditions
 
 
-def validate_conditions(conditions: dict, *, windows: bool = WINDOWS) -> dict:
+def validate_conditions(conditions: dict, *, windows: bool = WINDOWS,
+                        inside_full_run: bool = False) -> dict:
+    """Refuse a machine that is too busy or hot for valid data.
+
+    Inside a full run the CPU check is only a note: the full run logs board
+    power once a second through nvidia-smi, and on Windows each call uses
+    enough CPU to fail the check by itself. The CPU was already checked
+    once, before the full run started."""
     blockers: list[str] = []
     cautions: list[str] = []
     memory = conditions.get("memory_available_gb")
@@ -287,7 +294,10 @@ def validate_conditions(conditions: dict, *, windows: bool = WINDOWS) -> dict:
                         "laptop GPUs run slower on battery")
     cpu = conditions.get("cpu_percent")
     if cpu is not None and cpu > MAX_BUSY_PERCENT:
-        blockers.append(f"CPU is already {cpu:.0f}% busy; close other applications first")
+        if inside_full_run:
+            cautions.append(f"CPU was {cpu:.0f}% busy at the start of this run")
+        else:
+            blockers.append(f"CPU is already {cpu:.0f}% busy; close other applications first")
     gpu = conditions.get("gpu_percent")
     if gpu is None:
         blockers.append("NVIDIA GPU utilisation could not be read")
@@ -1253,7 +1263,7 @@ def main(argv: list[str] | None = None) -> int:
         print("REJECTED: nvidia-smi ran but reported no NVIDIA cards.")
         return 2
     conditions = host_conditions()
-    preflight = validate_conditions(conditions)
+    preflight = validate_conditions(conditions, inside_full_run=args.single)
     card = host["cards"][0]["name"] if host["cards"] else "test-device"
     label = re.sub(r"[^a-z0-9]+", "-", card.lower()).strip("-")
     if not preflight["accepted"]:
