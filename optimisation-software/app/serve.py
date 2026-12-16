@@ -23,9 +23,11 @@ import os
 import threading
 import time
 import webbrowser
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
+from urllib.request import urlopen
 
 from app import (api, dashboard, decisions, planner, simulator, site,
                  workloads)
@@ -116,20 +118,63 @@ TELEMETRY_MIN_INTERVAL = 0.5
 TELEMETRY_MAX_INTERVAL = 30.0
 
 
+#: How long a page may be served while a fresher copy is built behind it.
+#: Past this, the visitor waits for the rebuild, so a server that lost its
+#: network does not keep showing yesterday's prices.
+STALE_LIMIT_SECONDS = 3 * 3600
+
+
 class _Cache:
-    def __init__(self) -> None:
+    """Cached builds by key.
+
+    Each key builds on its own, so a slow page does not hold up the others.
+    With `serve_stale`, an entry past CACHE_SECONDS is returned straight
+    away and rebuilt in a background thread, so visitors only wait for a
+    page the first time it is built. Market data uses the plain mode: its
+    callers are mostly page builds, which already run in the background.
+    """
+
+    def __init__(self, *, serve_stale: bool = False) -> None:
         self._lock = threading.Lock()
         self._entries: dict[str, tuple[object, float]] = {}
+        self._key_locks: dict[str, threading.Lock] = {}
+        self._refreshing: set[str] = set()
+        self._serve_stale = serve_stale
+
+    def _rebuild(self, build, key: str) -> None:
+        try:
+            value = build()
+        except Exception:
+            value = None  # keep the old copy; the next stale visit tries again
+        with self._lock:
+            if value is not None:
+                self._entries[key] = (value, time.monotonic())
+            self._refreshing.discard(key)
 
     def get(self, build, key: str = "default") -> tuple[object, bool]:
-        """Return (value, was_cached). Rebuilds when stale."""
+        """Return (value, was_cached)."""
         with self._lock:
             entry = self._entries.get(key)
-            if entry and (time.monotonic() - entry[1]) < CACHE_SECONDS:
+            age = time.monotonic() - entry[1] if entry else None
+            if entry and age < CACHE_SECONDS:
                 return entry[0], True
-            rendered = build()
-            self._entries[key] = (rendered, time.monotonic())
-            return rendered, False
+            if entry and self._serve_stale and age < STALE_LIMIT_SECONDS:
+                if key not in self._refreshing:
+                    self._refreshing.add(key)
+                    threading.Thread(target=self._rebuild, args=(build, key),
+                                     daemon=True, name=f"rebuild-{key}").start()
+                return entry[0], True
+            key_lock = self._key_locks.setdefault(key, threading.Lock())
+        with key_lock:
+            # Another request may have built it while this one waited.
+            with self._lock:
+                entry = self._entries.get(key)
+                if entry and time.monotonic() - entry[1] < CACHE_SECONDS:
+                    return entry[0], True
+            value = build()
+            with self._lock:
+                self._entries[key] = (value, time.monotonic())
+            return value, False
 
 
 class _AsyncSiteCache:
@@ -496,11 +541,17 @@ def make_handler(days: int, job: Job, cache: _Cache, sim_cache: _Cache,
                                         LocalDetector().detect().public_dict())
 
             def build_dashboard() -> str:
-                context = get_context(market, location, planning=False, span=days)
-                if not context.series:
-                    raise RuntimeError("no market data available")
-                return dashboard.render(context.series, job, context.market_name,
-                                        context.currency, context=context)
+                # The regional carbon card makes its own API call, so it runs
+                # while the market data loads instead of after it.
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    regions = (pool.submit(dashboard.regions_card)
+                               if market.upper() == "GB" else None)
+                    context = get_context(market, location, planning=False, span=days)
+                    if not context.series:
+                        raise RuntimeError("no market data available")
+                    return dashboard.render(
+                        context.series, job, context.market_name, context.currency,
+                        context=context, regions=regions.result() if regions else None)
 
             def build_planner() -> str:
                 context = get_context(market, location, planning=True, span=2)
@@ -696,6 +747,24 @@ def make_handler(days: int, job: Job, cache: _Cache, sim_cache: _Cache,
     return Handler
 
 
+#: Built as soon as the server starts, Overview first because it opens
+#: first. Each takes about half a second, almost all of it waiting on the
+#: grid APIs.
+WARM_PATHS = ("/", "/planner", "/simulator", "/grid")
+
+
+def _warm(url: str) -> None:
+    """Request each page once, through the normal route, so the first real
+    visit finds it built. A request that arrives first simply waits for the
+    same build instead of starting another."""
+    for path in WARM_PATHS:
+        try:
+            with urlopen(url + path, timeout=120) as response:
+                response.read()
+        except Exception:
+            pass  # offline: the page shows its own error when visited
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Serve the AI operations console locally.")
     ap.add_argument("--port", type=int, default=8765)
@@ -718,8 +787,10 @@ def main() -> None:
     # can reach it.
     server = ThreadingHTTPServer(
         ("127.0.0.1", args.port),
-        make_handler(args.days, job, _Cache(), _Cache(), _Cache(), _Cache()),
+        make_handler(args.days, job, _Cache(serve_stale=True),
+                     _Cache(serve_stale=True), _Cache(serve_stale=True), _Cache()),
     )
+    threading.Thread(target=_warm, args=(url,), daemon=True, name="warm-pages").start()
 
     backfill.keep_filled(args.days, "GB",
                          log=lambda message: print(message, flush=True))

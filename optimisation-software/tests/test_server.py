@@ -756,3 +756,58 @@ def test_energy_source_kinds_cover_the_declared_facility_options(local_server):
     kinds = set(payload["energy_source_kinds"])
     assert {"solar", "wind", "hydro", "gas", "grid"} <= kinds
     assert "contractual" in payload["delivery_types"]
+
+
+def test_stale_page_is_served_at_once_and_rebuilt_behind_it(monkeypatch):
+    import threading
+    import time as clock
+    cache = serve._Cache(serve_stale=True)
+    assert cache.get(lambda: "first", "page") == ("first", False)
+
+    now = clock.monotonic()
+    monkeypatch.setattr(serve.time, "monotonic", lambda: now + serve.CACHE_SECONDS + 1)
+    started, release = threading.Event(), threading.Event()
+
+    def slow_build():
+        started.set()
+        release.wait(5)
+        return "second"
+
+    # The visitor gets the old copy without waiting for the slow rebuild.
+    assert cache.get(slow_build, "page") == ("first", True)
+    assert started.wait(5)
+    release.set()
+    for _ in range(100):
+        if cache._entries["page"][0] == "second":
+            break
+        clock.sleep(0.01)
+    assert cache._entries["page"][0] == "second"
+
+
+def test_a_very_old_page_is_rebuilt_before_it_is_served(monkeypatch):
+    import time as clock
+    cache = serve._Cache(serve_stale=True)
+    cache.get(lambda: "first", "page")
+    now = clock.monotonic()
+    monkeypatch.setattr(serve.time, "monotonic",
+                        lambda: now + serve.STALE_LIMIT_SECONDS + 1)
+    assert cache.get(lambda: "fresh", "page") == ("fresh", False)
+
+
+def test_one_slow_page_does_not_block_another():
+    import threading
+    cache = serve._Cache()
+    inside, release = threading.Event(), threading.Event()
+
+    def slow():
+        inside.set()
+        release.wait(5)
+        return "slow"
+
+    worker = threading.Thread(target=cache.get, args=(slow, "a"))
+    worker.start()
+    assert inside.wait(5)
+    # Key "b" builds while "a" is still building.
+    assert cache.get(lambda: "quick", "b") == ("quick", False)
+    release.set()
+    worker.join(5)

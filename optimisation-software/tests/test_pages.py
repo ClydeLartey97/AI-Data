@@ -184,7 +184,8 @@ def test_chart_ships_native_series_not_prebucketed():
     reading, so open, high, low and close were identical.
     """
     html = _chart_html()
-    assert '"t":' in html and '"v":' in html, "native points missing"
+    assert '"t0":' in html and '"step":1800000' in html and '"v":[' in html, \
+        "native points missing"
     assert '"o":' not in html, "server should not pre-bucket into OHLC"
     for key in ("1D", "1W", "1M"):
         assert f'data-r="{key}"' in html

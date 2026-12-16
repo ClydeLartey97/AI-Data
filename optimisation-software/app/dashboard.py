@@ -116,7 +116,7 @@ def _market_controls(context: "MarketContext | None") -> str:
 </form>"""
 
 
-def _regions_card() -> str:
+def regions_card() -> str:
     """All 18 GB grid regions, right now.
 
     When written, North Scotland was at 0 gCO2/kWh on 96% wind while the East
@@ -235,7 +235,10 @@ _PAGE = template.load("dashboard.html")
 
 
 def render(series: list[GridDataPoint], job: Job, market: str, currency: str,
-           *, context: "MarketContext | None" = None) -> str:
+           *, context: "MarketContext | None" = None,
+           regions: str | None = None) -> str:
+    """`regions` is the regional carbon card, if the caller fetched it
+    already. The server fetches it while the market data loads."""
     if not series:
         raise ValueError("dashboard needs at least one grid point")
     carbon = [p.carbon_intensity for p in series]
@@ -300,12 +303,6 @@ def render(series: list[GridDataPoint], job: Job, market: str, currency: str,
                 and baseline.cost > 0
                 and cost_penalty / baseline.cost >= 0.02)
 
-    rows = "\n".join(
-        f"<tr><td>{html.escape(p.timestamp.strftime('%a %d %b %H:%M'))}</td>"
-        f"<td>{'—' if p.carbon_intensity is None else f'{p.carbon_intensity:,.0f}'}</td>"
-        f"<td>{'—' if p.price is None else f'{p.price:,.2f}'}</td></tr>"
-        for p in series)
-
     carbon_tile = _tile("Carbon intensity", f"{current.carbon_intensity:,.0f}" if current.carbon_intensity is not None else "—",
                         "gCO₂/kWh · " + html.escape(carbon_label), accent="--carbon")
     price_tile = _tile("Price", f"{symbol}{current.price:,.2f}" if current.price is not None else "—",
@@ -360,7 +357,8 @@ def render(series: list[GridDataPoint], job: Job, market: str, currency: str,
         "__CLEANEST_TILE__": cleanest_tile,
         "__CHEAPEST_TILE__": cheapest_tile,
         "__ANALYTICS__": _analytics_grid(series, symbol),
-        "__REGIONS__": _regions_card() if context is None or context.market_key == "GB" else "",
+        "__REGIONS__": ((regions if regions is not None else regions_card())
+                        if context is None or context.market_key == "GB" else ""),
         "__JOB_NAME__": html.escape(job.name),
         "__JOB_POWER_KW__": f'{job.power_kw:g}',
         "__JOB_HOURS__": f'{job.duration_periods * 0.5:g}',
@@ -382,7 +380,6 @@ def render(series: list[GridDataPoint], job: Job, market: str, currency: str,
         "__DISAGREEMENT__": disagreement,
         "__CARBON_CHART__": carbon_chart,
         "__PRICE_CHART__": price_chart,
-        "__ROWS__": rows,
         "__PROVENANCE__": html.escape(provenance),
         "__GENERATED__": html.escape(generated.strftime('%Y-%m-%d %H:%M UTC')),
         "__EXPAND_JS__": EXPAND_JS,

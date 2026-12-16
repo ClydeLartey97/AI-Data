@@ -1,7 +1,17 @@
 
 (function () {
-  var P = __POINTS__;                 // native half-hourly series
+  // Native half-hourly series. It arrives as a start time and a list of
+  // values (null for a missing half-hour), or as separate time and value
+  // lists, and is turned back into points here.
+  var P = (function (c) {
+    var out = [];
+    for (var i = 0; i < c.v.length; i++)
+      if (c.v[i] !== null) out.push({ t: c.t ? c.t[i] : c.t0 + i * c.step, v: c.v[i] });
+    return out;
+  })(__POINTS__);
   var CFG = __CFG__;
+  // Shared with the page, which builds its data table from the same points.
+  (window.CHART_DATA = window.CHART_DATA || {})[CFG.key] = P;
 
   var root = document.getElementById(CFG.id);
   var svg = root.querySelector("svg");

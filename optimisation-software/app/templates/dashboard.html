@@ -249,13 +249,44 @@ __DISAGREEMENT__
 
 <section class="card">
   <h2>Underlying data</h2>
-  <details>
+  <details id="dataTable">
     <summary>Show __SERIES_COUNT__ settlement periods</summary>
     <table>
       <thead><tr><th>Period start (UTC)</th><th>gCO₂/kWh</th><th>__SYMBOL__/MWh</th></tr></thead>
-      <tbody>__ROWS__</tbody>
+      <tbody></tbody>
     </table>
   </details>
+<script>
+// Built when opened, from the points the two charts already hold. Sending
+// 19,000 rows of HTML with every page made it 1.1 MB larger.
+(function () {
+  var box = document.getElementById("dataTable");
+  if (!box) return;
+  var DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  var whole = new Intl.NumberFormat("en-GB", {maximumFractionDigits: 0});
+  var pence = new Intl.NumberFormat("en-GB", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  function two(n) { return n < 10 ? "0" + n : "" + n; }
+  function when(t) {
+    var d = new Date(t);
+    return DAYS[d.getUTCDay()] + " " + two(d.getUTCDate()) + " " + MONTHS[d.getUTCMonth()] + " " +
+      two(d.getUTCHours()) + ":" + two(d.getUTCMinutes());
+  }
+  box.addEventListener("toggle", function () {
+    if (!box.open || box.dataset.built) return;
+    box.dataset.built = "1";
+    var data = window.CHART_DATA || {}, rows = {};
+    (data.carbon || []).forEach(function (p) { (rows[p.t] = rows[p.t] || {}).c = p.v; });
+    (data.price || []).forEach(function (p) { (rows[p.t] = rows[p.t] || {}).p = p.v; });
+    var html = Object.keys(rows).map(Number).sort(function (a, b) { return a - b; }).map(function (t) {
+      var r = rows[t];
+      return "<tr><td>" + when(t) + "</td><td>" + (r.c === undefined ? "\u2014" : whole.format(r.c)) +
+        "</td><td>" + (r.p === undefined ? "\u2014" : pence.format(r.p)) + "</td></tr>";
+    }).join("");
+    box.querySelector("tbody").innerHTML = html;
+  });
+})();
+</script>
 </section>
 
 <p class="foot">

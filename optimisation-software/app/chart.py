@@ -55,17 +55,37 @@ class ChartSeries:
     now: datetime | None = None
 
 
-def _native(series: ChartSeries) -> list[dict]:
-    """The raw half-hourly series. Bucketing happens in the page, so interval
-    and range can be set separately. A month of half-hours is about 1,400
+_HALF_HOUR_MS = 1_800_000
+
+
+def _native(series: ChartSeries) -> dict | None:
+    """The raw half-hourly series, sent compactly. Bucketing happens in the
+    page, so interval and range can be set separately.
+
+    Readings on the half-hour grid are sent as a start time and a list of
+    values, with null for a missing half-hour: 400 days is about 120 KB
+    this way against 700 KB as one object per point. Readings off the grid
+    are sent as separate time and value lists. The page turns both back into
     points."""
-    return [{"t": int(ts.timestamp() * 1000), "v": round(v, 4)}
-            for ts, v in series.points if v is not None]
+    points = sorted((int(ts.timestamp() * 1000), round(v, 4))
+                    for ts, v in series.points if v is not None)
+    if not points:
+        return None
+    start = points[0][0]
+    slots = (points[-1][0] - start) // _HALF_HOUR_MS + 1
+    on_grid = all((t - start) % _HALF_HOUR_MS == 0 for t, _ in points)
+    # A long hole is cheaper as explicit times than as a run of nulls.
+    if on_grid and slots <= 4 * len(points):
+        values: list[float | None] = [None] * slots
+        for t, v in points:
+            values[(t - start) // _HALF_HOUR_MS] = v
+        return {"t0": start, "step": _HALF_HOUR_MS, "v": values}
+    return {"t": [t for t, _ in points], "v": [v for _, v in points]}
 
 
 def chart(series: ChartSeries, *, height: int = 340, default_range: str = "1W") -> str:
     points = _native(series)
-    if not points:
+    if points is None:
         return '<p class="empty">No data.</p>'
 
     cid = f"ch-{series.key}"
@@ -101,7 +121,7 @@ def chart(series: ChartSeries, *, height: int = 340, default_range: str = "1W") 
         "__HNAV__": _NAV_H,
     })
     script = template.fill(_JS, {
-        "__POINTS__": json.dumps(points),
+        "__POINTS__": json.dumps(points, separators=(",", ":")),
         "__CFG__": json.dumps(cfg),
         "__HSUB__": _SUB_H,
         "__HNAV__": _NAV_H,
