@@ -223,7 +223,7 @@ def _analytics_grid(series: list[GridDataPoint], symbol: str) -> str:
   </div>
   <div class="pnl span2">
     <h3>Price vs carbon</h3>
-    {scatter_panel(corr)}
+    {scatter_panel(corr, x_suffix=f" {symbol}/MWh")}
     <p class="pnl-note">Correlation <b>r&nbsp;=&nbsp;{corr.get('r', 0):.2f}</b>.
       Cheapest 10% of half-hours that are also in the cleanest 10%:
       <b>{corr.get('cheap_and_clean_pct', 0):.0f}%</b>.</p>

@@ -316,12 +316,164 @@
     var workbench=mount(panel);requestAnimationFrame(function(){if(workbench)workbench.focus();else panel.querySelector(".pnl-close").focus();});
   }
 
+
+  // Hover readout on the compact chart, like the main time-series chart:
+  // a guide line, a dot on each series and every value at that point.
+  // Charts drawn by page scripts replace their SVG contents and data, so
+  // both are read again on each move.
+  function compactValue(v, precision) {
+    if (!finite(v)) return "n/a";
+    var a = Math.abs(v), d = precision === undefined ? (a < 10 ? 2 : a < 100 ? 1 : 0) : precision;
+    if (a >= 1e6) return (v / 1e6).toFixed(2) + "M";
+    return Number(v).toLocaleString("en-GB", {maximumFractionDigits: d, minimumFractionDigits: 0});
+  }
+  function attachHover(panel) {
+    var tip = document.createElement("div");
+    tip.className = "p-tip"; tip.hidden = true; tip.setAttribute("aria-hidden", "true");
+    panel.appendChild(tip);
+    var cache = {raw: null, data: null};
+    var SVGNS = "http://www.w3.org/2000/svg";
+
+    function source() { return panel.querySelector(":scope > svg[data-inspector], svg[data-inspector]"); }
+    function dataFor(svg) {
+      var raw = svg.dataset.inspector;
+      if (raw !== cache.raw) {
+        cache.raw = raw;
+        try { cache.data = JSON.parse(raw); } catch (error) { cache.data = null; }
+      }
+      return cache.data;
+    }
+    function layer(svg) {
+      var g = svg.querySelector(".p-hover");
+      if (!g) { g = document.createElementNS(SVGNS, "g"); g.setAttribute("class", "p-hover"); svg.appendChild(g); }
+      return g;
+    }
+    function clear() {
+      tip.hidden = true;
+      var svg = source(), g = svg && svg.querySelector(".p-hover");
+      if (g) g.remove();
+    }
+    function toSvg(svg, event) {
+      var matrix = svg.getScreenCTM();
+      if (!matrix) return null;
+      var pt = svg.createSVGPoint(); pt.x = event.clientX; pt.y = event.clientY;
+      return pt.matrixTransform(matrix.inverse());
+    }
+    function mapper(plot, count) {
+      return {
+        x: function (value, index) {
+          var t = plot.byIndex ? index / Math.max(count - 1, 1)
+            : (value - plot.xmin) / ((plot.xmax - plot.xmin) || 1);
+          return plot.left + (plot.right - plot.left) * t;
+        },
+        y: function (value) {
+          return plot.top + (plot.bottom - plot.top) * (1 - (value - plot.ymin) / ((plot.ymax - plot.ymin) || 1));
+        }
+      };
+    }
+    function row(label, value, color) {
+      var dot = color ? '<i style="background:' + color + '"></i>' : "";
+      return "<em>" + dot + escapeHtml(label) + "</em><span>" + escapeHtml(value) + "</span>";
+    }
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>"]/g, function (c) {
+        return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c];
+      });
+    }
+    function mark(g, x, y, color, r) {
+      var c = document.createElementNS(SVGNS, "circle");
+      c.setAttribute("cx", x.toFixed(1)); c.setAttribute("cy", y.toFixed(1));
+      c.setAttribute("r", r || 3.2); c.setAttribute("class", "p-hover-dot");
+      c.style.fill = color; g.appendChild(c);
+    }
+
+    function move(event) {
+      if (panel.classList.contains("pnl-open")) return clear();
+      var svg = source(); if (!svg) return;
+      var data = dataFor(svg);
+      if (!data || !data.plot || !(data.series || []).length || data.kind === "diagram") return clear();
+      var p = toSvg(svg, event), plot = data.plot;
+      if (!p || p.x < plot.left - 4 || p.x > plot.right + 4) return clear();
+      var g = layer(svg); g.innerHTML = "";
+      var html = "", anchorX = 0, anchorY = 0;
+
+      if (data.kind === "scatter") {
+        var best = null;
+        data.series.forEach(function (series) {
+          var m = mapper(plot, (series.points || []).length);
+          (series.points || []).forEach(function (pt, i) {
+            if (!finite(pt[0]) || !finite(pt[1])) return;
+            var sx = m.x(+pt[0], i), sy = m.y(+pt[1]);
+            var dist = Math.pow(sx - p.x, 2) + Math.pow(sy - p.y, 2);
+            if (!best || dist < best.dist) best = {dist: dist, sx: sx, sy: sy, pt: pt, series: series};
+          });
+        });
+        if (!best || best.dist > 900) return clear();
+        var colour = cssColor(panel, best.series.color);
+        mark(g, best.sx, best.sy, colour, 4);
+        anchorX = best.sx; anchorY = best.sy;
+        html = "<b>" + escapeHtml(best.pt[2] || best.series.name) + "</b>" +
+          row(data.xLabel || "X", compactValue(+best.pt[0], data.xPrecision) + (data.xSuffix || "")) +
+          row(data.yLabel || "Y", compactValue(+best.pt[1], data.precision) + (data.ySuffix || ""));
+      } else {
+        var first = data.series[0].points || [], m0 = mapper(plot, first.length), index = 0, gap = Infinity;
+        first.forEach(function (pt, i) {
+          var d = Math.abs(m0.x(+pt[0], i) - p.x);
+          if (d < gap) { gap = d; index = i; }
+        });
+        if (!first.length) return clear();
+        var sx = m0.x(+first[index][0], index);
+        var guide = document.createElementNS(SVGNS, "line");
+        guide.setAttribute("class", "p-hover-line");
+        guide.setAttribute("x1", sx.toFixed(1)); guide.setAttribute("x2", sx.toFixed(1));
+        guide.setAttribute("y1", plot.top); guide.setAttribute("y2", plot.bottom);
+        g.appendChild(guide);
+        html = "<b>" + escapeHtml((data.xLabel || "X") + " " +
+          compactValue(+first[index][0], data.xPrecision) + (data.xSuffix || "")) + "</b>";
+        anchorX = sx; anchorY = plot.bottom;
+        data.series.forEach(function (series) {
+          var pt = (series.points || [])[index];
+          if (!pt || !finite(pt[1])) return;
+          var colour = cssColor(panel, series.color), y = mapper(plot, series.points.length).y(+pt[1]);
+          mark(g, sx, y, colour);
+          anchorY = Math.min(anchorY, y);
+          html += row(series.name, compactValue(+pt[1], data.precision) + (data.ySuffix || ""), colour);
+        });
+        if (data.band && data.band.low && data.band.high && data.band.low[index] && data.band.high[index]) {
+          html += row(data.band.name || "Range",
+            compactValue(+data.band.low[index][1], data.precision) + " to " +
+            compactValue(+data.band.high[index][1], data.precision) + (data.ySuffix || ""));
+        }
+      }
+
+      tip.innerHTML = html; tip.hidden = false;
+      var box = svg.getBoundingClientRect(), host = panel.getBoundingClientRect();
+      var matrix = svg.getScreenCTM(), pt = svg.createSVGPoint(); pt.x = anchorX; pt.y = anchorY;
+      var screen = pt.matrixTransform(matrix);
+      // Beside the guide line at the top of the plot, so the line and the
+      // points under the pointer stay visible.
+      var plotTop = svg.createSVGPoint(); plotTop.x = anchorX; plotTop.y = plot.top;
+      var topScreen = plotTop.matrixTransform(matrix);
+      var left = screen.x - host.left + 14, top = topScreen.y - host.top + 2;
+      if (left + tip.offsetWidth > host.width - 6) left = screen.x - host.left - tip.offsetWidth - 14;
+      if (data.kind === "scatter") top = Math.max(box.top - host.top, screen.y - host.top - tip.offsetHeight - 12);
+      tip.style.left = Math.max(4, left) + "px"; tip.style.top = Math.max(4, top) + "px";
+    }
+    panel.addEventListener("pointermove", function (event) {
+      if (event.target.closest && event.target.closest(".pnl-expand-hint")) return clear();
+      if (!event.target.closest || !event.target.closest("svg")) return clear();
+      move(event);
+    });
+    panel.addEventListener("pointerleave", clear);
+  }
+
   document.querySelectorAll(".pnl").forEach(function(panel,index){var heading=panel.querySelector("h3, h2"),title=heading?heading.textContent.trim():"analytical chart "+(index+1);
     panel.id=panel.id||"analytical-panel-"+(index+1);if(heading){heading.id=heading.id||panel.id+"-title";panel.setAttribute("aria-labelledby",heading.id);}
     var hint=button("Expand","expand");hint.className="pnl-expand-hint";hint.setAttribute("aria-label","Open interactive "+title);hint.setAttribute("aria-haspopup","dialog");hint.setAttribute("aria-controls",panel.id);hint.setAttribute("aria-expanded","false");panel.appendChild(hint);
     var close=button("Close","close");close.className="pnl-close";close.setAttribute("aria-label","Close expanded chart");close.addEventListener("click",function(e){e.stopPropagation();closePanel();});panel.appendChild(close);
     hint.addEventListener("click",function(e){e.stopPropagation();openPanel(panel);});panel.addEventListener("click",function(e){if(panel.classList.contains("pnl-open"))return;
       if(e.target.closest&&e.target.closest("button,a,input,select,textarea"))return;openPanel(panel);});
+    attachHover(panel);
     panel.addEventListener("inspector:update",function(){if(panel===open){var workbench=mount(panel);requestAnimationFrame(function(){if(workbench)workbench.focus();});}});
   });
   document.addEventListener("keydown",function(event){if(event.key === "Escape"&&open){event.preventDefault();closePanel();return;}

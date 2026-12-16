@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import html
 import json
+import math
+from dataclasses import dataclass
 
 from core.analytics import Profile, SavingsCurve
 from app import template
@@ -24,24 +26,66 @@ def _inspector(payload: dict) -> str:
                        quote=True)
 
 
-def _axis_num(v: float) -> str:
+def _nice_step(span: float, count: int) -> float:
+    """A round tick step (1, 2 or 5 times a power of ten) giving about
+    `count` intervals over `span`."""
+    raw = (span or 1) / max(count, 1)
+    power = 10 ** math.floor(math.log10(raw))
+    for nice in (1, 2, 5, 10):
+        if raw <= nice * power:
+            return nice * power
+    return 10 * power
+
+
+def _axis_num(v: float, step: float = 1.0) -> str:
     if abs(v) >= 1000:
         return f"{v/1000:,.1f}k"
-    return f"{v:,.0f}"
+    decimals = 0 if step >= 1 else min(3, -math.floor(math.log10(step)))
+    return f"{v:,.{decimals}f}"
+
+
+@dataclass
+class _Frame:
+    """The plot area of a compact chart, in viewBox units, and the value
+    range it shows. Sent to the page so the hover readout can map the
+    pointer back to data."""
+
+    grid: str
+    left: float
+    right: float
+    top: float
+    bottom: float
+    lo: float
+    hi: float
+
+    def Y(self, v: float) -> float:
+        return self.top + (self.bottom - self.top) * (1 - (v - self.lo) / ((self.hi - self.lo) or 1))
+
+    def plot(self, xmin: float, xmax: float, *, by_index: bool = False) -> dict:
+        return {"left": self.left, "right": self.right, "top": self.top,
+                "bottom": self.bottom, "xmin": xmin, "xmax": xmax,
+                "ymin": self.lo, "ymax": self.hi, "byIndex": by_index}
 
 
 def _frame(w: int, h: int, pad_l: int, pad_b: int, lo: float, hi: float,
-           ticks: int = 4) -> tuple[str, callable]:
-    span = (hi - lo) or 1
-    def Y(v: float) -> float:
-        return 6 + (h - 6 - pad_b) * (1 - (v - lo) / span)
-    grid = "".join(
-        f'<line class="p-gl" x1="{pad_l}" y1="{Y(lo + span*i/ticks):.1f}" '
-        f'x2="{w}" y2="{Y(lo + span*i/ticks):.1f}"/>'
-        f'<text class="p-yt" x="{pad_l-5}" y="{Y(lo + span*i/ticks)+3:.1f}" '
-        f'text-anchor="end">{_axis_num(lo + span*i/ticks)}</text>'
-        for i in range(ticks + 1))
-    return grid, Y
+           ticks: int = 4) -> _Frame:
+    """Grid lines and labels on round values. The range is widened to the
+    nearest ticks outside the data, so the line never touches the edge."""
+    step = _nice_step(hi - lo, ticks)
+    lo = math.floor(lo / step + 1e-9) * step
+    hi = math.ceil(hi / step - 1e-9) * step
+    if hi <= lo:
+        hi = lo + step
+    frame = _Frame("", pad_l, w - 6, 6, h - pad_b, lo, hi)
+    lines, value = [], lo
+    while value <= hi + step * 1e-6:
+        y = frame.Y(value)
+        lines.append(f'<line class="p-gl" x1="{pad_l}" y1="{y:.1f}" x2="{w}" y2="{y:.1f}"/>'
+                     f'<text class="p-yt" x="{pad_l-5}" y="{y+3:.1f}" '
+                     f'text-anchor="end">{_axis_num(value, step)}</text>')
+        value += step
+    frame.grid = "".join(lines)
+    return frame
 
 
 def savings_panel(curve: SavingsCurve, *, unit: str = "cost", color: str = "--blue") -> str:
@@ -50,7 +94,8 @@ def savings_panel(curve: SavingsCurve, *, unit: str = "cost", color: str = "--bl
         return '<p class="empty">Not enough history.</p>'
     w, h, pad_l, pad_b = 340, 150, 32, 18
     hi = max(max(curve.best), 1)
-    grid, Y = _frame(w, h, pad_l, pad_b, 0, hi)
+    frame = _frame(w, h, pad_l, pad_b, 0, hi)
+    grid, Y = frame.grid, frame.Y
     n = len(curve.deadlines)
     def X(i): return pad_l + (w - pad_l - 6) * (i / max(n - 1, 1))
 
@@ -68,6 +113,7 @@ def savings_panel(curve: SavingsCurve, *, unit: str = "cost", color: str = "--bl
     payload = {
         "kind": "line", "xLabel": "Deadline", "xSuffix": " h", "xPrecision": 0,
         "yLabel": unit.lstrip("% ").capitalize(), "ySuffix": "%", "precision": 2,
+        "plot": frame.plot(0, n - 1, by_index=True),
         "series": [
             {"name": "Median", "color": color,
              "points": [[x, y] for x, y in zip(curve.deadlines, curve.median)]},
@@ -97,7 +143,8 @@ def profile_panel(profile: Profile, *, color: str = "--price",
         return '<p class="empty">No data.</p>'
     w, h, pad_l, pad_b = 340, 150, 34, 18
     lo, hi = min(profile.p10), max(profile.p90)
-    grid, Y = _frame(w, h, pad_l, pad_b, lo, hi)
+    frame = _frame(w, h, pad_l, pad_b, lo, hi)
+    grid, Y = frame.grid, frame.Y
     n = len(profile.hours)
     def X(i): return pad_l + (w - pad_l - 6) * (i / max(n - 1, 1))
     band = (" ".join(f"{'M' if i==0 else 'L'}{X(i):.1f},{Y(v):.1f}"
@@ -114,6 +161,7 @@ def profile_panel(profile: Profile, *, color: str = "--price",
     payload = {
         "kind": "line", "xLabel": "Hour of day", "xSuffix": ":00", "xPrecision": 0,
         "yLabel": label, "ySuffix": unit, "precision": 2,
+        "plot": frame.plot(0, n - 1, by_index=True),
         "series": [{"name": "Mean", "color": color,
                     "points": [[x, y] for x, y in zip(profile.hours, profile.mean)]}],
         "band": {
@@ -140,16 +188,19 @@ def duration_panel(curve: list[tuple[float, float]], *, color: str = "--price",
         return '<p class="empty">No data.</p>'
     w, h, pad_l, pad_b = 340, 150, 34, 18
     vals = [v for _, v in curve]
-    grid, Y = _frame(w, h, pad_l, pad_b, min(vals), max(vals))
+    frame = _frame(w, h, pad_l, pad_b, min(vals), max(vals))
+    grid, Y = frame.grid, frame.Y
     def X(p): return pad_l + (w - pad_l - 6) * (p / 100.0)
     line = " ".join(f"{'M' if i==0 else 'L'}{X(p):.1f},{Y(v):.1f}"
                     for i, (p, v) in enumerate(curve))
-    area = f"M{X(0):.1f},{Y(min(vals)):.1f} " + line[1:] + f" L{X(100):.1f},{Y(min(vals)):.1f} Z"
-    ticks = "".join(f'<text class="p-xt" x="{X(p):.1f}" y="{h-4}" text-anchor="middle">{p:.0f}%</text>'
+    area = f"M{X(0):.1f},{Y(frame.lo):.1f} " + line[1:] + f" L{X(100):.1f},{Y(frame.lo):.1f} Z"
+    ticks = "".join(f'<text class="p-xt" x="{X(p):.1f}" y="{h-4}" '
+                    f'text-anchor="{"start" if p == 0 else "end" if p == 100 else "middle"}">{p:.0f}%</text>'
                     for p in (0, 25, 50, 75, 100))
     payload = {
         "kind": "line", "xLabel": "Time at or above", "xSuffix": "%", "xPrecision": 0,
         "yLabel": label, "ySuffix": unit, "precision": 2, "area": True,
+        "plot": frame.plot(0, 100),
         "series": [{"name": label, "color": color,
                     "points": [[x, y] for x, y in curve]}],
     }
@@ -160,22 +211,32 @@ def duration_panel(curve: list[tuple[float, float]], *, color: str = "--price",
       <text class="p-key" x="{pad_l+2}" y="14">% of the year at or above</text></svg>"""
 
 
-def scatter_panel(corr: dict) -> str:
-    """Price against carbon."""
+def scatter_panel(corr: dict, *, w: int = 700, h: int = 190, x_suffix: str = "") -> str:
+    """Price against carbon. Drawn wide because it spans two columns, so
+    its text matches the other panels."""
     if not corr.get("n"):
         return '<p class="empty">No data.</p>'
-    w, h, pad_l, pad_b = 340, 150, 34, 18
+    pad_l, pad_b = 34, 18
     pts = corr["scatter"]
     xs = [a for a, _ in pts]; ys = [b for _, b in pts]
     xlo, xhi = min(xs), max(xs); ylo, yhi = min(ys), max(ys)
-    grid, Y = _frame(w, h, pad_l, pad_b, ylo, yhi)
+    frame = _frame(w, h, pad_l, pad_b, ylo, yhi)
+    grid, Y = frame.grid, frame.Y
     def X(v): return pad_l + (w - pad_l - 6) * ((v - xlo) / ((xhi - xlo) or 1))
     dots = "".join(f'<circle class="p-pt" cx="{X(a):.1f}" cy="{Y(b):.1f}" r="1.4"/>'
                    for a, b in pts)
     qx, qy = X(corr["price_p10"]), Y(corr["carbon_p10"])
+    step = _nice_step(xhi - xlo, 6)
+    xticks, value = "", math.ceil(xlo / step - 1e-9) * step
+    while value <= xhi + step * 1e-6:
+        if X(value) < w - 60:
+            xticks += (f'<text class="p-xt" x="{X(value):.1f}" y="{h-4}" '
+                       f'text-anchor="middle">{_axis_num(value, step)}</text>')
+        value += step
     payload = {
-        "kind": "scatter", "xLabel": "Price", "yLabel": "Carbon intensity",
+        "kind": "scatter", "xLabel": "Price", "xSuffix": x_suffix, "yLabel": "Carbon intensity",
         "ySuffix": " gCO₂/kWh", "precision": 2,
+        "plot": frame.plot(xlo, xhi),
         "series": [{"name": "Observed interval", "color": "--price",
                     "points": [[x, y] for x, y in pts]}],
         "guides": [
@@ -188,6 +249,7 @@ def scatter_panel(corr: dict) -> str:
       role="img" aria-label="Price against carbon intensity">{grid}{dots}
       <line class="p-mark" x1="{qx:.1f}" y1="6" x2="{qx:.1f}" y2="{h-pad_b}"/>
       <line class="p-mark" x1="{pad_l}" y1="{qy:.1f}" x2="{w}" y2="{qy:.1f}"/>
+{xticks}
       <text class="p-key" x="{pad_l+2}" y="14">r = {corr['r']:.2f}</text>
       <text class="p-xt" x="{w-4}" y="{h-4}" text-anchor="end">price →</text></svg>"""
 

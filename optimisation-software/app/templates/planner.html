@@ -55,10 +55,10 @@ margin-top:18px} .step{position:relative;padding:14px;border-radius:12px;backgro
 .why{margin:16px 0 0;color:var(--text-2);font-size:13px} .why b{color:var(--text)}
 .grid2{display:grid;grid-template-columns:minmax(300px,.8fr) minmax(460px,1.2fr);gap:18px}
 .pnl{background:var(--card);border-radius:18px;padding:20px 22px;box-shadow:var(--shadow);margin-bottom:18px;min-height:330px}
-.pnl h3{margin:0 0 4px;font-size:18px} .pnl .note{margin-bottom:12px} #pareto{width:100%;height:240px;display:block}
-.axis{stroke:var(--sep);stroke-width:1;vector-effect:non-scaling-stroke} .dot{fill:var(--blue);opacity:.25}
+.pnl h3{margin:0 0 4px;font-size:18px} .pnl .note{margin-bottom:12px} #pareto{width:100%;height:auto;display:block}
+.axis{stroke:var(--text-3);stroke-width:1;vector-effect:non-scaling-stroke} .gridline{stroke:var(--sep);stroke-width:1;vector-effect:non-scaling-stroke} .dot{fill:var(--blue);opacity:.25}
 .dot.front{fill:var(--green);opacity:.8} .dot.selected{fill:var(--orange);opacity:1;stroke:var(--card);stroke-width:3}
-.axis-label{fill:var(--text-2);font-size:10px} .legend{display:flex;gap:14px;color:var(--text-2);font-size:11px}
+.axis-label{fill:var(--text-2);font-size:11.5px} .legend{display:flex;gap:14px;color:var(--text-2);font-size:11px}
 .legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px;background:var(--blue)}
 .legend i.front{background:var(--green)} .legend i.sel{background:var(--orange)}
 .table-card{overflow:hidden} .scroll{overflow:auto;max-height:420px} table{width:100%;border-collapse:collapse;
@@ -166,8 +166,8 @@ __MARKET_NAME__<span class="sep">|</span>__LOCATION_NAME__
 <div class="audit-status" id="auditStatus" aria-live="polite"></div></div></div>
 <div id="result"></div></section>
 <div class="grid2">
-  <section class="pnl"><h3>Cost and carbon frontier</h3><p class="note">Click to inspect full screen. Frontier points are not beaten on both measures.</p>
-    <svg id="pareto" viewBox="0 0 500 260" role="img" aria-label="Cost and carbon Pareto frontier"></svg>
+  <section class="pnl"><h3>Cost and carbon frontier</h3><p class="note">Hover for each placement; click to open full screen. Frontier points are not beaten on both measures.</p>
+    <svg id="pareto" viewBox="0 0 440 300" role="img" aria-label="Cost and carbon Pareto frontier"></svg>
     <div class="legend"><span><i></i>Feasible</span><span><i class="front"></i>Pareto</span><span><i class="sel"></i>Selected</span></div></section>
   <section class="card table-card"><h2>Ranked alternatives</h2><p class="note" id="countNote"></p>
     <div class="scroll"><table><thead><tr><th>Hardware</th><th>Start UTC</th><th>Runtime</th><th>Energy</th>
@@ -245,23 +245,29 @@ if(min<best)for(var k=i;k<j;k++)if(Math.abs(comp[k].carbon-min)<1e-9)comp[k].par
 out.sort((a,b)=>a.score-b.score||(a.cost??Infinity)-(b.cost??Infinity)||(a.carbon??Infinity)-(b.carbon??Infinity)||a.time.localeCompare(b.time));
 return {options:out,rejected:rejected}}
 function tile(label,value,sub){return '<div class="tile"><label>'+label+'</label><strong>'+value+'</strong><small>'+sub+'</small></div>'}
+function axisTicks(lo,hi,count){var span=(hi-lo)||Math.abs(hi)||1,raw=span/count,power=Math.pow(10,Math.floor(Math.log10(raw))),
+f=raw/power,step=(f<=1?1:f<=2?2:f<=5?5:10)*power,a=Math.floor(lo/step+1e-9)*step,b=Math.ceil(hi/step-1e-9)*step;if(b<=a)b=a+step;
+var ticks=[];for(var v=a;v<=b+step*1e-6&&ticks.length<12;v+=step)ticks.push(+v.toPrecision(12));
+return {lo:a,hi:b,ticks:ticks,decimals:step>=1?0:Math.min(3,-Math.floor(Math.log10(step)))}}
 function drawChart(options,selected){var svg=document.getElementById("pareto"),pts=options.filter(x=>x.cost!==null&&x.carbon!==null);
-if(!pts.length){svg.dataset.inspector=JSON.stringify({kind:"scatter",xLabel:"Cost",xSuffix:" "+SYMBOL,
+if(!pts.length){svg.dataset.inspector=JSON.stringify({kind:"scatter",xLabel:"Cost ("+SYMBOL+")",
 yLabel:"Carbon",ySuffix:" kg CO₂",precision:3,series:[]});
 svg.innerHTML='<text x="20" y="40" class="axis-label">Cost and carbon signals are required.</text>';return}
-var W=500,H=260,L=42,R=12,T=12,B=32,xlo=Math.min(...pts.map(x=>x.cost)),xhi=Math.max(...pts.map(x=>x.cost)),
-ylo=Math.min(...pts.map(x=>x.carbon)),yhi=Math.max(...pts.map(x=>x.carbon));
+var W=440,H=300,L=46,R=12,T=12,B=40,xs=axisTicks(Math.min(...pts.map(x=>x.cost)),Math.max(...pts.map(x=>x.cost)),5),
+ys=axisTicks(Math.min(...pts.map(x=>x.carbon)),Math.max(...pts.map(x=>x.carbon)),4),xlo=xs.lo,xhi=xs.hi,ylo=ys.lo,yhi=ys.hi;
 function X(v){return L+(W-L-R)*(v-xlo)/((xhi-xlo)||1)}function Y(v){return T+(H-T-B)*(1-(v-ylo)/((yhi-ylo)||1))}
-var dots=pts.map(function(x){var cls=x===selected?"dot selected":(x.pareto?"dot front":"dot");return '<circle class="'+cls+
-'" cx="'+X(x.cost).toFixed(1)+'" cy="'+Y(x.carbon).toFixed(1)+'" r="'+(x===selected?6:(x.pareto?4:2))+'"><title>'+x.e.d.name+
-' · '+SYMBOL+nf(x.cost,2)+' · '+nf(x.carbon,2)+' kg</title></circle>'}).join("");
-svg.innerHTML='<line class="axis" x1="'+L+'" y1="'+(H-B)+'" x2="'+(W-R)+'" y2="'+(H-B)+'"/><line class="axis" x1="'+L+
-'" y1="'+T+'" x2="'+L+'" y2="'+(H-B)+'"/><text class="axis-label" x="'+(W-R)+'" y="'+(H-8)+'" text-anchor="end">cost '+SYMBOL+
-'</text><text class="axis-label" x="8" y="'+(T+4)+'">kg CO2</text><text class="axis-label" x="'+L+'" y="'+(H-8)+'">'+SYMBOL+nf(xlo,2)+
-'</text><text class="axis-label" x="8" y="'+(H-B)+'">'+nf(ylo,1)+'</text>'+dots;
+var dots=pts.slice().sort(function(a,b){return (a===selected)-(b===selected)||(a.pareto?1:0)-(b.pareto?1:0)}).map(function(x){var cls=x===selected?"dot selected":(x.pareto?"dot front":"dot");return '<circle class="'+cls+
+'" cx="'+X(x.cost).toFixed(1)+'" cy="'+Y(x.carbon).toFixed(1)+'" r="'+(x===selected?6:(x.pareto?4:2))+'"></circle>'}).join("");
+var grid=ys.ticks.map(function(v){return '<line class="gridline" x1="'+L+'" y1="'+Y(v).toFixed(1)+'" x2="'+(W-R)+'" y2="'+Y(v).toFixed(1)+
+'"/><text class="axis-label" x="'+(L-6)+'" y="'+(Y(v)+3).toFixed(1)+'" text-anchor="end">'+nf(v,ys.decimals)+'</text>'}).join("")+
+xs.ticks.map(function(v){return '<text class="axis-label" x="'+X(v).toFixed(1)+'" y="'+(H-B+14)+'" text-anchor="middle">'+SYMBOL+nf(v,xs.decimals)+'</text>'}).join("");
+svg.innerHTML=grid+'<line class="axis" x1="'+L+'" y1="'+(H-B)+'" x2="'+(W-R)+'" y2="'+(H-B)+'"/><line class="axis" x1="'+L+
+'" y1="'+T+'" x2="'+L+'" y2="'+(H-B)+'"/><text class="axis-label" x="'+(L+(W-L-R)/2)+'" y="'+(H-4)+'" text-anchor="middle">Cost ('+SYMBOL+
+')</text><text class="axis-label" transform="translate(11 '+(T+(H-T-B)/2)+') rotate(-90)" text-anchor="middle">Carbon (kg CO₂)</text>'+dots;
 function inspectorPoint(x){return [x.cost,x.carbon,x.e.d.name+' · '+new Date(x.time).toLocaleString("en-GB",{timeZone:"UTC"})+' UTC']}
-svg.dataset.inspector=JSON.stringify({kind:"scatter",xLabel:"Cost",xSuffix:" "+SYMBOL,
+svg.dataset.inspector=JSON.stringify({kind:"scatter",xLabel:"Cost ("+SYMBOL+")",xPrecision:2,
 yLabel:"Carbon",ySuffix:" kg CO₂",precision:3,pointLabel:"Placement",
+plot:{left:L,right:W-R,top:T,bottom:H-B,xmin:xlo,xmax:xhi,ymin:ylo,ymax:yhi},
 series:[{name:"Feasible",color:"--blue",pointsOnly:true,radius:2.7,points:pts.filter(x=>!x.pareto&&x!==selected).map(inspectorPoint)},
 {name:"Pareto frontier",color:"--green",pointsOnly:true,radius:4,points:pts.filter(x=>x.pareto&&x!==selected).map(inspectorPoint)},
 {name:"Selected",color:"--orange",pointsOnly:true,radius:5.5,points:selected?[inspectorPoint(selected)]:[]}]})}

@@ -222,8 +222,8 @@ __THEME_CONTROL__
   </div>
   <div class="tiles" id="rtiles"></div>
   <div id="rgap"></div>
-  <svg id="rchart" viewBox="0 0 1000 190" preserveAspectRatio="none"
-       style="width:100%;height:190px;margin-top:18px;overflow:visible"></svg>
+  <svg id="rchart" viewBox="0 0 1000 230" role="img" aria-label="Renewable generation against facility load"
+       style="width:100%;height:auto;display:block;margin-top:18px;overflow:visible"></svg>
 </section>
 
 <section class="card">
@@ -475,19 +475,34 @@ function renewables(load){
     ? '<div class="warn soft"><b>Generates '+nf(annual,0)+'% of what it needs, covers '+
       nf(hourly,1)+'% of it.</b> Annual netting would call this fully renewable; '+nf(imp,0)+
       ' kWh is still bought, because the generation arrived when the load did not.</div>':"";
-  var W=1000,H=190,P=22;
+  var W=1000,H=230,L=56,R=10,T=10,B=34;
   var peak=Math.max(load,Math.max.apply(null,avail))||1;
-  function X(i){return n<2?W/2:(i/(n-1))*W;} function Y(v){return P+(H-P*2)*(1-v/peak);}
+  var span=peak/4,power=Math.pow(10,Math.floor(Math.log10(span))),f=span/power,
+      step=(f<=1?1:f<=2?2:f<=5?5:10)*power,top=Math.ceil(peak/step-1e-9)*step||step;
+  function X(i){return L+(n<2?.5:i/(n-1))*(W-L-R);} function Y(v){return T+(H-T-B)*(1-v/top);}
+  var axes="";
+  for(var v=0;v<=top+step*1e-6;v+=step){
+    axes+='<line x1="'+L+'" y1="'+Y(v).toFixed(1)+'" x2="'+(W-R)+'" y2="'+Y(v).toFixed(1)+
+      '" stroke="var(--sep)" stroke-width="1" vector-effect="non-scaling-stroke"/>'+
+      '<text x="'+(L-8)+'" y="'+(Y(v)+4).toFixed(1)+'" text-anchor="end" font-size="12" fill="var(--text-3)">'+
+      nf(v,step>=1?0:1)+'</text>';
+  }
+  var every=n>72?24:n>24?12:6;
+  for(var h=0;h<n;h+=every){
+    axes+='<text x="'+X(h).toFixed(1)+'" y="'+(H-B+18)+'" text-anchor="middle" font-size="12" fill="var(--text-3)">+'+h+' h</text>';
+  }
+  axes+='<text x="14" y="'+(T+(H-T-B)/2)+'" transform="rotate(-90 14 '+(T+(H-T-B)/2)+')" text-anchor="middle" font-size="12" fill="var(--text-2)">kW</text>';
   var line=""; for(var j=0;j<n;j++) line+=(j?"L":"M")+X(j).toFixed(1)+","+Y(avail[j]).toFixed(1);
-  svg.innerHTML='<path d="M0,'+Y(0).toFixed(1)+line.slice(1)+"L"+W+","+Y(0).toFixed(1)+
-    '" fill="var(--green)" opacity=".16"/><path d="'+line+
+  svg.innerHTML=axes+'<path d="M'+X(0).toFixed(1)+','+Y(0).toFixed(1)+line.replace(/^M[^L]*/,function(m){return "L"+m.slice(1)})+
+    "L"+X(n-1).toFixed(1)+","+Y(0).toFixed(1)+'Z" fill="var(--green)" opacity=".16"/><path d="'+line+
     '" fill="none" stroke="var(--green)" stroke-width="2" vector-effect="non-scaling-stroke"/>'+
-    '<line x1="0" y1="'+Y(load).toFixed(1)+'" x2="'+W+'" y2="'+Y(load).toFixed(1)+
+    '<line x1="'+L+'" y1="'+Y(load).toFixed(1)+'" x2="'+(W-R)+'" y2="'+Y(load).toFixed(1)+
     '" stroke="var(--blue)" stroke-width="2" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/>'+
-    '<text x="4" y="'+(Y(load)-6).toFixed(1)+'" fill="var(--blue)" font-size="11">load '+
+    '<text x="'+(L+6)+'" y="'+(Y(load)-6).toFixed(1)+'" fill="var(--blue)" font-size="12">load '+
     nf(load,1)+' kW</text>';
+  var plot={left:L,right:W-R,top:T,bottom:H-B,xmin:0,xmax:Math.max(n-1,1),ymin:0,ymax:top};
   svg.dataset.inspector=JSON.stringify({kind:"line",xLabel:"Forecast hour",xSuffix:" h",
-    yLabel:"Power",ySuffix:" kW",precision:2,series:[
+    yLabel:"Power",ySuffix:" kW",precision:2,plot:plot,series:[
       {name:"Renewable generation",color:"--green",area:true,points:avail.map(function(v,i){return [i,v]})},
       {name:"Facility load",color:"--blue",dash:true,points:avail.map(function(v,i){return [i,load]})}]});
 }
