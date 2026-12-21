@@ -132,8 +132,17 @@ class PortfolioPolicy:
     max_search_combinations: int = 1_000_000
     energy_profiles: tuple[SiteEnergyProfile, ...] = ()
     energy_priority: str = "renewable"
+    #: Rank on price alone because the grid has no carbon figure. Grid
+    #: carbon then counts as nothing in the ranking and is not reported.
+    price_only: bool = False
 
     def __post_init__(self) -> None:
+        if not isinstance(self.price_only, bool):
+            raise ValueError("price_only must be true or false")
+        if self.price_only and self.max_total_carbon_kg is not None:
+            raise ValueError(
+                "a carbon limit cannot be checked because the carbon "
+                "forecast is not available")
         if not self.capacities:
             raise ValueError("at least one site capacity is required")
         keys = [capacity.key for capacity in self.capacities]
@@ -186,6 +195,9 @@ class PortfolioResult:
     exact: bool = True
     rejected: dict[str, str] = field(default_factory=dict)
     energy_dispatches: tuple[EnergyDispatchResult, ...] = ()
+    #: False when the plan ranked on price alone. total_carbon_kg is then 0
+    #: and means nothing.
+    carbon_available: bool = True
 
     @property
     def carbon_productivity(self) -> float:
@@ -194,7 +206,12 @@ class PortfolioResult:
         return self.completed_utility / self.total_carbon_kg
 
 
-def _job_options(job: PortfolioJob) -> tuple[list[PlanOption], dict[str, str]]:
+def _carbon(option: PlanOption, price_only: bool) -> float:
+    return 0.0 if price_only else option.carbon_kg
+
+
+def _job_options(job: PortfolioJob, price_only: bool = False
+                 ) -> tuple[list[PlanOption], dict[str, str]]:
     origins = [candidate.series[0].timestamp for candidate in job.candidates
                if candidate.series]
     if not origins:
@@ -208,8 +225,9 @@ def _job_options(job: PortfolioJob) -> tuple[list[PlanOption], dict[str, str]]:
         PlanningRequest(
             deadline_hours=deadline_hours,
             cost_weight=1,
-            carbon_weight=1,
+            carbon_weight=0 if price_only else 1,
             delay_weight=0,
+            price_only=price_only,
         ),
     )
     options = [
@@ -217,10 +235,10 @@ def _job_options(job: PortfolioJob) -> tuple[list[PlanOption], dict[str, str]]:
         if option.start_time >= job.earliest_start
         and option.finish_time <= job.deadline
         and option.cost is not None
-        and option.carbon_kg is not None
+        and (price_only or option.carbon_kg is not None)
     ]
     options.sort(key=lambda option: (
-        option.carbon_kg,
+        _carbon(option, price_only),
         option.cost,
         option.delay_hours,
         option.start_time,
@@ -315,7 +333,7 @@ def optimise_portfolio(jobs: list[PortfolioJob],
     options_by_job: list[tuple[PortfolioJob, list[PlanOption]]] = []
     rejected: dict[str, str] = {}
     for job in ordered_jobs:
-        options, option_rejections = _job_options(job)
+        options, option_rejections = _job_options(job, policy.price_only)
         unknown_sites = {
             (option.candidate.market, option.candidate.location)
             for option in options
@@ -421,7 +439,7 @@ def optimise_portfolio(jobs: list[PortfolioJob],
                 evaluated_cost = sum(
                     dispatch.ai_cost for dispatch in dispatches
                 )
-                evaluated_carbon = sum(
+                evaluated_carbon = 0.0 if policy.price_only else sum(
                     dispatch.ai_carbon_kg for dispatch in dispatches
                 )
                 evaluated_carbon_free = sum(
@@ -515,7 +533,8 @@ def optimise_portfolio(jobs: list[PortfolioJob],
                 recurse(index + 1, utility, cost, carbon, energy, delay)
                 continue
             next_cost = cost if energy_profiles else cost + option.cost
-            next_carbon = carbon if energy_profiles else carbon + option.carbon_kg
+            next_carbon = (carbon if energy_profiles
+                           else carbon + _carbon(option, policy.price_only))
             if not energy_profiles:
                 if (policy.max_total_cost is not None
                         and next_cost > policy.max_total_cost + 1e-12):
@@ -589,7 +608,8 @@ def optimise_portfolio(jobs: list[PortfolioJob],
             item.option.facility_energy_kwh for item in best_assignments
         )
         total_cost = sum(item.option.cost for item in best_assignments)
-        total_carbon = sum(item.option.carbon_kg for item in best_assignments)
+        total_carbon = sum(_carbon(item.option, policy.price_only)
+                           for item in best_assignments)
     return PortfolioResult(
         assignments=best_assignments,
         unscheduled_job_ids=sorted(set(job_ids) - assigned_ids),
@@ -603,6 +623,7 @@ def optimise_portfolio(jobs: list[PortfolioJob],
         search_space_upper_bound=search_bound,
         rejected=rejected,
         energy_dispatches=best_dispatches,
+        carbon_available=not policy.price_only,
     )
 
 
@@ -628,7 +649,7 @@ def schedule_earliest(jobs: list[PortfolioJob],
     rejected: dict[str, str] = {}
 
     for job in ordered_jobs:
-        options, option_rejections = _job_options(job)
+        options, option_rejections = _job_options(job, policy.price_only)
         missing_dependencies = [
             dependency for dependency in job.depends_on
             if dependency not in by_job
@@ -652,7 +673,7 @@ def schedule_earliest(jobs: list[PortfolioJob],
         )
         options = sorted(options, key=lambda option: (
             option.start_time, option.finish_time,
-            option.candidate.key, option.carbon_kg, option.cost,
+            option.candidate.key, _carbon(option, policy.price_only), option.cost,
         ))
         selected_option = None
         for option in options:
@@ -730,7 +751,8 @@ def schedule_earliest(jobs: list[PortfolioJob],
     else:
         total_energy = sum(item.option.facility_energy_kwh for item in assignments)
         total_cost = sum(item.option.cost for item in assignments)
-        total_carbon = sum(item.option.carbon_kg for item in assignments)
+        total_carbon = sum(_carbon(item.option, policy.price_only)
+                           for item in assignments)
     assignments.sort(key=lambda assignment: (
         assignment.option.start_time, assignment.job.job_id,
     ))
@@ -748,4 +770,5 @@ def schedule_earliest(jobs: list[PortfolioJob],
         exact=False,
         rejected=rejected,
         energy_dispatches=dispatches,
+        carbon_available=not policy.price_only,
     )

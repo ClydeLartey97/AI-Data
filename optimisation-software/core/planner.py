@@ -19,6 +19,19 @@ from adapters.base_adapter import GridDataPoint
 
 PERIOD_HOURS = 0.5
 
+#: Said wherever a plan ranks on price alone because carbon is missing.
+PRICE_ONLY_NOTE = ("Carbon forecast not available, so plans rank on price "
+                   "alone and carbon is not shown.")
+
+
+def carbon_complete(series: list[GridDataPoint]) -> bool:
+    """Whether every half-hour has a carbon figure.
+
+    Carbon is used only when it is complete. Ranking windows that have carbon
+    against windows that do not would favour whichever lacks it, so when any
+    is missing the whole plan ranks on price alone."""
+    return bool(series) and all(p.carbon_intensity is not None for p in series)
+
 
 @dataclass(frozen=True)
 class PlanningCandidate:
@@ -66,8 +79,17 @@ class PlanningRequest:
     max_cost: float | None = None
     max_carbon_kg: float | None = None
     max_delay_hours: float | None = None
+    #: Rank on price alone because there is no carbon figure. Carbon weight
+    #: is ignored; a carbon limit cannot be checked, so it is refused.
+    price_only: bool = False
 
     def __post_init__(self) -> None:
+        if not isinstance(self.price_only, bool):
+            raise ValueError("price_only must be true or false")
+        if self.price_only and self.max_carbon_kg is not None:
+            raise ValueError(
+                "a carbon limit cannot be checked because the carbon "
+                "forecast is not available")
         values = (self.deadline_hours, self.cost_weight,
                   self.carbon_weight, self.delay_weight)
         if any(isinstance(value, bool) or not isinstance(value, (int, float))
@@ -91,6 +113,15 @@ class PlanningRequest:
             if (isinstance(limit, bool) or not isinstance(limit, (int, float))
                     or not math.isfinite(limit) or limit < 0):
                 raise ValueError(f"{name} must be finite and non-negative")
+
+    def weights(self) -> tuple[float, float, float]:
+        """(cost, carbon, delay) weights actually used. With price alone,
+        carbon's weight is dropped; if nothing is left, cost decides."""
+        if not self.price_only:
+            return self.cost_weight, self.carbon_weight, self.delay_weight
+        if self.cost_weight + self.delay_weight <= 0:
+            return 1.0, 0.0, 0.0
+        return self.cost_weight, 0.0, self.delay_weight
 
 
 @dataclass
@@ -175,6 +206,7 @@ def enumerate_options(candidates: list[PlanningCandidate], request: PlanningRequ
     """Enumerate every legal placement and record why candidates failed."""
     options: list[PlanOption] = []
     rejected: dict[str, str] = {}
+    cost_weight, carbon_weight, _ = request.weights()
     for candidate in candidates:
         if not candidate.memory_ok:
             rejected[candidate.key] = "model does not fit in accelerator memory"
@@ -196,10 +228,10 @@ def enumerate_options(candidates: list[PlanningCandidate], request: PlanningRequ
             option = evaluate_window(candidate, start)
             if option.finish_time > latest_finish:
                 continue
-            if ((request.cost_weight > 0 or request.max_cost is not None)
+            if ((cost_weight > 0 or request.max_cost is not None)
                     and not option.complete_price):
                 continue
-            if ((request.carbon_weight > 0 or request.max_carbon_kg is not None)
+            if ((carbon_weight > 0 or request.max_carbon_kg is not None)
                     and not option.complete_carbon):
                 continue
             signal_feasible += 1
@@ -276,23 +308,30 @@ def optimise(candidates: list[PlanningCandidate], request: PlanningRequest) -> P
     c_lo, c_hi = (min(costs), max(costs)) if costs else (0.0, 0.0)
     g_lo, g_hi = (min(carbons), max(carbons)) if carbons else (0.0, 0.0)
     d_lo, d_hi = min(delays), max(delays)
-    total_weight = request.cost_weight + request.carbon_weight + request.delay_weight
+    cost_weight, carbon_weight, delay_weight = request.weights()
+    total_weight = cost_weight + carbon_weight + delay_weight
 
     for option in options:
         cost_term = _normalise(option.cost or 0.0, c_lo, c_hi)
         carbon_term = _normalise(option.carbon_kg or 0.0, g_lo, g_hi)
         delay_term = _normalise(option.delay_hours, d_lo, d_hi)
         option.score = (
-            request.cost_weight * cost_term
-            + request.carbon_weight * carbon_term
-            + request.delay_weight * delay_term
+            cost_weight * cost_term
+            + carbon_weight * carbon_term
+            + delay_weight * delay_term
         ) / total_weight
 
-    _mark_pareto(options)
+    if request.price_only:
+        # Any carbon figures here are partial, so they decide nothing.
+        for option in options:
+            option.pareto = False
+    else:
+        _mark_pareto(options)
     options.sort(key=lambda o: (
         o.score,
         o.cost if o.cost is not None else math.inf,
-        o.carbon_kg if o.carbon_kg is not None else math.inf,
+        (o.carbon_kg if o.carbon_kg is not None and not request.price_only
+         else math.inf),
         o.finish_time,
         o.candidate.key,
     ))

@@ -17,6 +17,7 @@ from app.panels import EXPAND_JS, PANEL_CSS
 from app.theme import THEME_BOOTSTRAP, THEME_CONTROL, THEME_CSS, product_nav
 from app.simulator import COUNTS, device_specs, model_specs
 from core import models as model_catalog
+from core.planner import carbon_complete
 
 
 def _options(context: MarketContext) -> str:
@@ -115,6 +116,7 @@ def render(context: MarketContext) -> str:
         "__MARKET_KEY_JSON__": json.dumps(context.market_key),
         "__LOCATION_KEY_JSON__": json.dumps(context.location_key),
         "__SIGNAL_MODE_JSON__": json.dumps(context.signal_mode),
+        "__CARBON_OK_JSON__": json.dumps(carbon_complete(context.series)),
         "__PRICE_LABEL_JSON__": json.dumps(context.price_label),
         "__CARBON_LABEL_JSON__": json.dumps(context.carbon_label),
         "__PROVENANCE_JSON__": json.dumps(context.provenance),

@@ -196,7 +196,8 @@ def render(context: MarketContext) -> str:
     ]
     current = context.series[0]
     cheapest = min(price_points, key=lambda point: point.price)
-    cleanest = min(carbon_points, key=lambda point: point.carbon_intensity)
+    cleanest = (min(carbon_points, key=lambda point: point.carbon_intensity)
+                if carbon_points else None)
     shared = urlencode({"market": context.market_key, "location": context.location_key})
     navigation = product_nav("overview", {
         "overview": f"/?{shared}",
@@ -278,7 +279,10 @@ def render(context: MarketContext) -> str:
             if current.carbon_intensity is not None else "Unavailable"
         ),
         "__LOW_PRICE__": f"{context.symbol}{cheapest.price:.2f}/MWh",
-        "__CLEAN_CARBON__": f"{cleanest.carbon_intensity:.0f} gCO₂/kWh",
+        "__CLEAN_CARBON__": (
+            f"{cleanest.carbon_intensity:.0f} gCO₂/kWh"
+            if cleanest is not None else "Unavailable"
+        ),
         "__MARKET_KEY__": json.dumps(context.market_key)[1:-1],
         "__LOCATION_KEY__": json.dumps(context.location_key)[1:-1],
     }

@@ -116,6 +116,16 @@ class MISOAdapter(MarketAdapter):
     def market_name(self) -> str:
         return "MISO"
 
+    def day_ahead_prices(self, start: datetime, end: datetime
+                         ) -> dict[datetime, float]:
+        """Published day-ahead prices by UTC hour start, without carbon.
+        `start` and `end` must be timezone-aware. Used for planning ahead,
+        where there is no carbon forecast to fetch."""
+        if start.tzinfo is None or end.tzinfo is None:
+            raise ValueError("start and end must be timezone-aware")
+        return self._prices(start.astimezone(timezone.utc),
+                            end.astimezone(timezone.utc))
+
     def _prices(self, start: datetime, end: datetime) -> dict[datetime, float]:
         prices: dict[datetime, float] = {}
         for day in _dates(start, end):

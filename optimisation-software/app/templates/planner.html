@@ -182,6 +182,7 @@ __MARKET_NAME__<span class="sep">|</span>__LOCATION_NAME__
 var D=__DEVICES_JSON__; var M=__MODELS_JSON__; var G=__POINTS_JSON__;
 var BYTES=__BYTES_PER_PARAM_JSON__; var SYMBOL=__SYMBOL_JSON__;
 var LAST_PLAN=null;
+var CARBON_OK=__CARBON_OK_JSON__;
 var S={model:"llama31-8b",task:"training",precision:"bf16",count:8,tokens:1e9,deadline:24,
 shard:"zero3",statebytes:16,headroom:20,context:8192,batch:8,kvprecision:"bf16",
 pue:1.2,system:85,costW:50,carbonW:50,delayW:0,maxCost:0,maxCarbon:0,maxDelay:-1};
@@ -220,7 +221,7 @@ function carrySettings(){var link=document.querySelector('.product-nav a[href^="
 function goMarket(market,locationKey){var q=new URLSearchParams(location.search);q.set("market",market);q.set("location",locationKey);
 location.href=location.pathname+"?"+q.toString()}
 function normal(v,lo,hi){return hi<=lo?0:(v-lo)/(hi-lo)}
-function enumerate(){var out=[],rejected={memory:0,deadline:0,signal:0,policy:0},origin=G.length?Date.parse(G[0].t):0;
+function enumerate(){var CW=CARBON_OK?S.carbonW:0,MC=CARBON_OK?S.maxCarbon:0,KW=(!CARBON_OK&&S.costW+S.delayW<=0)?1:S.costW;var out=[],rejected={memory:0,deadline:0,signal:0,policy:0},origin=G.length?Date.parse(G[0].t):0;
 Object.keys(D).forEach(function(key){var e=estimate(key);if(!e.fit){rejected.memory++;return}if(e.hours>S.deadline){rejected.deadline++;return}
 var periods=Math.max(1,Math.ceil(e.hours*2));for(var start=0;start+periods<=G.length;start++){
 var delay=(Date.parse(G[start].t)-origin)/36e5;if(delay+e.hours>S.deadline+1e-9)continue;
@@ -228,16 +229,16 @@ var contiguous=true;for(var q=1;q<periods;q++)if(Date.parse(G[start+q].t)-Date.p
 if(!contiguous)continue;var remaining=e.hours,cost=0,carbon=0,okP=true,okC=true;
 for(var j=0;j<periods;j++){var h=Math.min(.5,remaining),kwh=e.kw*h,p=G[start+j];
 if(p.p===null)okP=false;else cost+=kwh*p.p/1000;if(p.c===null)okC=false;else carbon+=kwh*p.c/1000;remaining-=h}
-if(((S.costW>0||S.maxCost>0)&&!okP)||((S.carbonW>0||S.maxCarbon>0)&&!okC)){rejected.signal++;continue}
-if((S.maxCost>0&&cost>S.maxCost)||(S.maxCarbon>0&&carbon>S.maxCarbon)||(S.maxDelay>=0&&delay>S.maxDelay)){rejected.policy++;continue}
+if(((KW>0||S.maxCost>0)&&!okP)||((CW>0||MC>0)&&!okC)){rejected.signal++;continue}
+if((S.maxCost>0&&cost>S.maxCost)||(MC>0&&carbon>MC)||(S.maxDelay>=0&&delay>S.maxDelay)){rejected.policy++;continue}
 out.push({e:e,start:start,time:G[start].t,finish:new Date(Date.parse(G[start].t)+e.hours*36e5),
-delay:delay,kwh:e.kw*e.hours,cost:okP?cost:null,carbon:okC?carbon:null,score:0,pareto:false})}});
+delay:delay,kwh:e.kw*e.hours,cost:okP?cost:null,carbon:CARBON_OK&&okC?carbon:null,score:0,pareto:false})}});
 if(!out.length)return {options:out,rejected:rejected};var costs=out.filter(x=>x.cost!==null).map(x=>x.cost),
 carbons=out.filter(x=>x.carbon!==null).map(x=>x.carbon),delays=out.map(x=>x.delay);
 var clo=Math.min.apply(null,costs.length?costs:[0]),chi=Math.max.apply(null,costs.length?costs:[0]);
 var glo=Math.min.apply(null,carbons.length?carbons:[0]),ghi=Math.max.apply(null,carbons.length?carbons:[0]);
-var dlo=Math.min.apply(null,delays),dhi=Math.max.apply(null,delays),tw=S.costW+S.carbonW+S.delayW||1;
-out.forEach(function(x){x.score=(S.costW*normal(x.cost||0,clo,chi)+S.carbonW*normal(x.carbon||0,glo,ghi)+
+var dlo=Math.min.apply(null,delays),dhi=Math.max.apply(null,delays),tw=KW+CW+S.delayW||1;
+out.forEach(function(x){x.score=(KW*normal(x.cost||0,clo,chi)+CW*normal(x.carbon||0,glo,ghi)+
 S.delayW*normal(x.delay,dlo,dhi))/tw});var comp=out.filter(x=>x.cost!==null&&x.carbon!==null)
 .sort((a,b)=>a.cost-b.cost||a.carbon-b.carbon),best=Infinity,i=0;
 while(i<comp.length){var j=i,min=comp[i].carbon;while(j<comp.length&&Math.abs(comp[j].cost-comp[i].cost)<1e-9){min=Math.min(min,comp[j].carbon);j++}
@@ -280,13 +281,13 @@ box.innerHTML='<div class="tiles">'+tile("Hardware",S.count+'x '+d.name,d.vendor
 tile("Finish",finish.toLocaleString("en-GB",{timeZone:"UTC",weekday:"short",hour:"2-digit",minute:"2-digit"}),duration(x.e.hours)+' runtime')+
 tile("Facility energy",nf(x.kwh,1)+' kWh',nf(x.e.itkw,1)+' kW IT · PUE '+nf(S.pue,2))+
 tile("Cost",x.cost===null?'Not weighted':SYMBOL+nf(x.cost,2),'__PRICE_LABEL__')+
-tile("Carbon",x.carbon===null?'Not weighted':nf(x.carbon,2)+' kg','__CARBON_LABEL__')+'</div><div class="trace">'+
+tile("Carbon",x.carbon===null?(CARBON_OK?'Not weighted':'Not available'):nf(x.carbon,2)+' kg','__CARBON_LABEL__')+'</div><div class="trace">'+
 '<div class="step"><label>Workload</label><b>'+m.name+'</b><span>'+S.task+' · '+S.precision+' · '+nf(S.tokens/1e9,2)+'B tokens</span></div>'+
 '<div class="step"><label>Hardware search</label><b>'+S.count+'x '+d.name+'</b><span>'+out.filter(o=>o.e.key===x.e.key).length+' legal starts · '+nf(x.e.itkw,1)+' kW IT</span></div>'+
 '<div class="step"><label>Facility constraint</label><b>__LOCATION_NAME__</b><span>__MARKET_NAME__ · __PRICE_LABEL__</span></div>'+
 '<div class="step"><label>Time placement</label><b>'+ts.toLocaleString("en-GB",{timeZone:"UTC",weekday:"short",hour:"2-digit",minute:"2-digit"})+'</b><span>'+nf(x.delay,1)+' h delay · score '+nf(x.score,3)+'</span></div></div>'+
 '<p class="why"><b>Why this plan:</b> lowest weighted score across '+nf(out.length,0)+' feasible device-window combinations. '+
-plan.rejected.memory+' devices failed memory, '+plan.rejected.deadline+' exceeded the deadline, and '+plan.rejected.policy+' windows violated a hard policy cap. '+out.filter(o=>o.pareto).length+' options sit on the cost-carbon frontier.</p>';
+plan.rejected.memory+' devices failed memory, '+plan.rejected.deadline+' exceeded the deadline, and '+plan.rejected.policy+' windows violated a hard policy cap. '+out.filter(o=>o.pareto).length+' options sit on the cost-carbon frontier.'+(CARBON_OK?'':' No carbon forecast, so this ranks on price alone'+(S.maxCarbon>0?' and the carbon limit is not applied':'')+'.')+'</p>';
 document.getElementById("countNote").textContent=nf(out.length,0)+' feasible combinations · top 30 shown';
 document.getElementById("rows").innerHTML=out.slice(0,30).map(function(o,i){var t=new Date(o.time).toLocaleString("en-GB",{timeZone:"UTC",weekday:"short",hour:"2-digit",minute:"2-digit"});
 return '<tr class="'+(i===0?'best':'')+'"><td>'+S.count+'x '+o.e.d.name+(o.pareto?' <span class="pill">Pareto</span>':'')+'</td><td>'+t+'</td><td>'+duration(o.e.hours)+'</td><td>'+nf(o.kwh,1)+' kWh</td><td>'+

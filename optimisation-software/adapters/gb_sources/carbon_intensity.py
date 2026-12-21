@@ -7,7 +7,7 @@ API docs: https://carbon-intensity.github.io/api-definitions/
 from __future__ import annotations
 
 import time
-from datetime import date
+from datetime import date, datetime, timezone
 
 import pandas as pd
 import requests
@@ -103,6 +103,26 @@ class CarbonIntensityClient:
 
         assert last_error is not None
         raise last_error
+
+
+def fetch_forecast_48h(start, *, client: CarbonIntensityClient | None = None
+                       ) -> dict:
+    """National half-hourly carbon forecast for the 48 hours from `start`
+    (an aware datetime). Returns {period start (UTC): gCO2/kWh}."""
+    client = client or CarbonIntensityClient()
+    stamp = start.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%MZ")
+    rows = client.get(f"intensity/{stamp}/fw48h").get("data", [])
+    forecast = {}
+    for row in rows:
+        value = (row.get("intensity") or {}).get("forecast")
+        try:
+            moment = datetime.strptime(row["from"], "%Y-%m-%dT%H:%MZ").replace(
+                tzinfo=timezone.utc)
+        except (KeyError, ValueError):
+            continue
+        if value is not None:
+            forecast[moment] = float(value)
+    return forecast
 
 
 def fetch_intensity_for_date(

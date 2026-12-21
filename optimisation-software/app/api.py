@@ -16,9 +16,12 @@ from core.energy import (BatterySpec, EnergyDispatchResult, EnergySource,
 from core.evidence import EvidenceProfile
 from core.estimator import (GridLocation, WorkloadSpec, plan_workload,
                             planning_candidates)
-from core.planner import PlanOption, PlanningCandidate, PlanningRequest
+from core.planner import (PRICE_ONLY_NOTE, PlanOption, PlanningCandidate,
+                          PlanningRequest, carbon_complete)
 from core.portfolio import (PortfolioJob, PortfolioPolicy, SiteCapacity,
                             optimise_portfolio, schedule_earliest)
+from core import sections as section_planner
+from core.workload_types import WorkloadType, definition as workload_definition
 from hardware.calibration import CalibrationProfile
 
 API_VERSION = "v1"
@@ -245,8 +248,12 @@ def _energy_profile(facility_raw: dict[str, Any], context: MarketContext,
             + (
                 f" {missing_grid_signals} incomplete market interval(s) use "
                 "base-load-only accounting placeholders; AI placement still "
-                "requires complete price and carbon signals."
+                "requires a complete price signal."
                 if missing_grid_signals else ""
+            )
+            + (
+                " " + PRICE_ONLY_NOTE
+                if not carbon_complete(context.series) else ""
             )
         ),
     ))
@@ -297,6 +304,35 @@ def _energy_profile(facility_raw: dict[str, Any], context: MarketContext,
         dispatch_priority=dispatch_priority,
         site=site,
     )
+
+
+#: Carbon results that mean nothing when the plan ranked on price alone.
+_CARBON_RESULT_KEYS = frozenset({
+    "carbon_kg", "total_carbon_kg", "whole_total_carbon_kg", "ai_carbon_kg",
+    "carbon_g_per_work_unit", "carbon_avoided_kg",
+})
+
+
+def _without_carbon(value: Any) -> Any:
+    """Set every carbon result to None. The `facility` echo is the caller's
+    own input and is left alone."""
+    if isinstance(value, dict):
+        return {
+            key: (None if key in _CARBON_RESULT_KEYS
+                  else item if key == "facility" else _without_carbon(item))
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [_without_carbon(item) for item in value]
+    return value
+
+
+def _price_only_response(response: dict[str, Any], price_only: bool
+                         ) -> dict[str, Any]:
+    if not price_only:
+        return {**response, "carbon_available": True}
+    return {**_without_carbon(response), "carbon_available": False,
+            "carbon_note": PRICE_ONLY_NOTE}
 
 
 def _energy_dispatch_response(dispatch: EnergyDispatchResult) -> dict[str, Any]:
@@ -404,9 +440,13 @@ def plan_response(payload: dict[str, Any], context: MarketContext,
     if not isinstance(workload_raw, dict) or not isinstance(planning_raw, dict):
         raise ValueError("workload and planning objects are required")
 
+    price_only = not carbon_complete(context.series)
     try:
         workload = WorkloadSpec(**workload_raw)
-        request = PlanningRequest(**planning_raw)
+        request = PlanningRequest(**{
+            **planning_raw,
+            "price_only": bool(planning_raw.get("price_only")) or price_only,
+        })
     except TypeError as exc:
         raise ValueError(f"invalid planning field: {exc}") from exc
 
@@ -449,7 +489,7 @@ def plan_response(payload: dict[str, Any], context: MarketContext,
             "grid_provenance": candidate.grid_provenance,
             "notes": list(candidate.notes),
         })
-    return {
+    return _price_only_response({
         "api_version": API_VERSION,
         "product_version": PRODUCT_VERSION,
         "algorithm": "exact-enumeration-v1",
@@ -475,7 +515,7 @@ def plan_response(payload: dict[str, Any], context: MarketContext,
         "alternatives_truncated": len(result.alternatives) > MAX_ALTERNATIVES,
         "rejected": result.rejected,
         "candidate_snapshot": list(candidate_snapshot.values()),
-    }
+    }, request.price_only)
 
 
 def market_response(context: MarketContext) -> dict[str, Any]:
@@ -596,6 +636,149 @@ def _expand_checkpoint_jobs(jobs_raw: list[Any]) -> list[Any]:
     return expanded
 
 
+#: Workload type used for sections when a job does not name one.
+_RUN_MODE_TYPES = {
+    "training": WorkloadType.AI_TRAINING,
+    "fine_tuning": WorkloadType.AI_TRAINING,
+    "inference": WorkloadType.AI_INFERENCE,
+    "evaluation": WorkloadType.AI_INFERENCE,
+}
+
+
+def _split_settings(job_raw: dict[str, Any], run_mode: str
+                    ) -> section_planner.SplitSettings:
+    """Read one job's section settings.
+
+    `workload_type` defaults from `run_mode`. A `checkpointable` flag on the
+    job overrides the type's own. `section_profile` replaces the type's
+    default phase profile."""
+    workload_type = job_raw.get("workload_type", _RUN_MODE_TYPES[run_mode].value)
+    if not isinstance(workload_type, str):
+        raise ValueError("workload_type must be a string")
+    flexibility = workload_definition(workload_type).default_flexibility
+    if "checkpointable" in job_raw:
+        checkpointable = job_raw["checkpointable"]
+        if not isinstance(checkpointable, bool):
+            raise ValueError("checkpointable must be boolean")
+        flexibility = section_planner.Flexibility(
+            pausable=flexibility.pausable,
+            checkpointable=checkpointable,
+            movable=flexibility.movable,
+            interruptible=flexibility.interruptible,
+            parallelisable=flexibility.parallelisable,
+            max_parallel_units=flexibility.max_parallel_units,
+        )
+    section_hours = (
+        _number(job_raw, "section_hours", minimum=0.000001, maximum=168)
+        if job_raw.get("section_hours") is not None else None
+    )
+    restart_hours = _number(
+        job_raw, "restart_hours", default=0, minimum=0, maximum=24,
+    )
+    phases = None
+    profile_raw = job_raw.get("section_profile")
+    if profile_raw is not None:
+        if not isinstance(profile_raw, list) or not 1 <= len(profile_raw) <= 48:
+            raise ValueError("section_profile must be a list of 1 to 48 phases")
+        phases = []
+        for index, row in enumerate(profile_raw):
+            if not isinstance(row, dict):
+                raise ValueError(f"section_profile[{index}] must be an object")
+            label = row.get("label", f"phase {index + 1}")
+            if not isinstance(label, str) or not label.strip():
+                raise ValueError(f"section_profile[{index}].label must be text")
+            phases.append(section_planner.Phase(
+                label,
+                _number(row, "share", minimum=0.000001),
+                _number(row, "coefficient", minimum=0.000001),
+            ))
+    return section_planner.settings_for(
+        workload_type, flexibility, section_hours=section_hours,
+        phases=phases, restart_hours=restart_hours,
+    )
+
+
+def _sections_response(jobs: list[PortfolioJob],
+                       settings: dict[str, section_planner.SplitSettings],
+                       objective: str, context: MarketContext,
+                       policy: PortfolioPolicy) -> dict[str, Any]:
+    """Place each job's sections in their own windows, for the split option."""
+    try:
+        result = section_planner.plan_sections(
+            [section_planner.SectionedJob(job, settings[job.job_id])
+             for job in jobs],
+            policy, objective,
+        )
+    except ValueError as exc:
+        return {"error": str(exc)}
+
+    def section_row(placed: section_planner.PlacedSection) -> dict[str, Any]:
+        section = placed.section
+        return {
+            "index": section.index,
+            "label": section.label,
+            "stage": section.stage,
+            "hours": section.hours,
+            "coefficient": section.coefficient,
+            "energy_rank": section.rank,
+            "it_power_kw": section.it_power_kw,
+            "start": placed.start_time.isoformat(),
+            "finish": placed.finish_time.isoformat(),
+            "resumed": placed.resumed,
+            "restart_hours": placed.restart_hours,
+            "facility_energy_kwh": placed.facility_energy_kwh,
+            "cost": placed.cost,
+            "carbon_kg": placed.carbon_kg,
+            "average_price": placed.average_price,
+        }
+
+    return {
+        "objective": objective,
+        "price_source": f"{context.price_label} ({context.signal_mode})",
+        "figures": (
+            "Cost and carbon are at grid price and grid carbon. On-site "
+            "supply is in energy_dispatch when a site profile is given."
+        ),
+        "split_used": result.split_used,
+        "exact": result.exact,
+        "notes": result.notes,
+        "total_energy_kwh": result.total_energy_kwh,
+        "total_cost": result.total_cost,
+        "total_carbon_kg": result.total_carbon_kg,
+        "whole_total_energy_kwh": result.whole_total_energy_kwh,
+        "whole_total_cost": result.whole_total_cost,
+        "whole_total_carbon_kg": result.whole_total_carbon_kg,
+        "cost_saved_vs_whole": result.whole_total_cost - result.total_cost,
+        "unscheduled_job_ids": result.unscheduled_job_ids,
+        "rejected": result.rejected,
+        "energy_dispatch": (
+            _energy_dispatch_response(result.energy_dispatches[0])
+            if result.energy_dispatches else None
+        ),
+        "jobs": [
+            {
+                "job_id": plan.job.job_id,
+                "candidate_key": plan.candidate.key,
+                "workload_type": plan.settings.workload_type.value,
+                "split_mode": plan.settings.mode.value,
+                "mode_used": plan.mode_used.value,
+                "method": plan.method,
+                "profile_source": plan.settings.profile_source,
+                "profile_provenance": plan.settings.profile_provenance,
+                "restart_hours": plan.settings.restart_hours,
+                "restarts": plan.restarts,
+                "start": plan.start_time.isoformat(),
+                "finish": plan.finish_time.isoformat(),
+                "facility_energy_kwh": plan.facility_energy_kwh,
+                "cost": plan.cost,
+                "carbon_kg": plan.carbon_kg,
+                "sections": [section_row(item) for item in plan.sections],
+            }
+            for plan in result.plans
+        ],
+    }
+
+
 def portfolio_response(payload: dict[str, Any], context: MarketContext,
                        evidence_profiles: dict[str, EvidenceProfile] | None = None,
                        ) -> dict[str, Any]:
@@ -608,11 +791,29 @@ def portfolio_response(payload: dict[str, Any], context: MarketContext,
         raise ValueError("jobs must be a non-empty list")
     if len(jobs_raw) > 50:
         raise ValueError("jobs cannot contain more than 50 entries")
-    jobs_raw = _expand_checkpoint_jobs(jobs_raw)
+    split = payload.get("split", False)
+    if not isinstance(split, bool):
+        raise ValueError("split must be boolean")
+    split_objective = payload.get("split_objective", "cost")
+    if split_objective not in section_planner.OBJECTIVES:
+        raise ValueError(
+            f"split_objective must be one of {sorted(section_planner.OBJECTIVES)}"
+        )
+    if split:
+        # Sections replace checkpoint chunks, so the two cannot be mixed.
+        for raw in jobs_raw:
+            if isinstance(raw, dict) and raw.get("checkpoint_count", 1) != 1:
+                raise ValueError(
+                    "checkpoint_count cannot be used with split; use "
+                    "section_hours instead"
+                )
+    else:
+        jobs_raw = _expand_checkpoint_jobs(jobs_raw)
     if not isinstance(facility_raw, dict):
         raise ValueError("facility must be an object")
     if not context.series:
         raise ValueError("selected market/location has no grid signal")
+    price_only = not carbon_complete(context.series)
 
     energy_priority = facility_raw.get("energy_priority", "renewable")
     if not isinstance(energy_priority, str):
@@ -642,6 +843,7 @@ def portfolio_response(payload: dict[str, Any], context: MarketContext,
     eligible_variant_counts: dict[str, int] = {}
     job_metadata: dict[str, dict[str, Any]] = {}
     variant_metadata: dict[tuple[str, str], dict[str, Any]] = {}
+    split_settings: dict[str, section_planner.SplitSettings] = {}
     for index, job_raw in enumerate(jobs_raw):
         if not isinstance(job_raw, dict):
             raise ValueError(f"jobs[{index}] must be an object")
@@ -995,6 +1197,8 @@ def portfolio_response(payload: dict[str, Any], context: MarketContext,
                 mandatory=mandatory,
                 depends_on=depends_on,
             ))
+            if split:
+                split_settings[job_id] = _split_settings(job_raw, run_mode)
         except (TypeError, ValueError) as exc:
             raise ValueError(f"invalid job {job_id!r}: {exc}") from exc
 
@@ -1023,6 +1227,7 @@ def portfolio_response(payload: dict[str, Any], context: MarketContext,
             max_search_combinations=search_limit,
             energy_profiles=energy_profiles,
             energy_priority=energy_priority,
+            price_only=price_only,
             **policy_values,
         ),
     )
@@ -1032,6 +1237,7 @@ def portfolio_response(payload: dict[str, Any], context: MarketContext,
             capacities=capacities,
             energy_profiles=energy_profiles,
             energy_priority=energy_priority,
+            price_only=price_only,
         ),
     )
     energy_by_job = {
@@ -1076,6 +1282,7 @@ def portfolio_response(payload: dict[str, Any], context: MarketContext,
             ),
             "carbon_g_per_work_unit": (
                 carbon_kg * 1000 / job.work_amount
+                if carbon_kg is not None else None
             ),
             "cost_per_work_unit": cost / job.work_amount,
             **option_values,
@@ -1191,7 +1398,7 @@ def portfolio_response(payload: dict[str, Any], context: MarketContext,
         },
     }
 
-    return {
+    return _price_only_response({
         "api_version": API_VERSION,
         "product_version": PRODUCT_VERSION,
         "algorithm": (
@@ -1249,7 +1456,20 @@ def portfolio_response(payload: dict[str, Any], context: MarketContext,
         "eligible_variant_counts": eligible_variant_counts,
         "quality_rejected": quality_rejected,
         "rejected": result.rejected,
-    }
+        "sections": (
+            _sections_response(
+                jobs, split_settings, split_objective, context,
+                PortfolioPolicy(
+                    capacities=capacities,
+                    energy_profiles=energy_profiles,
+                    energy_priority=energy_priority,
+                    price_only=price_only,
+                    **policy_values,
+                ),
+            )
+            if split else None
+        ),
+    }, price_only)
 
 
 def score_response(decision: dict[str, Any], payload: dict[str, Any]

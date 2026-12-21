@@ -8,8 +8,12 @@ the market-specific details around them:
 * NYISO price is per zone (eleven); carbon is balancing-area.
 * ERCOT price is per hub or load zone; carbon is balancing-area.
 
-Live feeds do not give a full 48-hour forward price curve in every market, so
-the planner uses the most recent 48 hours as a replay and labels it that way.
+For GB the planner uses the day-ahead auction prices that have been
+published, from now to the end of the last published day (19 to 43 hours),
+with the carbon forecast for the same hours. If they cannot be fetched it
+falls back to the most recent 48 hours as a replay and says why. The US
+markets do the same with their own day-ahead prices. Their carbon (EIA-930)
+only covers past hours, so planning ahead there ranks on price alone.
 """
 from __future__ import annotations
 
@@ -17,14 +21,20 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+import requests
 from adapters.base_adapter import GridDataPoint
 from adapters.caiso import CAISOAdapter, LOCATIONS as CAISO_LOCATIONS
 from adapters.ercot import ERCOTAdapter, LOCATIONS as ERCOT_LOCATIONS
 from adapters.gb import GBAdapter
+from adapters.gb_dayahead import ATTRIBUTION as GB_DAY_AHEAD_ATTRIBUTION
+from adapters.gb_dayahead import DayAheadError, fetch_day_ahead
+from adapters.gb_sources.carbon_intensity import (CarbonIntensityError,
+                                                  fetch_forecast_48h)
 from adapters.gb_regional import GBRegionalAdapter, REGIONS
 from adapters.miso import MISOAdapter, LOCATIONS as MISO_LOCATIONS
 from adapters.nyiso import NYISOAdapter, LOCATIONS as NYISO_LOCATIONS
 from core import feed
+from core.planner import PRICE_ONLY_NOTE, carbon_complete
 
 
 @dataclass(frozen=True)
@@ -99,9 +109,176 @@ def _join_gb_region(region_key: str, start: datetime,
     ]
 
 
+#: Shortest forward window worth planning on. Below this the replay is used.
+MIN_FORWARD_HOURS = 6.0
+
+
+def gb_forward_series(location_key: str, start: datetime
+                      ) -> list[GridDataPoint]:
+    """Half-hours from `start` that have a published day-ahead price.
+
+    Stops at the first hour with no price, so the series has no gaps.
+    Carbon is the national or regional forecast; a half-hour the forecast
+    does not cover has no carbon figure."""
+    prices = fetch_day_ahead(start.date(), (start + timedelta(days=2)).date())
+    if location_key == "national":
+        carbon = fetch_forecast_48h(start)
+    else:
+        region_id, _ = REGIONS[location_key]
+        carbon = {point.timestamp: point.carbon_forecast
+                  for point in GBRegionalAdapter().forecast(region_id, start)}
+    series: list[GridDataPoint] = []
+    moment = start
+    while True:
+        price = prices.get(moment.replace(minute=0))
+        if price is None:
+            break
+        series.append(GridDataPoint(timestamp=moment,
+                                    carbon_intensity=carbon.get(moment),
+                                    price=price))
+        moment += timedelta(minutes=30)
+    return series
+
+
+@dataclass(frozen=True)
+class _USMarket:
+    adapter: type
+    default_location: str
+    market_name: str
+    #: EIA-930 balancing-area name used in labels.
+    area: str
+    location_name: Any
+    price_label: Any
+    price_source: str
+    allows_custom_node: bool = False
+
+
+_US_MARKETS: dict[str, _USMarket] = {
+    "CAISO": _USMarket(
+        CAISOAdapter, "sp15", "California ISO", "CAISO",
+        lambda loc: loc.name,
+        lambda loc: f"Day-ahead LMP · {loc.node}",
+        "CAISO OASIS day-ahead LMP", allows_custom_node=True),
+    "NYISO": _USMarket(
+        NYISOAdapter, "nyc", "New York ISO", "NYISO",
+        lambda loc: f"{loc.name} zone",
+        lambda loc: f"Day-ahead zonal LBMP · {loc.zone}",
+        "NYISO MIS day-ahead zonal LBMP"),
+    "MISO": _USMarket(
+        MISOAdapter, "indiana", "Midcontinent ISO", "MISO",
+        lambda loc: loc.name,
+        lambda loc: f"Day-ahead ex-post LMP · {loc.node}",
+        "MISO market-report DA ex-post hub LMP"),
+    "ERCOT": _USMarket(
+        ERCOTAdapter, "houston", "ERCOT", "ERCOT",
+        lambda loc: loc.name,
+        lambda loc: f"Day-ahead settlement point price · {loc.settlement_point}",
+        "ERCOT MIS DAM Settlement Point Prices, keyless"),
+}
+
+
+def forward_series(prices: dict[datetime, float], start: datetime
+                   ) -> list[GridDataPoint]:
+    """Half-hours from `start` with a published hourly price, stopping at
+    the first hour without one. There is no carbon forecast, so carbon is
+    left empty."""
+    series: list[GridDataPoint] = []
+    moment = start
+    while (price := prices.get(moment.replace(minute=0))) is not None:
+        series.append(GridDataPoint(timestamp=moment, carbon_intensity=None,
+                                    price=price))
+        moment += timedelta(minutes=30)
+    return series
+
+
+def _load_us(key: str, location: str, *, days: int, planner: bool,
+             current: datetime) -> MarketContext:
+    """A US market. Planner mode uses the day-ahead prices published from
+    now on and falls back to the replay, saying why. Carbon comes from
+    EIA-930, which only covers the past, so planning ahead is on price."""
+    spec = _US_MARKETS[key]
+    location_key = location or spec.default_location
+    adapter = spec.adapter(location_key)
+    loc = adapter.location
+
+    def context(series, price_source, carbon_label, carbon_source, mode):
+        return MarketContext(
+            market_key=key,
+            market_name=spec.market_name,
+            location_key=location_key,
+            location_name=spec.location_name(loc),
+            series=series,
+            currency="USD",
+            symbol="$",
+            price_label=spec.price_label(loc),
+            carbon_label=carbon_label,
+            provenance=f"Price: {price_source}. Carbon: {carbon_source}.",
+            signal_mode=mode,
+            locations=market_locations(key),
+            allows_custom_node=spec.allows_custom_node,
+        )
+
+    fallback_reason = ""
+    if planner:
+        try:
+            forward = forward_series(
+                adapter.day_ahead_prices(current, current + timedelta(hours=48)),
+                current)
+        except (requests.RequestException, OSError, ValueError) as error:
+            forward = []
+            fallback_reason = f"day-ahead prices unavailable ({error})"
+        hours = len(forward) / 2
+        if forward and hours >= MIN_FORWARD_HOURS:
+            last = forward[-1].timestamp + timedelta(minutes=30)
+            return context(
+                forward, spec.price_source,
+                f"{spec.area} balancing-area carbon · no forecast available",
+                "EIA-930 covers past hours only, so there is no carbon "
+                "forecast for planning ahead",
+                f"Day-ahead prices, published up to {last:%d %b %H:%M} UTC")
+        if not fallback_reason:
+            fallback_reason = (f"only {hours:g} h of day-ahead prices published"
+                               if forward else "no day-ahead prices published")
+
+    end = current - timedelta(days=2)
+    start = end - timedelta(days=2 if planner else min(days, 7))
+    try:
+        series = adapter.get_data(start, end)
+    except requests.RequestException as error:
+        if not fallback_reason:
+            raise
+        raise RuntimeError(
+            f"{spec.market_name}: {fallback_reason}, and the replay failed "
+            f"too ({error})") from error
+    methods = {getattr(point, "carbon_method", "") for point in series}
+    uses_direct_rate = any("consumption CO2 rate" in method for method in methods)
+    carbon_description = (
+        "EIA-930 published consumption rate"
+        if uses_direct_rate
+        else "EIA-930 fuel-mix estimate; imports and unclassified other excluded"
+    )
+    mode = "Replay of the most recent complete data"
+    if fallback_reason:
+        mode += f": {fallback_reason}"
+    return context(
+        series, spec.price_source,
+        f"{spec.area} balancing-area carbon · {carbon_description}",
+        carbon_description, mode)
+
+
 def load_market(market: str = "GB", location: str = "national", *,
                 days: int = 400, planner: bool = False,
                 now: datetime | None = None) -> MarketContext:
+    """Load one market/location view. A planning view without complete
+    carbon says that plans rank on price alone."""
+    context = _load_market(market, location, days=days, planner=planner, now=now)
+    if planner and context.series and not carbon_complete(context.series):
+        context.signal_mode = f"{context.signal_mode}. {PRICE_ONLY_NOTE}"
+    return context
+
+
+def _load_market(market: str, location: str, *, days: int, planner: bool,
+                 now: datetime | None) -> MarketContext:
     """Load one market/location view.
 
     Planner mode uses a recent complete replay. Dashboard mode uses the long
@@ -111,131 +288,46 @@ def load_market(market: str = "GB", location: str = "national", *,
     current = _aligned_hour(now or datetime.now(timezone.utc))
     key = market.upper()
 
-    if key == "CAISO":
-        location_key = location or "sp15"
-        adapter = CAISOAdapter(location_key)
-        end = current - timedelta(days=2)
-        start = end - timedelta(days=2 if planner else min(days, 7))
-        series = adapter.get_data(start, end)
-        loc = adapter.location
-        methods = {getattr(point, "carbon_method", "") for point in series}
-        uses_direct_rate = any("consumption CO2 rate" in method for method in methods)
-        carbon_description = (
-            "EIA-930 published consumption rate"
-            if uses_direct_rate
-            else "EIA-930 fuel-mix estimate; imports and unclassified other excluded"
-        )
-        return MarketContext(
-            market_key="CAISO",
-            market_name="California ISO",
-            location_key=location_key,
-            location_name=loc.name,
-            series=series,
-            currency="USD",
-            symbol="$",
-            price_label=f"Day-ahead LMP · {loc.node}",
-            carbon_label=f"CAISO balancing-area carbon · {carbon_description}",
-            provenance=("Price: CAISO OASIS day-ahead LMP. Carbon: "
-                        f"{carbon_description}."),
-            signal_mode="Replay of the most recent complete data",
-            locations=market_locations("CAISO"),
-            allows_custom_node=True,
-        )
-
-    if key == "NYISO":
-        location_key = location or "nyc"
-        adapter = NYISOAdapter(location_key)
-        end = current - timedelta(days=2)
-        start = end - timedelta(days=2 if planner else min(days, 7))
-        series = adapter.get_data(start, end)
-        loc = adapter.location
-        methods = {getattr(point, "carbon_method", "") for point in series}
-        uses_direct_rate = any("consumption CO2 rate" in method for method in methods)
-        carbon_description = (
-            "EIA-930 published consumption rate"
-            if uses_direct_rate
-            else "EIA-930 fuel-mix estimate; imports and unclassified other excluded"
-        )
-        return MarketContext(
-            market_key="NYISO",
-            market_name="New York ISO",
-            location_key=location_key,
-            location_name=f"{loc.name} zone",
-            series=series,
-            currency="USD",
-            symbol="$",
-            price_label=f"Day-ahead zonal LBMP · {loc.zone}",
-            carbon_label=f"NYISO balancing-area carbon · {carbon_description}",
-            provenance=("Price: NYISO MIS day-ahead zonal LBMP. Carbon: "
-                        f"{carbon_description}."),
-            signal_mode="Replay of the most recent complete data",
-            locations=market_locations("NYISO"),
-        )
-
-    if key == "MISO":
-        location_key = location or "indiana"
-        adapter = MISOAdapter(location_key)
-        end = current - timedelta(days=2)
-        start = end - timedelta(days=2 if planner else min(days, 7))
-        series = adapter.get_data(start, end)
-        loc = adapter.location
-        methods = {getattr(point, "carbon_method", "") for point in series}
-        uses_direct_rate = any("consumption CO2 rate" in method for method in methods)
-        carbon_description = (
-            "EIA-930 published consumption rate"
-            if uses_direct_rate
-            else "EIA-930 fuel-mix estimate; imports and unclassified other excluded"
-        )
-        return MarketContext(
-            market_key="MISO",
-            market_name="Midcontinent ISO",
-            location_key=location_key,
-            location_name=loc.name,
-            series=series,
-            currency="USD",
-            symbol="$",
-            price_label=f"Day-ahead ex-post LMP · {loc.node}",
-            carbon_label=f"MISO balancing-area carbon · {carbon_description}",
-            provenance=("Price: MISO market-report DA ex-post hub LMP. Carbon: "
-                        f"{carbon_description}."),
-            signal_mode="Replay of the most recent complete data",
-            locations=market_locations("MISO"),
-        )
-
-    if key == "ERCOT":
-        location_key = location or "houston"
-        adapter = ERCOTAdapter(location_key)
-        end = current - timedelta(days=2)
-        start = end - timedelta(days=2 if planner else min(days, 7))
-        series = adapter.get_data(start, end)
-        loc = adapter.location
-        methods = {getattr(point, "carbon_method", "") for point in series}
-        uses_direct_rate = any("consumption CO2 rate" in method for method in methods)
-        carbon_description = (
-            "EIA-930 published consumption rate"
-            if uses_direct_rate
-            else "EIA-930 fuel-mix estimate; imports and unclassified other excluded"
-        )
-        return MarketContext(
-            market_key="ERCOT",
-            market_name="ERCOT",
-            location_key=location_key,
-            location_name=loc.name,
-            series=series,
-            currency="USD",
-            symbol="$",
-            price_label=f"Day-ahead settlement point price · {loc.settlement_point}",
-            carbon_label=f"ERCOT balancing-area carbon · {carbon_description}",
-            provenance=("Price: ERCOT MIS DAM Settlement Point Prices, keyless. "
-                        f"Carbon: {carbon_description}."),
-            signal_mode="Replay of the most recent complete data",
-            locations=market_locations("ERCOT"),
-        )
+    if key in _US_MARKETS:
+        return _load_us(key, location, days=days, planner=planner,
+                        current=current)
 
     if key != "GB":
         raise ValueError(f"unsupported market {market!r}")
 
     location_key = location if location in REGIONS else "national"
+    fallback_reason = ""
+    if planner:
+        try:
+            forward = gb_forward_series(location_key, current)
+        except (DayAheadError, CarbonIntensityError, OSError, ValueError) as error:
+            forward, fallback_reason = [], f"day-ahead prices unavailable ({error})"
+        hours = len(forward) / 2
+        if forward and hours >= MIN_FORWARD_HOURS:
+            last = forward[-1].timestamp + timedelta(minutes=30)
+            location_name = ("GB national" if location_key == "national"
+                             else REGIONS[location_key][1])
+            return MarketContext(
+                market_key="GB",
+                market_name="Great Britain",
+                location_key=location_key,
+                location_name=location_name,
+                series=forward,
+                currency="GBP",
+                symbol="£",
+                price_label="N2EX day-ahead auction price",
+                carbon_label=("National carbon forecast" if location_key == "national"
+                              else f"{location_name} regional carbon forecast"),
+                provenance=("Price: N2EX GB day-ahead auction, hourly, from the "
+                            "NESO data portal. Carbon: National Grid ESO Carbon "
+                            f"Intensity API forecast. {GB_DAY_AHEAD_ATTRIBUTION}"),
+                signal_mode=(f"Day-ahead prices, published up to "
+                             f"{last:%d %b %H:%M} UTC"),
+                locations=market_locations("GB"),
+            )
+        if not fallback_reason:
+            fallback_reason = (f"only {hours:g} h of day-ahead prices published"
+                               if forward else "no day-ahead prices published")
     if planner or location_key != "national":
         end = current - timedelta(hours=1)
         start = end - timedelta(days=2)
@@ -248,6 +340,8 @@ def load_market(market: str = "GB", location: str = "national", *,
             location_name = REGIONS[location_key][1]
             carbon_label = f"{location_name} regional carbon forecast"
         mode = "Replay of the most recent complete data"
+        if fallback_reason:
+            mode += f": {fallback_reason}"
     else:
         end = current
         series = feed.load(end - timedelta(days=days), end)

@@ -11,7 +11,7 @@ version is `0.12.0`; the contract remains `v1`.
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/api/v1/health` | Process and contract version |
-| `GET` | `/api/v1/market?market=GB&location=london` | Current replay points and provenance |
+| `GET` | `/api/v1/market?market=GB&location=london` | Current planning points and provenance |
 | `POST` | `/api/v1/plan?market=GB&location=london` | Estimate and optimise one workload |
 | `POST` | `/api/v1/portfolio?market=GB&location=london` | Schedule a quality-qualified workload queue against facility capacity |
 | `GET` | `/api/v1/evidence/profiles` | List governed measured profiles and registry counts |
@@ -270,6 +270,36 @@ The endpoint currently uses one selected market/location context per request.
 The core portfolio engine supports multiple facility candidates, but a future
 multi-region API must also define currency conversion and data residency rules
 before it can rank cross-market placements.
+
+### Splitting jobs into sections
+
+`"split": true` at the top level adds a `sections` block to the portfolio
+response. Each job is cut into sections with a time, an energy coefficient
+relative to the job's average power and a rank, and each section is placed in
+its own window. `split_objective` is `cost` (default) or `carbon`. The
+whole-job schedule is still returned. `checkpoint_count` above 1 cannot be
+combined with `split`.
+
+Optional fields on each job:
+
+| Field | Meaning |
+|---|---|
+| `workload_type` | Type whose split rules and default profile apply. Defaults from `run_mode` |
+| `checkpointable` | Overrides the type's own flag |
+| `section_hours` | Section length, rounded up to whole half-hours |
+| `restart_hours` | Time added when an ordered job resumes after a pause |
+| `section_profile` | List of `label`, `share` and `coefficient`, replacing the default profile |
+
+Training keeps its order and pauses only between sections. Inference,
+rendering and data processing sections can move freely. Other work stays
+whole. Default profiles are ESTIMATED. Several jobs are placed one after
+another, so the result is not proven best across jobs.
+
+### Missing carbon
+
+Plan and portfolio responses carry `carbon_available`. When it is false, the
+plan ranked on price alone, carbon results are null and `carbon_note` says so.
+A request with a carbon limit is refused.
 
 ## Boundary before remote deployment
 

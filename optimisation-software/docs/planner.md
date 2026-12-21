@@ -98,10 +98,25 @@ meaning remains in the adapter and page context.
 
 | Market view | Price precision | Carbon precision | Current planning mode |
 |---|---|---|---|
-| Great Britain national | National Market Index price | National forecast | Recent complete replay |
-| Great Britain region | National Market Index price | One of fourteen grid regions | Recent complete replay |
-| California ISO | Selected trading hub, load aggregation point or custom PNode | CAISO balancing-area consumption rate, with production fallback | Recent complete replay |
-| New York ISO | One of eleven NYISO load zones | NYISO balancing-area consumption rate, with production fallback | Recent complete replay |
+| Great Britain national | National N2EX day-ahead auction price | National forecast | Published day-ahead prices, else recent replay |
+| Great Britain region | National N2EX day-ahead auction price | One of fourteen grid regions | Published day-ahead prices, else recent replay |
+| California ISO | Selected trading hub, load aggregation point or custom PNode | None ahead; EIA-930 in the replay | Published day-ahead prices, else recent replay |
+| New York ISO | One of eleven NYISO load zones | None ahead; EIA-930 in the replay | Published day-ahead prices, else recent replay |
+| Midcontinent ISO | Selected trading hub | None ahead; EIA-930 in the replay | Published day-ahead prices, else recent replay |
+| ERCOT | Selected hub or load zone | None ahead; EIA-930 in the replay | Published day-ahead prices, else recent replay |
+
+Planning runs from the current hour to the end of the last published day. If
+fewer than six hours are published, or the prices cannot be fetched, the
+planner uses a recent 48-hour replay and the page says why. The replay for GB
+uses the Elexon Market Index price.
+
+Carbon is used only when every half-hour in the window has a figure. If any
+is missing, plans rank on price alone, carbon results are left empty and a
+carbon limit is refused. EIA-930 covers past hours only, so US planning ahead
+is always on price alone.
+
+GB day-ahead prices are the N2EX auction results republished on the NESO data
+portal under the NESO Open Data Licence.
 
 GB does not have a separate wholesale price for each displayed carbon region.
 The product therefore changes regional carbon while keeping the national price
@@ -125,6 +140,7 @@ Primary data references:
 - [EIA Hourly Electric Grid Monitor methodology](https://www.eia.gov/electricity/gridmonitor/about)
 - [EIA carbon dioxide factors by fuel](https://www.eia.gov/tools/faqs/faq.php?id=74&t=11)
 - [GB Carbon Intensity API](https://carbon-intensity.github.io/api-definitions/)
+- [NESO day-ahead prices](https://www.neso.energy/data-portal/day-ahead-power-exchange-prices-nordpool)
 - [Elexon Insights API](https://bmrs.elexon.co.uk/api-documentation)
 - [NYISO pricing data directory](https://mis.nyiso.com/public/csv/damlbmp/)
 
@@ -139,9 +155,9 @@ without changing the decision rule.
 
 ## Current limits before production use
 
-- The page uses historical replay because a complete forward price curve is
-  not yet available through every current public source. It must not be sold as
-  a dispatch forecast.
+- Forward prices reach only as far as each market has published. There is no
+  price forecast beyond that, and the replay used as a fallback must not be
+  sold as a dispatch forecast.
 - Hardware runtime and power remain catalogue estimates unless an exact
   device/model/task/precision/count/software-stack profile has at least three
   empirical runs. The current calibration path carries robust variation but

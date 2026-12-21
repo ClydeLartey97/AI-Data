@@ -623,3 +623,67 @@ def test_portfolio_api_rejects_a_ceiling_above_the_sites_own_limit():
     }
     with pytest.raises(ValueError, match="power_profile_kw"):
         portfolio_response(payload, context)
+
+
+def _split_context() -> MarketContext:
+    start = datetime(2026, 8, 1, tzinfo=timezone.utc)
+    return MarketContext(
+        "GB", "Great Britain", "london", "London",
+        [GridDataPoint(start + timedelta(minutes=30 * i), 100, price)
+         for i, price in enumerate((10, 90, 10, 90, 10, 90))],
+        "GBP", "£", "National price", "London carbon", "test provenance",
+        "Historical replay", market_locations("GB"),
+    )
+
+
+def _split_payload(**job_fields) -> dict:
+    payload = _portfolio_payload()
+    job = payload["jobs"][0]
+    job.update({"run_mode": "training", "checkpointable": True,
+                "deadline_hours": 3, "section_hours": 0.5, **job_fields})
+    job["variants"][0]["runtime_hours"] = 1.0
+    payload["jobs"] = [job]
+    payload["split"] = True
+    # Heavy sections draw more than the job's average power.
+    payload["facility"]["max_power_kw"] = 2
+    return payload
+
+
+def test_portfolio_api_leaves_sections_out_unless_asked():
+    response = portfolio_response(_portfolio_payload(), _context())
+    assert response["sections"] is None
+
+
+def test_portfolio_api_splits_a_training_run_into_cheap_sections():
+    response = portfolio_response(_split_payload(), _split_context())
+    block = response["sections"]
+    assert block["split_used"] is True
+    assert block["objective"] == "cost"
+    job = block["jobs"][0]
+    assert job["split_mode"] == "chain" and job["mode_used"] == "chain"
+    assert job["profile_source"] == "type default"
+    assert job["profile_provenance"] == "ESTIMATED"
+    assert [row["average_price"] for row in job["sections"]] == [10, 10]
+    assert block["total_cost"] < block["whole_total_cost"]
+    # The whole-job result is still there, unchanged in shape.
+    assert len(response["assignments"]) == 1
+
+
+def test_portfolio_api_charges_the_restart_and_takes_a_profile():
+    response = portfolio_response(
+        _split_payload(restart_hours=0.1, section_profile=[
+            {"label": "warm", "share": 1, "coefficient": 1},
+            {"label": "hot", "share": 1, "coefficient": 2},
+        ]),
+        _split_context(),
+    )
+    job = response["sections"]["jobs"][0]
+    assert job["profile_source"] == "supplied"
+    assert [row["label"] for row in job["sections"]] == ["warm", "hot"]
+    assert job["restarts"] == 1
+    assert job["sections"][1]["restart_hours"] == pytest.approx(0.1)
+
+
+def test_portfolio_api_refuses_checkpoint_count_with_split():
+    with pytest.raises(ValueError, match="checkpoint_count"):
+        portfolio_response(_split_payload(checkpoint_count=2), _split_context())
