@@ -231,9 +231,12 @@ class ERCOTAdapter(MarketAdapter):
         return "ERCOT"
 
     def _get(self, url: str, **kwargs) -> requests.Response:
+        # EIA refuses this app's User-Agent (403), so its requests use the
+        # library's default header.
+        headers = (None if url in (EIA_930_URL, EIA_930_REGION_URL)
+                   else {"User-Agent": USER_AGENT})
         response = self._session.get(
-            url, timeout=self.timeout,
-            headers={"User-Agent": USER_AGENT}, **kwargs)
+            url, timeout=self.timeout, headers=headers, **kwargs)
         response.raise_for_status()
         return response
 

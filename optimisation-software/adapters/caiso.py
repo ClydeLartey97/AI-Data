@@ -239,11 +239,15 @@ class CAISOAdapter(MarketAdapter):
         return "CAISO"
 
     def _get(self, url: str, *, params: dict, attempts: int = 3):
+        # EIA refuses this app's User-Agent (403), so its requests use the
+        # library's default header.
+        headers = (None if url in (EIA_930_URL, EIA_930_REGION_URL)
+                   else {"User-Agent": "optimisation-software/0.2"})
         last = None
         for attempt in range(attempts):
             response = self._session.get(
                 url, params=params, timeout=self.timeout,
-                headers={"User-Agent": "optimisation-software/0.2"},
+                headers=headers,
             )
             last = response
             if response.status_code != 429:
