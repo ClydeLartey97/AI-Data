@@ -93,7 +93,7 @@ __THEME_CSS__
 .advanced-controls{border-top:0;margin-top:12px;padding-top:0}
 .scroll th:first-child,.scroll td:first-child{white-space:normal}
 .scroll td:last-child,.scroll th:last-child{padding-right:18px}
-@media(min-width:900px){.card>.controls{grid-template-columns:repeat(4,1fr)}}
+@media(min-width:900px){.card>.controls{grid-template-columns:repeat(5,1fr)}}
 .tile{max-width:210px}.why{margin-top:14px;font-size:13px}
 </style></head><body>__THEME_CONTROL__
 <header class="top-bar"><span class="top-bar-name">Optimisation Software</span>__NAVIGATION__</header>
@@ -103,19 +103,9 @@ __THEME_CSS__
 
 <section class="card"><h2>Work to run</h2>
 <div class="controls">
-  <div class="ctl"><label for="market">Market</label><select id="market">
-    <option value="GB"__GB_SELECTED__>Great Britain</option>
-    <optgroup label="United States">
-      <option value="CAISO"__CAISO_SELECTED__>California ISO</option>
-      <option value="NYISO"__NYISO_SELECTED__>New York ISO</option><option value="MISO"__MISO_SELECTED__>Midcontinent ISO</option><option value="ERCOT"__ERCOT_SELECTED__>ERCOT (Texas)</option>
-    </optgroup>
-  </select></div>
-  <div class="ctl"><label for="location">Grid location</label><select id="location">__LOCATION_OPTIONS__</select></div>
-  __CUSTOM_NODE__
   <div class="ctl"><label for="model">Model</label><select id="model">__MODEL_OPTIONS__</select></div>
   <div class="ctl"><label>Task</label><div class="seg" id="task"><button class="on" data-task="training">Training</button>
     <button data-task="inference">Inference</button></div></div>
-  <div class="ctl"><label for="precision">Precision</label><select id="precision">__PRECISION_OPTIONS__</select></div>
   <div class="ctl"><label for="count">Accelerators</label><select id="count">__COUNT_OPTIONS__</select></div>
   <div class="ctl"><label for="tokens">Token budget</label><select id="tokens">
     <option value="10000000">10M</option><option value="100000000">100M</option>
@@ -131,8 +121,18 @@ __THEME_CSS__
     <button type="button" data-objective="carbon">Lowest carbon</button>
     <button type="button" data-objective="speed">Earliest finish</button>
   </div></div>
-  <details class="advanced-controls"><summary>Limits, memory, efficiency and weights</summary>
+  <details class="more advanced-controls"><summary>Market, limits, memory and weights</summary>
   <div class="controls">
+  <div class="ctl"><label for="market">Market</label><select id="market">
+    <option value="GB"__GB_SELECTED__>Great Britain</option>
+    <optgroup label="United States">
+      <option value="CAISO"__CAISO_SELECTED__>California ISO</option>
+      <option value="NYISO"__NYISO_SELECTED__>New York ISO</option><option value="MISO"__MISO_SELECTED__>Midcontinent ISO</option><option value="ERCOT"__ERCOT_SELECTED__>ERCOT (Texas)</option>
+    </optgroup>
+  </select></div>
+  <div class="ctl"><label for="location">Grid location</label><select id="location">__LOCATION_OPTIONS__</select></div>
+  __CUSTOM_NODE__
+  <div class="ctl"><label for="precision">Precision</label><select id="precision">__PRECISION_OPTIONS__</select></div>
   <div class="ctl"><label for="maxCost">Hard cost cap · __SYMBOL__ (0 = off)</label>
     <input id="maxCost" type="number" min="0" step="0.01" value="0"></div>
   <div class="ctl"><label for="maxCarbon">Hard carbon cap · kg (0 = off)</label>
@@ -163,8 +163,8 @@ __THEME_CSS__
 </div></details></section>
 
 <section class="card" id="decision"><div class="section-head"><div><h2>Best plan</h2></div><div class="actions">
-<button type="button" id="saveDecision">Save audited decision</button><button type="button" id="copyLink">Copy review link</button>
-<button type="button" id="exportPlan">Plan JSON</button><button type="button" id="exportCsv">Alternatives CSV</button>
+<button type="button" id="saveDecision">Save audited decision</button><details class="menu"><summary>Share or export</summary><div class="menu-items"><button type="button" id="copyLink">Copy review link</button>
+<button type="button" id="exportPlan">Plan JSON</button><button type="button" id="exportCsv">Alternatives CSV</button></div></details>
 <div class="audit-status" id="auditStatus" aria-live="polite"></div></div></div>
 <div id="result"></div></section>
 <div class="grid2">
@@ -175,8 +175,8 @@ __THEME_CSS__
     <div class="scroll"><table><thead><tr><th>Hardware</th><th>Start UTC</th><th>Runtime</th><th>Energy</th>
     <th>Cost</th><th>Carbon</th><th>Score</th></tr></thead><tbody id="rows"></tbody></table></div></section>
 </div>
-<section class="card"><h2>How the plan is chosen</h2>
-<p class="note">Devices that run out of memory or miss the deadline are dropped, along with any start time over a limit. Every remaining half-hour start is priced exactly. Cost, carbon and delay are each scaled from 0 to 1, multiplied by the weights above and added up. The lowest score wins.</p></section>
+<section class="card"><details class="more" style="margin:0"><summary>How the plan is chosen</summary>
+<p class="note">Devices that run out of memory or miss the deadline are dropped, along with any start time over a limit. Every remaining half-hour start is priced exactly. Cost, carbon and delay are each scaled from 0 to 1, multiplied by the weights above and added up. The lowest score wins.</p></details></section>
 <p class="foot">__PROVENANCE__ __CARBON_LABEL__ is not presented as nodal carbon. Configuration is stored in the URL for review and sharing.</p>
 </div><script>
 var D=__DEVICES_JSON__; var M=__MODELS_JSON__; var G=__POINTS_JSON__;
@@ -330,7 +330,7 @@ status.textContent="Saved · ";var link=document.createElement("a");
 link.href="/api/v1/decisions/"+encodeURIComponent(result.decision_id);link.textContent=result.decision_id;
 status.appendChild(link);
 }catch(error){status.textContent="Not saved: "+error.message}});
-loadState();validateState();if(!CARBON_OK){["maxCarbon","carbonW"].forEach(function(id){document.getElementById(id).disabled=true});var carbonGoal=document.querySelector('[data-objective="carbon"]');carbonGoal.disabled=true;carbonGoal.title="No carbon forecast"}["model","precision","count","tokens","deadline","shard","statebytes","headroom","context","batch","kvprecision","pue","system","maxCost","maxCarbon","maxDelay"].forEach(function(id){var el=document.getElementById(id);el.value=String(S[id]);el.addEventListener("change",function(){S[id]=["model","precision","shard","kvprecision"].includes(id)?el.value:+el.value;renderPlan()})});
+loadState();validateState();if(S.maxCost>0||S.maxCarbon>0||S.maxDelay>=0)document.querySelector(".advanced-controls").open=true;if(!CARBON_OK){["maxCarbon","carbonW"].forEach(function(id){document.getElementById(id).disabled=true});var carbonGoal=document.querySelector('[data-objective="carbon"]');carbonGoal.disabled=true;carbonGoal.title="No carbon forecast"}["model","precision","count","tokens","deadline","shard","statebytes","headroom","context","batch","kvprecision","pue","system","maxCost","maxCarbon","maxDelay"].forEach(function(id){var el=document.getElementById(id);el.value=String(S[id]);el.addEventListener("change",function(){S[id]=["model","precision","shard","kvprecision"].includes(id)?el.value:+el.value;renderPlan()})});
 ["costW","carbonW","delayW"].forEach(function(id){var el=document.getElementById(id);el.value=S[id];el.addEventListener("input",function(){S[id]=+el.value;renderPlan()})});
 document.querySelectorAll("[data-objective]").forEach(function(button){button.addEventListener("click",function(){var weights={balanced:[50,50,0],cost:[100,0,0],carbon:[0,100,0],speed:[0,0,100]}[button.dataset.objective];["costW","carbonW","delayW"].forEach(function(id,index){S[id]=weights[index];document.getElementById(id).value=weights[index]});renderPlan()})});
 document.querySelectorAll("#task button").forEach(function(b){b.classList.toggle("on",b.dataset.task===S.task);b.addEventListener("click",function(){S.task=b.dataset.task;document.querySelectorAll("#task button").forEach(x=>x.classList.toggle("on",x===b));document.querySelectorAll(".training-only").forEach(x=>x.classList.toggle("hide",S.task!=="training"));document.querySelectorAll(".inference-only").forEach(x=>x.classList.toggle("hide",S.task!=="inference"));renderPlan()})});

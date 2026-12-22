@@ -218,9 +218,10 @@ __THEME_CONTROL__
   __CARBON_CHART__
 </section>
 
-__ANALYTICS__
-
-__REGIONS__
+<div class="tabs" role="tablist" aria-label="More about this market"><button type="button" data-tab="tabPatterns">Patterns</button><button type="button" data-tab="tabRegions">Regions</button><button type="button" data-tab="tabExample">Example job</button><button type="button" data-tab="tabData">All data</button></div>
+<div class="tab-panel" id="tabPatterns">__ANALYTICS__</div>
+<div class="tab-panel" id="tabRegions">__REGIONS__</div>
+<div class="tab-panel" id="tabExample">
 
 <section class="card">
   <h2>Example job</h2>
@@ -236,6 +237,8 @@ __REGIONS__
 </section>
 
 __DISAGREEMENT__
+</div>
+<div class="tab-panel" id="tabData">
 
 <section class="card">
   <h2>Data</h2>
@@ -279,6 +282,7 @@ __DISAGREEMENT__
 </script>
 </section>
 
+</div>
 <p class="foot">
   __PROVENANCE__
   Generated __GENERATED__.

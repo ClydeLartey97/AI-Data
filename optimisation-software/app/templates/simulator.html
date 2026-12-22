@@ -120,7 +120,7 @@ border:1px solid var(--sep);background:var(--card);color:var(--text)}
 @media(max-width:720px){h1{font-size:32px}}
 __PANEL_CSS__
 __THEME_CSS__
-.how{margin-top:16px}.assum{padding-left:16px}
+.assum{padding-left:16px}@media(min-width:900px){.card>.controls{grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}}
 .detected{color:var(--text-2)}
 .fleet-chip{border:0;background:none;padding:0;color:var(--text)}.fleet-chip b{font-weight:500}.fleet-chip i{font-size:13px}
 .fleet{gap:4px 20px}.pm-col{font-size:11px;font-weight:400;letter-spacing:0;fill:var(--text-2)}.pm-lab,.pm-joblab{font-weight:500}
@@ -139,14 +139,11 @@ __THEME_CONTROL__
 <section class="card">
   <h2>Model and device</h2>
   <div class="controls">
-    __GRID_CONTROLS__
-    __CUSTOM_NODE__
     <div class="ctl"><label for="model">Model</label><select id="model">__MODEL_OPTIONS__</select></div>
     <div class="ctl custom-only hide"><label for="cparams">Parameters (B)</label>
       <input id="cparams" type="number" min="0.01" step="0.1" value="7"></div>
     <div class="ctl custom-only hide"><label for="cactive">Active (B) — 0 if dense</label>
       <input id="cactive" type="number" min="0" step="0.1" value="0"></div>
-    <div class="ctl"><label for="prec">Weight precision</label><select id="prec">__PRECISION_OPTIONS__</select></div>
     <div class="ctl"><label for="device">Hardware</label><select id="device">__DEVICE_OPTIONS__</select></div>
     <div class="ctl"><label for="count">Accelerators</label><select id="count">__COUNT_OPTIONS__</select></div>
     <div class="ctl"><label for="tokens">Token budget</label><select id="tokens">
@@ -157,6 +154,11 @@ __THEME_CONTROL__
     <div class="ctl"><label>Task</label><span class="seg" id="task">
       <button type="button" data-t="training" class="on">Training</button>
       <button type="button" data-t="inference">Inference</button></span></div>
+  </div>
+  <details class="more"><summary>Market, precision, memory and efficiency</summary><div class="controls">
+    __GRID_CONTROLS__
+    __CUSTOM_NODE__
+    <div class="ctl"><label for="prec">Weight precision</label><select id="prec">__PRECISION_OPTIONS__</select></div>
     <div class="ctl training-only task-only"><label for="shard">Training memory</label><select id="shard">
       <option value="zero3">FSDP / ZeRO-3 sharded</option>
       <option value="replicated">Replicated data parallel</option>
@@ -190,12 +192,14 @@ __THEME_CONTROL__
       <option value="100">100% · idealised</option><option value="90">90%</option>
       <option value="85">85%</option><option value="80">80%</option><option value="70">70%</option>
     </select></div>
-  </div>
+  </div></details>
   <div class="tiles" id="tiles"></div>
   <div id="warn"></div>
-  <details class="how"><summary>How this is worked out</summary><ul class="assum" id="assum"></ul></details>
+  <details class="more how"><summary>How this is worked out</summary><ul class="assum" id="assum"></ul></details>
 </section>
 
+<div class="tabs" role="tablist" aria-label="More about this hardware"><button type="button" data-tab="tabDevices">Compare devices</button><button type="button" data-tab="tabCount">Number of devices</button><button type="button" data-tab="tabMixed">Mixed hardware</button><button type="button" data-tab="tabRenewables">On-site renewables</button></div>
+<div class="tab-panel" id="tabMixed">
 <section class="card pnl">
   <h2>Mixed hardware</h2>
   <p class="note">Add groups of different devices. Work is split so they all finish together.</p>
@@ -213,7 +217,9 @@ __THEME_CONTROL__
   <svg id="pathmap" viewBox="0 0 1000 110" role="img" data-inspector='{"kind":"diagram"}'
        aria-label="Allocation of work across device groups and time windows"></svg>
 </section>
+</div>
 
+<div class="tab-panel" id="tabRenewables">
 <section class="card pnl">
   <h2>On-site renewables</h2>
   <p class="note">Estimated from the weather forecast.</p>
@@ -227,7 +233,9 @@ __THEME_CONTROL__
   <svg id="rchart" viewBox="0 0 1000 230" role="img" aria-label="Renewable generation against facility load"
        style="width:100%;height:auto;display:block;margin-top:18px;overflow:visible"></svg>
 </section>
+</div>
 
+<div class="tab-panel" id="tabDevices">
 <section class="card">
   <h2>Every device, least energy first</h2>
   <p class="note">The model does not fit in memory on grey rows.</p>
@@ -235,7 +243,9 @@ __THEME_CONTROL__
     <th>Device</th><th>Runtime</th><th>Power</th><th>Energy</th><th>Memory</th><th>Cost</th><th>CO₂</th>
   </tr></thead><tbody></tbody></table></div>
 </section>
+</div>
 
+<div class="tab-panel" id="tabCount">
 <section class="card">
   <h2>Number of devices</h2>
   
@@ -243,6 +253,7 @@ __THEME_CONTROL__
     <th>Devices</th><th>Runtime</th><th>Energy</th><th>Scaling</th><th>Memory</th>
   </tr></thead><tbody></tbody></table></div>
 </section>
+</div>
 
 <p class="foot" id="foot"></p>
 </div>

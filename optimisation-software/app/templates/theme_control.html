@@ -18,3 +18,27 @@ window.addEventListener("storage",function(event){if(event.key==="optimisation-t
 window.addEventListener("beforeunload",function(){notice.hidden=false});
 window.addEventListener("pageshow",function(){notice.hidden=true});})();
 </script>
+<script>
+/* Tabs: a button with data-tab shows the panel with that id. A link such as
+   /site#hardware opens the tab that holds the target. */
+document.addEventListener("DOMContentLoaded",function(){
+document.querySelectorAll(".tabs").forEach(function(bar){
+var tabs=[].slice.call(bar.querySelectorAll("[data-tab]")).filter(function(tab){
+var panel=document.getElementById(tab.dataset.tab);tab.hidden=!panel||!panel.children.length;return !tab.hidden});
+function show(tab,focus){tabs.forEach(function(other){var on=other===tab;
+other.classList.toggle("on",on);other.setAttribute("aria-selected",String(on));other.tabIndex=on?0:-1;
+document.getElementById(other.dataset.tab).classList.toggle("on",on)});if(focus)tab.focus()}
+function fromHash(){var target=location.hash.length>1&&document.getElementById(decodeURIComponent(location.hash.slice(1)));
+var tab=target&&tabs.filter(function(t){return document.getElementById(t.dataset.tab).contains(target)})[0];
+if(tab){show(tab);target.scrollIntoView()}return !!tab}
+tabs.forEach(function(tab,index){tab.setAttribute("role","tab");tab.setAttribute("aria-controls",tab.dataset.tab);
+document.getElementById(tab.dataset.tab).setAttribute("role","tabpanel");
+tab.addEventListener("click",function(){show(tab)});
+tab.addEventListener("keydown",function(event){var step=event.key==="ArrowRight"?1:event.key==="ArrowLeft"?-1:0;
+if(step){event.preventDefault();show(tabs[(index+step+tabs.length)%tabs.length],true)}})});
+if(tabs.length&&!fromHash())show(tabs[0]);window.addEventListener("hashchange",fromHash)});
+document.addEventListener("click",function(event){document.querySelectorAll("details.menu[open]").forEach(function(menu){
+if(!menu.contains(event.target))menu.open=false})});
+document.addEventListener("keydown",function(event){if(event.key==="Escape")document.querySelectorAll("details.menu[open]").forEach(function(menu){
+menu.open=false;menu.querySelector("summary").focus()})})});
+</script>
