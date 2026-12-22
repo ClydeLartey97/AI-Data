@@ -16,7 +16,7 @@ from app.markets import MarketContext
 from app.panels import EXPAND_JS, PANEL_CSS
 from app.theme import THEME_BOOTSTRAP, THEME_CONTROL, THEME_CSS, product_nav
 from app.simulator import COUNTS, device_specs, model_specs
-from core import models as model_catalog
+from core import models as model_catalog, power_modes
 from core.planner import carbon_complete
 
 
@@ -116,6 +116,16 @@ def render(context: MarketContext) -> str:
         "__MARKET_KEY_JSON__": json.dumps(context.market_key),
         "__LOCATION_KEY_JSON__": json.dumps(context.location_key),
         "__SIGNAL_MODE_JSON__": json.dumps(context.signal_mode),
+        "__POWER_MODES_JSON__": json.dumps({
+            task: [
+                {"cap": mode.cap, "runtime": mode.runtime_factor,
+                 "power": mode.power_factor}
+                for mode in (
+                    power_modes.power_mode(cap, power_modes.profile_for_task(task))
+                    for cap in power_modes.DEFAULT_CAPS)
+            ]
+            for task in ("training", "inference")
+        }),
         "__CARBON_OK_JSON__": json.dumps(carbon_complete(context.series)),
         "__PRICE_LABEL_JSON__": json.dumps(context.price_label),
         "__CARBON_LABEL_JSON__": json.dumps(context.carbon_label),

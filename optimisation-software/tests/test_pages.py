@@ -150,7 +150,7 @@ def test_workload_queue_javascript_parses():
         "Generation-aware AI training", "Available power",
         "Solar", "Wind", "Hydro", "Nuclear", "Geothermal", "Biomass",
         "Gas", "Coal", "Oil", "Battery capacity", "Renewable match",
-        "data-inspector", "Click to expand", "Exact physical facility",
+        "data-inspector", "Open it for totals", "Exact physical facility",
         "Origin latitude", "Origin longitude", "Delivery loss", "Connection ID",
         "Governed evidence profile", "Compare every compatible governed profile",
         "/api/v1/evidence/profiles", "Cost cap", "See hardware",
@@ -251,29 +251,38 @@ def test_pages_are_linked_and_compact_panels_are_expandable():
             assert token in page
 
 
-def test_compact_charts_open_as_manipulable_workbenches():
+def test_opened_charts_give_values_not_just_a_larger_picture():
     from app.dashboard import render
     page = render(_fake_series(), Job("t", 6.5, 8, 48), "GB", "GBP")
     assert page.count('data-inspector="') == 7
-    for token in ("pnl-workbench", "Zoom X in", "Zoom Y in", "Toggle grid",
-                  "Toggle crosshair", "logarithmic Y axis", "Show exact values",
-                  "Download data", "Download current chart view", "shiftKey",
+    for token in ("pnl-workbench", "pnl-summary", '"Lowest", "Average", "Highest"',
+                  "Selected range: ", "Show every value", "Download the values",
                   "setPointerCapture", "ResizeObserver", "pnl-tooltip",
-                  ".pnl:not(.pnl-open) > .pnl-workbench"):
-        assert token in page, f"compact inspector missing {token}"
+                  ".pnl:not(.pnl-open) > .pnl-workbench",
+                  ".pnl-open svg[data-inspector]"):
+        assert token in page, f"opened chart missing {token}"
+    # The old zoom-only controls and the picture viewer are gone.
+    for token in ("Zoom X in", "Toggle crosshair", "pnl-diagram"):
+        assert token not in page
 
 
-def test_planner_and_simulator_charts_use_the_same_inspection_contract():
+def test_planner_simulator_and_overview_charts_send_their_values():
     from app.planner import render as render_planner
     from app.simulator import device_specs, model_specs, render as render_simulator
+    from app.workloads import render as render_workloads
     planner = render_planner(_market_context())
     simulator = render_simulator(device_specs(), model_specs(), {"ok": False}, {})
+    overview = render_workloads(_market_context())
     for token in ('svg.dataset.inspector=JSON.stringify', 'pointLabel:"Placement"',
-                  'name:"Pareto frontier"'):
+                  'name:"Not beaten"'):
         assert token in planner
-    for token in ('data-inspector=\'{"kind":"diagram"}\'',
-                  'name:"Renewable generation"', "pnl-diagram-stage", "Mixed hardware"):
+    # The allocation diagram has no values to open, so it is not a panel.
+    assert '"kind":"diagram"' not in simulator
+    assert simulator.count('<section class="card pnl">') == 1
+    for token in ('name:"Renewable generation"', 'id="legTable"', "Mixed hardware"):
         assert token in simulator
+    for token in ('kind:"bar"', "xTime:start", "stepHours:.5"):
+        assert token in overview
 
 
 def test_every_page_has_the_shared_persistent_theme_switch():

@@ -200,7 +200,7 @@ __THEME_CONTROL__
 
 <div class="tabs" role="tablist" aria-label="More about this hardware"><button type="button" data-tab="tabDevices">Compare devices</button><button type="button" data-tab="tabCount">Number of devices</button><button type="button" data-tab="tabMixed">Mixed hardware</button><button type="button" data-tab="tabRenewables">On-site renewables</button></div>
 <div class="tab-panel" id="tabMixed">
-<section class="card pnl">
+<section class="card">
   <h2>Mixed hardware</h2>
   <p class="note">Add groups of different devices. Work is split so they all finish together.</p>
   <div class="fleet" id="fleet"></div>
@@ -214,8 +214,9 @@ __THEME_CONTROL__
     <button type="button" class="ch-btn" id="addBtn">Add group</button>
     <span class="fleet-sum" id="fleetSum"></span>
   </div>
-  <svg id="pathmap" viewBox="0 0 1000 110" role="img" data-inspector='{"kind":"diagram"}'
+  <svg id="pathmap" viewBox="0 0 1000 110" role="img"
        aria-label="Allocation of work across device groups and time windows"></svg>
+  <div class="table-wrap" id="legTable" hidden></div>
 </section>
 </div>
 
@@ -515,9 +516,10 @@ function renewables(load){
     nf(load,1)+' kW</text>';
   var plot={left:L,right:W-R,top:T,bottom:H-B,xmin:0,xmax:Math.max(n-1,1),ymin:0,ymax:top};
   svg.dataset.inspector=JSON.stringify({kind:"line",xLabel:"Forecast hour",xSuffix:" h",
-    yLabel:"Power",ySuffix:" kW",precision:2,plot:plot,series:[
+    yLabel:"Power",ySuffix:" kW",precision:2,plot:plot,stepHours:1,zero:true,xTime:s.start?Date.parse(s.start):undefined,series:[
       {name:"Renewable generation",color:"--green",area:true,points:avail.map(function(v,i){return [i,v]})},
       {name:"Facility load",color:"--blue",dash:true,points:avail.map(function(v,i){return [i,load]})}]});
+  svg.closest(".pnl").dispatchEvent(new Event("inspector:update"));
 }
 
 function bind(id,key,num){
@@ -648,6 +650,10 @@ function drawPath(){
   if(!a.fits) out+='<text class="pm-warn" x="'+(xD+wD-6)+'" y="'+(pad+12)+
     '" text-anchor="end">memory short</text>';
   svg.innerHTML=out;
+  var lt=document.getElementById("legTable"); lt.hidden=n<2;
+  if(n>1) lt.innerHTML='<table><thead><tr><th>Group</th><th>Share of work</th><th>Power</th><th>Energy</th><th>Memory</th></tr></thead><tbody>'+
+    a.legs.map(function(l){ return '<tr><td>'+l.n+'× '+l.name+'</td><td>'+nf(l.share*100,1)+'%</td><td>'+nf(l.kw,1)+
+      ' kW</td><td>'+nf(l.kw*a.hours,1)+' kWh</td><td>'+nf(D[l.dev].mem*l.n,0)+' GB</td></tr>'; }).join("")+'</tbody></table>';
   var fs=document.getElementById("fleetSum");
   if(fs) fs.textContent = a.legs.reduce(function(s,l){return s+l.n;},0)+
     " accelerators · "+nf(a.mem,0)+" GB · "+nf(a.kw,1)+" kW · "+

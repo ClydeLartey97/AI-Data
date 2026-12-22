@@ -103,6 +103,7 @@ def build_sites(days: int = 2) -> dict:
             return loc.name, {
                 "name": loc.name, "region": region.name if region else "—",
                 "carbon": region.carbon_forecast if region else None,
+                "start": wx[0].timestamp.isoformat() if wx else None,
                 "solar": [round(solar_capacity_factor(w.solar_radiation_wm2,
                                                       w.temperature_c), 4) for w in wx],
                 "wind": [round(wind_capacity_factor(w.wind_speed_100m_ms), 4) for w in wx],

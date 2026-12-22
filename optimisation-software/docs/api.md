@@ -94,6 +94,12 @@ The three `max_` fields are optional hard constraints. A qualifying signal is
 required when its cap is active, and a window outside any cap is removed before
 weighted ranking.
 
+`power_caps` is an optional top-level list, for example `[0.85, 0.7]`. Each
+device is then also tried at those fractions of full accelerator power. Full
+power is always tried too. Up to six values from 0.6 to 1 are accepted, and
+leaving the list out changes nothing. See
+[Power limits](planner.md#power-limits).
+
 `calibration_stack` is optional. When it exactly matches a validated local
 profile for device, model, task, precision and accelerator count, the server
 uses measured median throughput and IT power. Otherwise it falls safely back
@@ -108,6 +114,9 @@ The response includes:
 - market, location, currency, price/carbon labels and provenance;
 - the selected hardware, start, finish, runtime, IT power, PUE, facility
   energy, cost, carbon, delay, score and Pareto status;
+- `power_limit` on each option: `null` at full power, otherwise the cap and
+  its effect on throughput, IT power and energy per unit of work, all
+  `ESTIMATED`;
 - up to 100 ranked alternatives, the total feasible count and rejected
   candidate reasons.
 - an untruncated `candidate_snapshot` of the feasible hardware inputs used for
@@ -271,7 +280,19 @@ The core portfolio engine supports multiple facility candidates, but a future
 multi-region API must also define currency conversion and data residency rules
 before it can rank cross-market placements.
 
-### Splitting jobs into sections
+### Power limits in a portfolio
+
+`power_caps` at the top level applies to every job. A job can set its own
+`power_caps`, and `[]` keeps that job at full power. Each limit adds one copy
+of every variant, with `@cap85` or similar on the end of its key, so large
+queues reach `max_search_combinations` sooner. `eligible_variant_counts` still
+counts the variants that were sent.
+
+`earliest_run_counterfactual` is the same work at full power. If the work
+only fits the site's power when limited, the comparison uses the limited work
+and `full_power` is `false`.
+
+## Splitting jobs into sections
 
 `"split": true` at the top level adds a `sections` block to the portfolio
 response. Each job is cut into sections with a time, an energy coefficient

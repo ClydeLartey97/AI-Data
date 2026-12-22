@@ -121,7 +121,7 @@ __THEME_CSS__
     <button type="button" data-objective="carbon">Lowest carbon</button>
     <button type="button" data-objective="speed">Earliest finish</button>
   </div></div>
-  <details class="more advanced-controls"><summary>Market, limits, memory and weights</summary>
+  <details class="more advanced-controls"><summary>Market, limits, power, memory and weights</summary>
   <div class="controls">
   <div class="ctl"><label for="market">Market</label><select id="market">
     <option value="GB"__GB_SELECTED__>Great Britain</option>
@@ -133,6 +133,8 @@ __THEME_CSS__
   <div class="ctl"><label for="location">Grid location</label><select id="location">__LOCATION_OPTIONS__</select></div>
   __CUSTOM_NODE__
   <div class="ctl"><label for="precision">Precision</label><select id="precision">__PRECISION_OPTIONS__</select></div>
+  <div class="ctl"><label for="powerlimit">Accelerator power limit</label><select id="powerlimit">
+    <option value="off">Full power only</option><option value="try">Also try 85% and 70%</option></select></div>
   <div class="ctl"><label for="maxCost">Hard cost cap · __SYMBOL__ (0 = off)</label>
     <input id="maxCost" type="number" min="0" step="0.01" value="0"></div>
   <div class="ctl"><label for="maxCarbon">Hard carbon cap · kg (0 = off)</label>
@@ -183,9 +185,11 @@ var D=__DEVICES_JSON__; var M=__MODELS_JSON__; var G=__POINTS_JSON__;
 var BYTES=__BYTES_PER_PARAM_JSON__; var SYMBOL=__SYMBOL_JSON__;
 var LAST_PLAN=null;
 var CARBON_OK=__CARBON_OK_JSON__;
+// Runtime and power at each limit, from core/power_modes.py. Estimated.
+var POWER_MODES=__POWER_MODES_JSON__;
 var S={model:"llama31-8b",task:"training",precision:"bf16",count:8,tokens:1e9,deadline:24,
 shard:"zero3",statebytes:16,headroom:20,context:8192,batch:8,kvprecision:"bf16",
-pue:1.2,system:85,costW:50,carbonW:50,delayW:0,maxCost:0,maxCarbon:0,maxDelay:-1};
+pue:1.2,system:85,costW:50,carbonW:50,delayW:0,maxCost:0,maxCarbon:0,maxDelay:-1,powerlimit:"off"};
 var LINK={"NVLink":450,"PCIe":50,"Ethernet":25,"Unified memory":0,"None":0};
 function nf(x,d){return Number(x).toLocaleString("en-GB",{minimumFractionDigits:d,maximumFractionDigits:d})}
 function duration(h){if(h<1)return nf(h*60,0)+" min";if(h<48)return nf(h,1)+" h";return nf(h/24,1)+" days"}
@@ -203,13 +207,17 @@ var comm=(2*(n-1)/n*weightBytes(m))/(link*1e9);return compute/(compute+comm)*sys
 function estimate(key){var d=D[key],m=M[S.model],n=S.count,eff=scaling(m,d,n),hours,itkw;
 if(S.task==="training"){hours=(6*m.active*1e9*S.tokens)/(d.tflops*d.mfu*n*eff*1e12)/3600;itkw=d.tdp*n/1000}
 else{hours=S.tokens/((d.bw*1e9*n)/weightBytes(m))/3600/Math.max(.01,S.system/100);itkw=(d.idle+(d.tdp-d.idle)*.6)*n/1000}
-return {key:key,d:d,hours:hours,itkw:itkw,kw:itkw*S.pue,fit:fits(m,d,n)}}
+return {key:key,d:d,name:d.name,cap:1,hours:hours,itkw:itkw,kw:itkw*S.pue,fit:fits(m,d,n)}}
+function powerModes(){return S.powerlimit==="try"?POWER_MODES[S.task]:[{cap:1,runtime:1,power:1}]}
+function limited(e,mode){if(mode.cap===1)return e;var pct=Math.round(mode.cap*100);
+return Object.assign({},e,{key:e.key+"@cap"+pct,name:e.name+" at "+pct+"% power",cap:mode.cap,
+hours:e.hours*mode.runtime,itkw:e.itkw*mode.power,kw:e.kw*mode.power})}
 function loadState(){var q=new URLSearchParams(location.search);Object.keys(S).forEach(function(k){if(!q.has(k))return;
-var raw=q.get(k);if(["model","task","precision","shard","kvprecision"].indexOf(k)>=0)S[k]=raw;
+var raw=q.get(k);if(["model","task","precision","shard","kvprecision","powerlimit"].indexOf(k)>=0)S[k]=raw;
 else{var numeric=Number(raw);if(Number.isFinite(numeric))S[k]=numeric}})}
 function validateState(){if(!M[S.model])S.model="llama31-8b";if(!BYTES[S.precision])S.precision="bf16";
 if(["training","inference"].indexOf(S.task)<0)S.task="training";if(["zero3","replicated"].indexOf(S.shard)<0)S.shard="zero3";
-if(!BYTES[S.kvprecision])S.kvprecision="bf16";if([8,16].indexOf(S.statebytes)<0)S.statebytes=16;
+if(!BYTES[S.kvprecision])S.kvprecision="bf16";if(["off","try"].indexOf(S.powerlimit)<0)S.powerlimit="off";if([8,16].indexOf(S.statebytes)<0)S.statebytes=16;
 if([10,20,30,50].indexOf(S.headroom)<0)S.headroom=20;
 if(!(S.count>0))S.count=8;if(!(S.tokens>0))S.tokens=1e9;S.deadline=Math.min(48,Math.max(.5,S.deadline||24));
 S.pue=Math.min(3,Math.max(1,S.pue||1.2));S.system=Math.min(100,Math.max(1,S.system||85));
@@ -222,7 +230,8 @@ function goMarket(market,locationKey){var q=new URLSearchParams(location.search)
 location.href=location.pathname+"?"+q.toString()}
 function normal(v,lo,hi){return hi<=lo?0:(v-lo)/(hi-lo)}
 function enumerate(){var CW=CARBON_OK?S.carbonW:0,MC=CARBON_OK?S.maxCarbon:0,KW=(!CARBON_OK&&S.costW+S.delayW<=0)?1:S.costW;var out=[],rejected={memory:0,deadline:0,signal:0,policy:0},origin=G.length?Date.parse(G[0].t):0;
-Object.keys(D).forEach(function(key){var e=estimate(key);if(!e.fit){rejected.memory++;return}if(e.hours>S.deadline){rejected.deadline++;return}
+Object.keys(D).forEach(function(key){var full=estimate(key);if(!full.fit){rejected.memory++;return}if(full.hours>S.deadline){rejected.deadline++;return}
+powerModes().forEach(function(mode){var e=limited(full,mode);if(e.hours>S.deadline)return;
 var periods=Math.max(1,Math.ceil(e.hours*2));for(var start=0;start+periods<=G.length;start++){
 var delay=(Date.parse(G[start].t)-origin)/36e5;if(delay+e.hours>S.deadline+1e-9)continue;
 var contiguous=true;for(var q=1;q<periods;q++)if(Date.parse(G[start+q].t)-Date.parse(G[start+q-1].t)!==18e5)contiguous=false;
@@ -232,7 +241,7 @@ if(p.p===null)okP=false;else cost+=kwh*p.p/1000;if(p.c===null)okC=false;else car
 if(((KW>0||S.maxCost>0)&&!okP)||((CW>0||MC>0)&&!okC)){rejected.signal++;continue}
 if((S.maxCost>0&&cost>S.maxCost)||(MC>0&&carbon>MC)||(S.maxDelay>=0&&delay>S.maxDelay)){rejected.policy++;continue}
 out.push({e:e,start:start,time:G[start].t,finish:new Date(Date.parse(G[start].t)+e.hours*36e5),
-delay:delay,kwh:e.kw*e.hours,cost:okP?cost:null,carbon:CARBON_OK&&okC?carbon:null,score:0,pareto:false})}});
+delay:delay,kwh:e.kw*e.hours,cost:okP?cost:null,carbon:CARBON_OK&&okC?carbon:null,score:0,pareto:false})}})});
 if(!out.length)return {options:out,rejected:rejected};var costs=out.filter(x=>x.cost!==null).map(x=>x.cost),
 carbons=out.filter(x=>x.carbon!==null).map(x=>x.carbon),delays=out.map(x=>x.delay);
 var clo=Math.min.apply(null,costs.length?costs:[0]),chi=Math.max.apply(null,costs.length?costs:[0]);
@@ -266,31 +275,38 @@ xs.ticks.map(function(v){return '<text class="axis-label" x="'+X(v).toFixed(1)+'
 svg.innerHTML=grid+'<line class="axis" x1="'+L+'" y1="'+(H-B)+'" x2="'+(W-R)+'" y2="'+(H-B)+'"/><line class="axis" x1="'+L+
 '" y1="'+T+'" x2="'+L+'" y2="'+(H-B)+'"/><text class="axis-label" x="'+(L+(W-L-R)/2)+'" y="'+(H-4)+'" text-anchor="middle">'+xName+
 '</text><text class="axis-label" transform="translate(11 '+(T+(H-T-B)/2)+') rotate(-90)" text-anchor="middle">'+yName+'</text>'+dots;
-function inspectorPoint(x){return [fx(x),fy(x),x.e.d.name+' · '+new Date(x.time).toLocaleString("en-GB",{timeZone:"UTC"})+' UTC']}
+function inspectorPoint(x){return [fx(x),fy(x),x.e.name+', '+new Date(x.time).toLocaleString("en-GB",{timeZone:"UTC",weekday:"short",hour:"2-digit",minute:"2-digit"})+' UTC, runs '+duration(x.e.hours)+', '+nf(x.kwh,1)+' kWh']}
 svg.dataset.inspector=JSON.stringify({kind:"scatter",xLabel:xName,xPrecision:2,
-yLabel:yName,precision:3,pointLabel:"Placement",
+yLabel:yName,precision:CARBON_OK?3:2,xSummary:CARBON_OK,pointLabel:"Placement",
 plot:{left:L,right:W-R,top:T,bottom:H-B,xmin:xlo,xmax:xhi,ymin:ylo,ymax:yhi},
-series:[{name:"Feasible",color:"--blue",pointsOnly:true,radius:2.7,points:pts.filter(x=>!front(x)&&x!==selected).map(inspectorPoint)},
-{name:"Pareto frontier",color:"--green",pointsOnly:true,radius:4,points:pts.filter(x=>front(x)&&x!==selected).map(inspectorPoint)},
-{name:"Selected",color:"--orange",pointsOnly:true,radius:5.5,points:selected?[inspectorPoint(selected)]:[]}]})}
+series:[{name:"Possible",color:"--blue",pointsOnly:true,radius:2.7,points:pts.filter(x=>!front(x)&&x!==selected).map(inspectorPoint)},
+{name:"Not beaten",color:"--green",pointsOnly:true,radius:4,points:pts.filter(x=>front(x)&&x!==selected).map(inspectorPoint)},
+{name:"Chosen",color:"--orange",pointsOnly:true,radius:5.5,points:selected?[inspectorPoint(selected)]:[]}]})}
 function renderPlan(){["costW","carbonW","delayW"].forEach(k=>document.getElementById(k+"V").textContent=S[k]);
 var preset=S.costW===50&&S.carbonW===50&&S.delayW===0?"balanced":S.costW===100&&S.carbonW===0&&S.delayW===0?"cost":S.costW===0&&S.carbonW===100&&S.delayW===0?"carbon":S.costW===0&&S.carbonW===0&&S.delayW===100?"speed":"";document.querySelectorAll("[data-objective]").forEach(function(button){button.classList.toggle("on",button.dataset.objective===preset)});
 var box=document.getElementById("result");if(S.costW+S.carbonW+S.delayW<=0){LAST_PLAN=null;box.innerHTML='<div class="empty"><b>No objective selected.</b> Set at least one of the cost, carbon or delay weights above zero.</div>';
 document.getElementById("rows").innerHTML="";drawChart([],null);return}var plan=enumerate(),out=plan.options;if(!out.length){box.innerHTML='<div class="empty"><b>No feasible plan.</b> Adjust the deadline, fleet size, memory mode, or objective signals.</div>';
 LAST_PLAN=null;document.getElementById("rows").innerHTML="";drawChart([],null);return}var x=out[0],m=M[S.model],d=x.e.d,ts=new Date(x.time),finish=x.finish;LAST_PLAN={selected:x,options:out};
-box.innerHTML='<div class="tiles">'+tile("Hardware",S.count+'x '+d.name,d.vendor+', '+({SPEC:'datasheet figures',MEASURED:'measured',PUBLISHED:'published results'}[d.prov]||d.prov.toLowerCase()))+tile("Start",ts.toLocaleString("en-GB",{timeZone:"UTC",weekday:"short",hour:"2-digit",minute:"2-digit"}),'UTC, '+nf(x.delay,1)+' h from now')+
+box.innerHTML='<div class="tiles">'+tile("Hardware",S.count+'x '+x.e.name,d.vendor+', '+({SPEC:'datasheet figures',MEASURED:'measured',PUBLISHED:'published results'}[d.prov]||d.prov.toLowerCase()))+tile("Start",ts.toLocaleString("en-GB",{timeZone:"UTC",weekday:"short",hour:"2-digit",minute:"2-digit"}),'UTC, '+nf(x.delay,1)+' h from now')+
 tile("Finish",finish.toLocaleString("en-GB",{timeZone:"UTC",weekday:"short",hour:"2-digit",minute:"2-digit"}),duration(x.e.hours)+' runtime')+
 tile("Facility energy",nf(x.kwh,1)+' kWh',nf(x.e.itkw,1)+' kW IT · PUE '+nf(S.pue,2))+
 tile("Cost",x.cost===null?'Not weighted':SYMBOL+nf(x.cost,2),'__PRICE_LABEL__')+
 tile("Carbon",x.carbon===null?(CARBON_OK?'Not weighted':'Not available'):nf(x.carbon,2)+' kg',CARBON_OK?'__CARBON_LABEL__':'no carbon forecast')+'</div>'+
 '<p class="why">Lowest score of '+nf(out.length,0)+' possible combinations of device and start time.'+
 (plan.rejected.memory?' '+plan.rejected.memory+' devices do not have enough memory.':'')+(plan.rejected.deadline?' '+plan.rejected.deadline+' would miss the deadline.':'')+(plan.rejected.policy?' '+plan.rejected.policy+' start times break a limit.':'')+
-(CARBON_OK?'':' There is no carbon forecast, so this ranks on price alone'+(S.maxCarbon>0?' and the carbon limit is not applied':'')+'.')+'</p>';
+(CARBON_OK?'':' There is no carbon forecast, so this ranks on price alone'+(S.maxCarbon>0?' and the carbon limit is not applied':'')+'.')+'</p>'+powerNote(x,out);
 document.getElementById("countNote").textContent='Best 30 of '+nf(out.length,0);
 document.getElementById("rows").innerHTML=out.slice(0,30).map(function(o,i){var t=new Date(o.time).toLocaleString("en-GB",{timeZone:"UTC",weekday:"short",hour:"2-digit",minute:"2-digit"});
-return '<tr class="'+(i===0?'best':'')+'"><td>'+S.count+'x '+o.e.d.name+(o.pareto?' <span class="pill">not beaten</span>':'')+'</td><td>'+t+'</td><td>'+duration(o.e.hours)+'</td><td>'+nf(o.kwh,1)+' kWh</td><td>'+
+return '<tr class="'+(i===0?'best':'')+'"><td>'+S.count+'x '+o.e.name+(o.pareto?' <span class="pill">not beaten</span>':'')+'</td><td>'+t+'</td><td>'+duration(o.e.hours)+'</td><td>'+nf(o.kwh,1)+' kWh</td><td>'+
 (o.cost===null?'n/a':SYMBOL+nf(o.cost,2))+'</td><td>'+(o.carbon===null?'n/a':nf(o.carbon,2)+' kg')+'</td><td>'+nf(o.score,3)+'</td></tr>'}).join('');drawChart(out,x);syncState()}
-function auditOption(o){return {hardware_key:o.e.key,hardware:o.e.d.name,start:o.time,
+function powerNote(x,out){if(S.powerlimit!=="try")return "";var text;
+if(x.e.cap===1)text="Limits of 85% and 70% were tried. Full power scored best.";
+else{var full=out.find(function(o){return o.e.cap===1});if(!full)text="No full-power plan is possible within these limits.";
+else{var saved=full.cost!==null&&x.cost!==null?full.cost-x.cost:null,energy=full.kwh-x.kwh,longer=x.e.hours-full.e.hours;
+text="Against the best full-power plan ("+S.count+"x "+full.e.name+"), this uses "+nf(Math.abs(energy),1)+" kWh "+(energy>=0?"less":"more")+
+(saved===null?"":", costs "+SYMBOL+nf(Math.abs(saved),2)+" "+(saved>=0?"less":"more"))+" and runs "+duration(Math.abs(longer))+" "+(longer>=0?"longer":"shorter")+"."}}
+return '<p class="why">'+text+' The effect of a power limit is estimated from published studies, not measured on this hardware.</p>'}
+function auditOption(o){return {hardware_key:o.e.key,hardware:o.e.name,power_cap:o.e.cap,start:o.time,
 finish:o.finish.toISOString(),runtime_hours:o.e.hours,it_power_kw:o.e.itkw,pue:S.pue,
 facility_energy_kwh:o.kwh,cost:o.cost,currency:__CURRENCY_JSON__,carbon_kg:o.carbon,
 delay_hours:o.delay,score:o.score,pareto:o.pareto}}
@@ -306,7 +322,7 @@ anchor.click();anchor.remove();setTimeout(function(){URL.revokeObjectURL(url)},0
 document.getElementById("exportPlan").addEventListener("click",function(){var plan=auditPlan();
 if(plan)download("placement-plan.json",JSON.stringify(plan,null,2),"application/json")});
 document.getElementById("exportCsv").addEventListener("click",function(){if(!LAST_PLAN)return;
-var head=["hardware","start","finish","runtime_hours","facility_energy_kwh","cost","currency","carbon_kg","delay_hours","score","pareto"],rows=[head.join(",")];
+var head=["hardware","power_cap","start","finish","runtime_hours","facility_energy_kwh","cost","currency","carbon_kg","delay_hours","score","pareto"],rows=[head.join(",")];
 LAST_PLAN.options.forEach(function(option){var row=auditOption(option);rows.push(head.map(function(key){
 var value=String(row[key]??"").replaceAll('"','""');return '"'+value+'"'}).join(","))});
 download("placement-alternatives.csv",rows.join("\n"),"text/csv")});
@@ -314,7 +330,7 @@ document.getElementById("copyLink").addEventListener("click",function(){var butt
 navigator.clipboard.writeText(location.href).then(function(){button.textContent="Copied";
 setTimeout(function(){button.textContent="Copy review link"},1200)})});
 document.getElementById("saveDecision").addEventListener("click",async function(){
-var status=document.getElementById("auditStatus");status.textContent="Saving canonical server plan...";
+var status=document.getElementById("auditStatus");if(!LAST_PLAN){status.textContent="There is no plan to save.";return}status.textContent="Saving canonical server plan...";
 var payload={market:__MARKET_KEY_JSON__,location:__LOCATION_KEY_JSON__,workload:{
 model_key:S.model,task:S.task,precision:S.precision,tokens:S.tokens,accelerator_count:S.count,
 pue:S.pue,system_efficiency:S.system/100,memory_mode:S.shard,
@@ -322,7 +338,8 @@ training_state_bytes_per_param:S.statebytes,activation_buffer_headroom:S.headroo
 context_length:S.context,batch_size:S.batch,kv_precision:S.kvprecision},planning:{
 deadline_hours:S.deadline,cost_weight:S.costW,carbon_weight:S.carbonW,delay_weight:S.delayW,
 max_cost:S.maxCost>0?S.maxCost:null,max_carbon_kg:S.maxCarbon>0?S.maxCarbon:null,
-max_delay_hours:S.maxDelay>=0?S.maxDelay:null}};
+max_delay_hours:S.maxDelay>=0?S.maxDelay:null},
+power_caps:powerModes().map(function(mode){return mode.cap})};
 try{var response=await fetch("/api/v1/plan?market="+encodeURIComponent(payload.market)+"&location="+
 encodeURIComponent(payload.location),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
 var result=await response.json();if(!response.ok)throw new Error(result.error||"Plan could not be saved");
@@ -330,7 +347,7 @@ status.textContent="Saved · ";var link=document.createElement("a");
 link.href="/api/v1/decisions/"+encodeURIComponent(result.decision_id);link.textContent=result.decision_id;
 status.appendChild(link);
 }catch(error){status.textContent="Not saved: "+error.message}});
-loadState();validateState();if(S.maxCost>0||S.maxCarbon>0||S.maxDelay>=0)document.querySelector(".advanced-controls").open=true;if(!CARBON_OK){["maxCarbon","carbonW"].forEach(function(id){document.getElementById(id).disabled=true});var carbonGoal=document.querySelector('[data-objective="carbon"]');carbonGoal.disabled=true;carbonGoal.title="No carbon forecast"}["model","precision","count","tokens","deadline","shard","statebytes","headroom","context","batch","kvprecision","pue","system","maxCost","maxCarbon","maxDelay"].forEach(function(id){var el=document.getElementById(id);el.value=String(S[id]);el.addEventListener("change",function(){S[id]=["model","precision","shard","kvprecision"].includes(id)?el.value:+el.value;renderPlan()})});
+loadState();validateState();if(S.maxCost>0||S.maxCarbon>0||S.maxDelay>=0||S.powerlimit!=="off")document.querySelector(".advanced-controls").open=true;if(!CARBON_OK){["maxCarbon","carbonW"].forEach(function(id){document.getElementById(id).disabled=true});var carbonGoal=document.querySelector('[data-objective="carbon"]');carbonGoal.disabled=true;carbonGoal.title="No carbon forecast"}["model","precision","count","tokens","deadline","shard","statebytes","headroom","context","batch","kvprecision","pue","system","maxCost","maxCarbon","maxDelay","powerlimit"].forEach(function(id){var el=document.getElementById(id);el.value=String(S[id]);el.addEventListener("change",function(){S[id]=["model","precision","shard","kvprecision","powerlimit"].includes(id)?el.value:+el.value;renderPlan()})});
 ["costW","carbonW","delayW"].forEach(function(id){var el=document.getElementById(id);el.value=S[id];el.addEventListener("input",function(){S[id]=+el.value;renderPlan()})});
 document.querySelectorAll("[data-objective]").forEach(function(button){button.addEventListener("click",function(){var weights={balanced:[50,50,0],cost:[100,0,0],carbon:[0,100,0],speed:[0,0,100]}[button.dataset.objective];["costW","carbonW","delayW"].forEach(function(id,index){S[id]=weights[index];document.getElementById(id).value=weights[index]});renderPlan()})});
 document.querySelectorAll("#task button").forEach(function(b){b.classList.toggle("on",b.dataset.task===S.task);b.addEventListener("click",function(){S.task=b.dataset.task;document.querySelectorAll("#task button").forEach(x=>x.classList.toggle("on",x===b));document.querySelectorAll(".training-only").forEach(x=>x.classList.toggle("hide",S.task!=="training"));document.querySelectorAll(".inference-only").forEach(x=>x.classList.toggle("hide",S.task!=="inference"));renderPlan()})});

@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from adapters.base_adapter import GridDataPoint
-from core import models
+from core import models, power_modes
 from core.planner import (PlanResult, PlanningCandidate, PlanningRequest,
                           optimise)
 from hardware import catalogue
@@ -272,7 +272,12 @@ def planning_candidates(spec: WorkloadSpec, locations: list[GridLocation],
 def plan_workload(spec: WorkloadSpec, locations: list[GridLocation],
                   request: PlanningRequest,
                   device_keys: list[str] | None = None,
-                  calibrations: list[CalibrationProfile] | None = None) -> PlanResult:
-    return optimise(
-        planning_candidates(spec, locations, device_keys, calibrations), request
-    )
+                  calibrations: list[CalibrationProfile] | None = None,
+                  power_caps: list[float] | None = None) -> PlanResult:
+    """Best placement. With `power_caps`, each device is also tried at those
+    power limits (see `core/power_modes.py`)."""
+    candidates = planning_candidates(spec, locations, device_keys, calibrations)
+    if power_caps:
+        candidates = power_modes.with_power_modes(
+            candidates, power_caps, power_modes.profile_for_task(spec.task))
+    return optimise(candidates, request)

@@ -153,6 +153,25 @@ its auditability. If the candidate set grows to thousands of sites or the
 horizon grows to months, rolling window sums reduce the repeated `R` work
 without changing the decision rule.
 
+## Power limits
+
+An accelerator can be held below full power. It then runs longer, but it uses
+less energy for the same work because speed falls more slowly than power. When
+limits are switched on, each device is tried at full power and at each limit,
+and the usual ranking picks between them. They are off by default.
+
+| Limit | Training: runtime, energy | Inference: runtime, energy |
+|---:|---|---|
+| 85% | +5.3%, -6.6% | +1.0%, -10.4% |
+| 70% | +16.3%, -9.9% | +5.3%, -18.4% |
+
+These figures are ESTIMATED from the shape reported in published GPU studies.
+They were not measured on this hardware. The limit is assumed to apply to 75%
+of IT power, because network, storage and fans do not follow it. A limited run
+of measured hardware is labelled ESTIMATED for the same reason. The curves are
+in `core/power_modes.py`, and the Plan work page receives its factors from
+there.
+
 ## Current limits before production use
 
 - Forward prices reach only as far as each market has published. There is no
@@ -163,7 +182,8 @@ without changing the decision rule.
   empirical runs. The current calibration path carries robust variation but
   trusted automatic telemetry collection is not yet built.
 - PUE is a user-selected constant. Production use should accept site and
-  time-specific PUE plus cooling and power-cap constraints.
+  time-specific PUE plus cooling constraints.
+- The effect of a power limit is estimated, not measured on the hardware.
 - The current carbon calculation covers operational electricity emissions, not
   embodied hardware emissions or lifecycle accounting.
 - No workload launcher, admission controller, retry policy, authentication,

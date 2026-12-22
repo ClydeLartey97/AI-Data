@@ -1,5 +1,5 @@
 
-// Every compact chart opens as a stateful analytical workbench.
+// Compact charts: a hover readout, and a larger view with a summary and a table.
 (function () {
   var open = null;
   var previousFocus = null;
@@ -26,278 +26,448 @@
     return [lo - span * ratio, hi + span * ratio];
   }
 
+  // The opened view of a chart. It answers "what is the value, and when":
+  // a readout of every series, lowest/average/highest for the range shown,
+  // and the values as a table.
   function numericWorkbench(panel, source, data) {
     var host = document.createElement("div");
     host.className = "pnl-workbench";
+    var isBar = data.kind === "bar", isScatter = data.kind === "scatter";
+    var hint = isBar ? "" : isScatter
+      ? "Click a dot to keep its details on screen. Drag across an area to zoom into it."
+      : "Move along the graph to read every value. Drag across a period to see only that period.";
     host.innerHTML = '<div class="pnl-toolbar" role="toolbar" aria-label="Chart controls"></div>' +
-      '<div class="pnl-legend" aria-label="Visible series"></div>' +
       '<div class="pnl-viewport"><canvas tabindex="0"></canvas>' +
-      '<div class="pnl-tooltip" role="status" aria-live="polite"></div></div>' +
-      '<div class="pnl-data" hidden></div>' +
-      '<p class="pnl-keys">Wheel zooms X. Shift + wheel zooms Y. Drag pans. Shift + drag selects. ' +
-      'Arrow keys pan; +/− zoom; R fits; G toggles grid; C toggles crosshair; L toggles log Y.</p>';
+      '<div class="pnl-tooltip" role="status" aria-live="polite" hidden></div></div>' +
+      '<div class="pnl-summary"></div><div class="pnl-data" hidden></div>';
     panel.appendChild(host);
 
-    var toolbar = host.querySelector(".pnl-toolbar");
-    [
-      ["Fit", "fit", "Fit all data"], ["X +", "xin", "Zoom X in"],
-      ["X −", "xout", "Zoom X out"], ["Y +", "yin", "Zoom Y in"],
-      ["Y −", "yout", "Zoom Y out"], ["Grid", "grid", "Toggle grid"],
-      ["Crosshair", "cross", "Toggle crosshair"], ["Log Y", "log", "Toggle logarithmic Y axis"],
-      ["Data", "data", "Show exact values"], ["CSV", "csv", "Download data"],
-      ["PNG", "png", "Download current chart view"]
-    ].forEach(function (spec) { toolbar.appendChild(button(spec[0], spec[1], spec[2])); });
+    var toolbar = host.querySelector(".pnl-toolbar"), note = document.createElement("span");
+    note.className = "pnl-hint"; note.textContent = hint; toolbar.appendChild(note);
+    if (!isBar) toolbar.appendChild(button("Show all", "fit", "Go back to the full range"));
+    toolbar.appendChild(button("Table", "data", "Show every value"));
+    toolbar.appendChild(button("CSV", "csv", "Download the values"));
+    toolbar.appendChild(button("PNG", "png", "Download the graph as a picture"));
 
     var canvas = host.querySelector("canvas"), ctx = canvas.getContext("2d");
-    var tip = host.querySelector(".pnl-tooltip"), legend = host.querySelector(".pnl-legend");
-    var table = host.querySelector(".pnl-data");
-    var hidden = new Set(), state = {grid:true, cross:true, log:false, hover:null,
-      drag:null, select:null, pointers:new Map(), pinch:null};
-    var margin = {l:76, r:24, t:22, b:58};
+    var tip = host.querySelector(".pnl-tooltip"), summary = host.querySelector(".pnl-summary");
+    var table = host.querySelector(".pnl-data"), fitButton = toolbar.querySelector('[data-tool="fit"]');
+    var hidden = new Set(), state = {hover: null, pin: null, drag: null, pointers: new Map(), pinch: null};
+    var margin = {l: 70, r: 20, t: 18, b: 52};
+    var allSeries = (data.series || []).map(function (s, index) {
+      return {name: s.name, color: s.color, dash: s.dash, area: s.area || data.area, radius: s.radius,
+        width: s.width, index: index,
+        points: (s.points || []).filter(function (p) { return finite(p[0]) && finite(p[1]); })
+          .map(function (p) { return [+p[0], +p[1], p[2] || ""]; })};
+    });
+    function shown() { return allSeries.filter(function (s) { return !hidden.has(s.index) && s.points.length; }); }
+    var isTime = data.xTime !== undefined && finite(data.xTime);
 
-    function pointsForBounds() {
-      var all = [];
-      (data.series || []).forEach(function (series, index) {
-        if (!hidden.has(index)) (series.points || []).forEach(function (p) {
-          if (finite(p[0]) && finite(p[1])) all.push([+p[0], +p[1]]);
-        });
-      });
-      if (data.band) [data.band.low || [], data.band.high || []].forEach(function (line) {
-        line.forEach(function (p) { if (finite(p[0]) && finite(p[1])) all.push([+p[0], +p[1]]); });
-      });
-      return all;
+    function fmt(v, precision) {
+      if (!finite(v)) return "n/a";
+      var a = Math.abs(v), d = precision === undefined ? (a < 10 ? 2 : a < 100 ? 1 : 0) : precision;
+      if (a >= 1e9) return (v / 1e9).toFixed(2) + "B";
+      if (a >= 1e6) return (v / 1e6).toFixed(2) + "M";
+      return Number(v).toLocaleString("en-GB", {maximumFractionDigits: d, minimumFractionDigits: 0});
+    }
+    function clock(hours, long) {
+      return new Date(+data.xTime + hours * 36e5).toLocaleString("en-GB", long
+        ? {timeZone: "UTC", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}
+        : {timeZone: "UTC", weekday: "short", hour: "2-digit", minute: "2-digit"});
+    }
+    function xText(v) { return isTime ? clock(v, true) + " UTC" : fmt(v, data.xPrecision) + (data.xSuffix || ""); }
+    function yText(v) { return fmt(v, data.precision) + (data.ySuffix || ""); }
+    function escapeText(value) { var n = document.createElement("span"); n.textContent = String(value); return n.innerHTML; }
+
+    function niceTicks(lo, hi, count) {
+      var raw = ((hi - lo) || 1) / count, power = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / power;
+      var step = (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * power, out = [];
+      for (var v = Math.ceil(lo / step - 1e-9) * step; v <= hi + step * 1e-6 && out.length < 20; v += step) out.push(+v.toPrecision(12));
+      out.decimals = step >= 1 ? 0 : Math.min(4, -Math.floor(Math.log10(step) + 1e-9));
+      return out;
+    }
+    function timeTicks(lo, hi, count) {
+      var origin = +data.xTime / 36e5, steps = [.5, 1, 2, 3, 6, 12, 24, 48, 168], step = 336, out = [];
+      for (var i = 0; i < steps.length; i++) if ((hi - lo) / steps[i] <= count) { step = steps[i]; break; }
+      for (var v = Math.ceil((origin + lo) / step - 1e-9) * step - origin; v <= hi + 1e-6; v += step) out.push(v);
+      return out;
     }
 
+    // Values in view. A line chart keeps the points inside the x range.
+    function inView(s) {
+      var v = state.view, e = (v.xmax - v.xmin) * 1e-9;
+      return s.points.filter(function (p) {
+        return p[0] >= v.xmin - e && p[0] <= v.xmax + e && (!isScatter || (p[1] >= v.ymin && p[1] <= v.ymax));
+      });
+    }
+    function fitY() {
+      if (isScatter) return;
+      var ys = [];
+      shown().forEach(function (s) { inView(s).forEach(function (p) { ys.push(p[1]); }); });
+      if (data.band && !hidden.has(0)) [data.band.low, data.band.high].forEach(function (line) {
+        (line || []).forEach(function (p) {
+          if (finite(p[0]) && finite(p[1]) && +p[0] >= state.view.xmin && +p[0] <= state.view.xmax) ys.push(+p[1]);
+        });
+      });
+      if (!ys.length) return;
+      if (data.zero || isBar) ys.push(0);
+      var r = padded(Math.min.apply(null, ys), Math.max.apply(null, ys), .07);
+      if ((data.zero || isBar) && Math.min.apply(null, ys) === 0) r[0] = 0;
+      state.view.ymin = r[0]; state.view.ymax = r[1];
+    }
     function fit() {
-      var all = pointsForBounds();
-      if (!all.length) all = [[0, 0], [1, 1]];
-      var xs = all.map(function (p) { return p[0]; });
-      var ys = all.map(function (p) { return p[1]; });
-      if (state.log) ys = ys.filter(function (v) { return v > 0; });
-      if (!ys.length) { state.log = false; ys = all.map(function (p) { return p[1]; }); }
-      var xr = padded(Math.min.apply(null, xs), Math.max.apply(null, xs), .035);
-      var yr = padded(Math.min.apply(null, ys), Math.max.apply(null, ys), .08);
-      if (state.log) yr[0] = Math.max(yr[0], Math.min.apply(null, ys) * .55);
-      state.base = {xmin:xr[0], xmax:xr[1], ymin:yr[0], ymax:yr[1]};
-      state.view = copyView(state.base); draw();
+      var xs = [], ys = [];
+      shown().forEach(function (s) { s.points.forEach(function (p) { xs.push(p[0]); ys.push(p[1]); }); });
+      if (!xs.length) { xs = [0, 1]; ys = [0, 1]; }
+      var xlo = Math.min.apply(null, xs), xhi = Math.max.apply(null, xs);
+      var xr = isBar ? [-.5, xs.length - .5] : isScatter || !(xhi > xlo) ? padded(xlo, xhi, .03) : [xlo, xhi];
+      var yr = padded(Math.min.apply(null, ys), Math.max.apply(null, ys), .06);
+      state.view = {xmin: xr[0], xmax: xr[1], ymin: yr[0], ymax: yr[1]};
+      fitY(); state.base = copyView(state.view); update();
+    }
+    function setView(v) {
+      // Never zoom out past the data, or in past a few points.
+      var b = state.base, span = Math.min(v.xmax - v.xmin, b.xmax - b.xmin);
+      span = Math.max(span, (b.xmax - b.xmin) / 400);
+      v.xmin = Math.max(b.xmin, Math.min(v.xmin, b.xmax - span)); v.xmax = v.xmin + span;
+      if (isScatter) {
+        var h = Math.max(Math.min(v.ymax - v.ymin, b.ymax - b.ymin), (b.ymax - b.ymin) / 400);
+        v.ymin = Math.max(b.ymin, Math.min(v.ymin, b.ymax - h)); v.ymax = v.ymin + h;
+      }
+      state.view = v; fitY(); update();
+    }
+    function zoomed() {
+      return !!state.base && ["xmin", "xmax"].concat(isScatter ? ["ymin", "ymax"] : []).some(function (k) {
+        return Math.abs(state.view[k] - state.base[k]) > 1e-9 * (Math.abs(state.base[k]) + 1);
+      });
     }
 
     function dims() {
-      var box = canvas.getBoundingClientRect();
-      return {w:Math.max(320, box.width), h:Math.max(260, box.height),
-              pw:Math.max(1, box.width-margin.l-margin.r),
-              ph:Math.max(1, box.height-margin.t-margin.b)};
+      var w = Math.max(280, canvas.clientWidth), h = Math.max(200, canvas.clientHeight);
+      return {w: w, h: h, pw: w - margin.l - margin.r, ph: h - margin.t - margin.b};
     }
-    function yt(v) { return state.log ? Math.log10(Math.max(v, Number.MIN_VALUE)) : v; }
-    function yu(v) { return state.log ? Math.pow(10, v) : v; }
-    function X(v, d) { return margin.l + (v-state.view.xmin)/(state.view.xmax-state.view.xmin)*d.pw; }
-    function Y(v, d) {
-      var lo=yt(state.view.ymin), hi=yt(state.view.ymax);
-      return margin.t + (hi-yt(v))/(hi-lo)*d.ph;
+    function X(v, d) { return margin.l + (v - state.view.xmin) / ((state.view.xmax - state.view.xmin) || 1) * d.pw; }
+    function Y(v, d) { return margin.t + (state.view.ymax - v) / ((state.view.ymax - state.view.ymin) || 1) * d.ph; }
+    function invX(px, d) { return state.view.xmin + (px - margin.l) / d.pw * (state.view.xmax - state.view.xmin); }
+    function invY(py, d) { return state.view.ymax - (py - margin.t) / d.ph * (state.view.ymax - state.view.ymin); }
+    function canvasPoint(event) { var r = canvas.getBoundingClientRect(); return {x: event.clientX - r.left, y: event.clientY - r.top}; }
+    function inPlot(p, d) { return p.x >= margin.l - 2 && p.x <= d.w - margin.r + 2 && p.y >= margin.t && p.y <= d.h - margin.b; }
+
+    // What the pointer is on: one x value for lines and bars, one dot for scatter.
+    function target(p, d) {
+      if (!p || !inPlot(p, d)) return null;
+      var best = null;
+      shown().forEach(function (s) {
+        inView(s).forEach(function (pt) {
+          var dx = X(pt[0], d) - p.x, dy = isScatter ? Y(pt[1], d) - p.y : 0, dist = dx * dx + dy * dy;
+          if (!best || dist < best.dist) best = {dist: dist, x: pt[0], point: pt, series: s};
+        });
+      });
+      return best && isScatter && best.dist > 900 ? null : best;
     }
-    function invX(px, d) { return state.view.xmin + (px-margin.l)/d.pw*(state.view.xmax-state.view.xmin); }
-    function invY(py, d) {
-      var lo=yt(state.view.ymin), hi=yt(state.view.ymax);
-      return yu(hi-(py-margin.t)/d.ph*(hi-lo));
-    }
-    function fmt(v, precision) {
-      if (!finite(v)) return "n/a";
-      var a=Math.abs(v), d=precision === undefined ? (a < 10 ? 2 : a < 100 ? 1 : 0) : precision;
-      if (a >= 1e9) return (v/1e9).toFixed(2)+"B";
-      if (a >= 1e6) return (v/1e6).toFixed(2)+"M";
-      if (a >= 1e3) return (v/1e3).toFixed(1)+"k";
-      return Number(v).toLocaleString("en-GB", {maximumFractionDigits:d, minimumFractionDigits:d});
-    }
-    function niceTicks(lo, hi, count) {
-      var span=Math.abs(hi-lo)||1, raw=span/count, power=Math.pow(10,Math.floor(Math.log10(raw)));
-      var fraction=raw/power, nice=fraction<=1?1:fraction<=2?2:fraction<=5?5:10, step=nice*power;
-      var first=Math.ceil(lo/step)*step, out=[];
-      for(var v=first;v<=hi+step*.001&&out.length<20;v+=step) out.push(+v.toPrecision(12));
-      return out;
-    }
-    function canvasPoint(event) {
-      var r=canvas.getBoundingClientRect(); return {x:event.clientX-r.left, y:event.clientY-r.top};
-    }
-    function inPlot(p, d) {
-      return p.x>=margin.l&&p.x<=d.w-margin.r&&p.y>=margin.t&&p.y<=d.h-margin.b;
+    function readout(hit) {
+      if (isBar) return [hit.series.name, yText(hit.point[1])].concat(hit.point[2] ? [hit.point[2]] : []);
+      if (isScatter) return [hit.point[2] || hit.series.name,
+        (data.xLabel || "X") + ": " + xText(hit.point[0]), (data.yLabel || "Y") + ": " + yText(hit.point[1])];
+      var lines = [isTime ? xText(hit.x) : (data.xLabel || "X") + " " + xText(hit.x)];
+      shown().forEach(function (s) {
+        var pt = s.points.find(function (p) { return p[0] === hit.x; });
+        if (pt) lines.push(s.name + ": " + yText(pt[1]));
+      });
+      if (data.band) {
+        var at = function (line) { return (line || []).find(function (p) { return +p[0] === hit.x; }); };
+        var low = at(data.band.low), high = at(data.band.high);
+        if (low && high) lines.push((data.band.name || "Range") + ": " + fmt(+low[1], data.precision) + " to " + yText(+high[1]));
+      }
+      return lines;
     }
 
     function draw() {
-      var rect=canvas.getBoundingClientRect(), ratio=Math.max(1, window.devicePixelRatio||1);
-      var width=Math.max(320,rect.width), height=Math.max(260,rect.height);
-      if(canvas.width!==Math.round(width*ratio)||canvas.height!==Math.round(height*ratio)){
-        canvas.width=Math.round(width*ratio);canvas.height=Math.round(height*ratio);
+      var d = dims(), ratio = Math.max(1, window.devicePixelRatio || 1);
+      if (canvas.width !== Math.round(d.w * ratio) || canvas.height !== Math.round(d.h * ratio)) {
+        canvas.width = Math.round(d.w * ratio); canvas.height = Math.round(d.h * ratio);
       }
-      ctx.setTransform(ratio,0,0,ratio,0,0); ctx.clearRect(0,0,width,height);
-      var d=dims(), text=cssColor(panel,"--text-2"), faint=cssColor(panel,"--text-3");
-      var sep=cssColor(panel,"--sep"), background=cssColor(panel,"--card");
-      ctx.fillStyle=background;ctx.fillRect(0,0,d.w,d.h);
-      ctx.save();ctx.beginPath();ctx.rect(margin.l,margin.t,d.pw,d.ph);ctx.clip();
-
-      var xTicks=niceTicks(state.view.xmin,state.view.xmax,7);
-      var yLo=yt(state.view.ymin),yHi=yt(state.view.ymax), yTicksT=niceTicks(yLo,yHi,6);
-      if(state.grid){ctx.strokeStyle=sep;ctx.lineWidth=1;
-        xTicks.forEach(function(v){var x=X(v,d);ctx.beginPath();ctx.moveTo(x,margin.t);ctx.lineTo(x,d.h-margin.b);ctx.stroke();});
-        yTicksT.forEach(function(tv){var y=Y(yu(tv),d);ctx.beginPath();ctx.moveTo(margin.l,y);ctx.lineTo(d.w-margin.r,y);ctx.stroke();});
-      }
-
-      (data.guides||[]).forEach(function(g){ctx.save();ctx.strokeStyle=faint;ctx.setLineDash([5,5]);ctx.lineWidth=1;
-        ctx.beginPath(); if(g.axis==="x"){var x=X(+g.value,d);ctx.moveTo(x,margin.t);ctx.lineTo(x,d.h-margin.b);}
-        else{var y=Y(+g.value,d);ctx.moveTo(margin.l,y);ctx.lineTo(d.w-margin.r,y);}ctx.stroke();ctx.restore();});
-
-      if(data.band && data.band.low && data.band.high){
-        var low=data.band.low.filter(function(p){return finite(p[0])&&finite(p[1]);});
-        var high=data.band.high.filter(function(p){return finite(p[0])&&finite(p[1]);});
-        if(low.length&&high.length){ctx.beginPath();high.forEach(function(p,i){var x=X(+p[0],d),y=Y(+p[1],d);i?ctx.lineTo(x,y):ctx.moveTo(x,y);});
-          low.slice().reverse().forEach(function(p){ctx.lineTo(X(+p[0],d),Y(+p[1],d));});ctx.closePath();
-          ctx.globalAlpha=.14;ctx.fillStyle=cssColor(panel,data.band.color);ctx.fill();ctx.globalAlpha=1;}
-      }
-
-      (data.series||[]).forEach(function(series,index){
-        if(hidden.has(index))return;var pts=(series.points||[]).filter(function(p){return finite(p[0])&&finite(p[1])&&(!state.log||+p[1]>0);});
-        if(!pts.length)return;var colour=cssColor(panel,series.color);ctx.strokeStyle=colour;ctx.fillStyle=colour;
-        if((data.area||series.area)&&data.kind!=="scatter"){ctx.beginPath();ctx.moveTo(X(+pts[0][0],d),d.h-margin.b);
-          pts.forEach(function(p){ctx.lineTo(X(+p[0],d),Y(+p[1],d));});ctx.lineTo(X(+pts[pts.length-1][0],d),d.h-margin.b);
-          ctx.closePath();ctx.globalAlpha=.12;ctx.fill();ctx.globalAlpha=1;}
-        if(data.kind==="scatter"||series.pointsOnly){ctx.globalAlpha=.62;pts.forEach(function(p){var x=X(+p[0],d),y=Y(+p[1],d);
-          if(x<margin.l-4||x>d.w-margin.r+4||y<margin.t-4||y>d.h-margin.b+4)return;
-          ctx.beginPath();ctx.arc(x,y,series.radius||3,0,Math.PI*2);ctx.fill();});ctx.globalAlpha=1;}
-        else{ctx.beginPath();ctx.lineWidth=series.width||2;ctx.lineJoin="round";ctx.lineCap="round";
-          ctx.setLineDash(series.dash?[6,5]:[]);pts.forEach(function(p,i){var x=X(+p[0],d),y=Y(+p[1],d);i?ctx.lineTo(x,y):ctx.moveTo(x,y);});ctx.stroke();ctx.setLineDash([]);}
+      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+      var text = cssColor(panel, "--text-2"), faint = cssColor(panel, "--text-3"), sep = cssColor(panel, "--sep");
+      var font = getComputedStyle(panel).fontFamily;
+      ctx.fillStyle = cssColor(panel, "--card"); ctx.fillRect(0, 0, d.w, d.h);
+      var yTicks = niceTicks(state.view.ymin, state.view.ymax, 8);
+      ctx.strokeStyle = sep; ctx.lineWidth = 1; ctx.fillStyle = text; ctx.font = "12px " + font; ctx.textAlign = "right";
+      yTicks.forEach(function (v) {
+        var y = Y(v, d); ctx.beginPath(); ctx.moveTo(margin.l, y); ctx.lineTo(d.w - margin.r, y); ctx.stroke();
+        ctx.fillText(Number(v).toLocaleString("en-GB", {minimumFractionDigits: yTicks.decimals, maximumFractionDigits: yTicks.decimals}), margin.l - 9, y + 4);
       });
 
-      if(state.select){ctx.fillStyle=cssColor(panel,"--blue");ctx.globalAlpha=.12;
-        ctx.fillRect(Math.min(state.select.x0,state.select.x1),Math.min(state.select.y0,state.select.y1),
-          Math.abs(state.select.x1-state.select.x0),Math.abs(state.select.y1-state.select.y0));ctx.globalAlpha=1;
-        ctx.strokeStyle=cssColor(panel,"--blue");ctx.setLineDash([5,4]);ctx.strokeRect(Math.min(state.select.x0,state.select.x1),
-          Math.min(state.select.y0,state.select.y1),Math.abs(state.select.x1-state.select.x0),Math.abs(state.select.y1-state.select.y0));ctx.setLineDash([]);}
+      ctx.textAlign = "center";
+      var count = Math.max(2, Math.floor(d.pw / (isTime ? 105 : 70))), axisY = d.h - margin.b + 19;
+      if (isBar) allSeries.forEach(function (s) {
+        if (!s.points.length) return;
+        var room = Math.max(4, Math.floor(d.pw / allSeries.length / 7)), name = s.name;
+        ctx.fillText(name.length > room ? name.slice(0, room - 1) + "…" : name, X(s.points[0][0], d), axisY);
+      });
+      else {
+        var xTicks = isTime ? timeTicks(state.view.xmin, state.view.xmax, count) : niceTicks(state.view.xmin, state.view.xmax, count);
+        xTicks.forEach(function (v) {
+          if (data.xPrecision === 0 && v % 1) return;
+          var label = isTime ? clock(v) : fmt(v, Math.max(xTicks.decimals, 0)) + (data.xSuffix || "");
+          ctx.fillText(label, Math.min(d.w - 34, X(v, d)), axisY);
+        });
+      }
+      ctx.fillStyle = text;
+      if (!isBar) ctx.fillText(isTime ? "Time (UTC)" : data.xLabel || "", margin.l + d.pw / 2, d.h - 9);
+      var unit = (data.ySuffix || "").trim();
+      ctx.save(); ctx.translate(14, margin.t + d.ph / 2); ctx.rotate(-Math.PI / 2);
+      ctx.fillText((data.yLabel || "") + (unit ? " (" + unit + ")" : ""), 0, 0); ctx.restore();
 
-      var nearest=null;
-      if(state.cross&&state.hover&&inPlot(state.hover,d)){
-        (data.series||[]).forEach(function(series,index){if(hidden.has(index))return;(series.points||[]).forEach(function(p){
-          if(!finite(p[0])||!finite(p[1])||(state.log&&+p[1]<=0))return;var sx=X(+p[0],d),sy=Y(+p[1],d);
-          var distance=Math.pow(sx-state.hover.x,2)+Math.pow(sy-state.hover.y,2);
-          if(!nearest||distance<nearest.distance)nearest={distance:distance,x:sx,y:sy,p:p,series:series};});});
-        if(nearest){ctx.strokeStyle=faint;ctx.lineWidth=1;ctx.setLineDash([3,4]);ctx.beginPath();ctx.moveTo(nearest.x,margin.t);
-          ctx.lineTo(nearest.x,d.h-margin.b);ctx.moveTo(margin.l,nearest.y);ctx.lineTo(d.w-margin.r,nearest.y);ctx.stroke();ctx.setLineDash([]);
-          ctx.fillStyle=cssColor(panel,nearest.series.color);ctx.beginPath();ctx.arc(nearest.x,nearest.y,4.5,0,Math.PI*2);ctx.fill();}
+      ctx.save(); ctx.beginPath(); ctx.rect(margin.l - 6, margin.t - 6, d.pw + 12, d.ph + 7); ctx.clip();
+      (data.guides || []).forEach(function (g) {
+        ctx.strokeStyle = faint; ctx.setLineDash([5, 5]); ctx.beginPath();
+        var x = X(+g.value, d), y = Y(+g.value, d);
+        if (g.axis === "x") { ctx.moveTo(x, margin.t); ctx.lineTo(x, d.h - margin.b); }
+        else { ctx.moveTo(margin.l, y); ctx.lineTo(d.w - margin.r, y); }
+        ctx.stroke(); ctx.setLineDash([]);
+        if (g.label) {
+          ctx.fillStyle = text; ctx.textAlign = "left";
+          if (g.axis === "x") ctx.fillText(g.label, x + 6, margin.t + 12); else ctx.fillText(g.label, d.w - margin.r - ctx.measureText(g.label).width - 4, y - 6);
+        }
+      });
+      if (data.band && data.band.low && data.band.high && !hidden.has(0)) {
+        ctx.beginPath();
+        data.band.high.forEach(function (p, i) { i ? ctx.lineTo(X(+p[0], d), Y(+p[1], d)) : ctx.moveTo(X(+p[0], d), Y(+p[1], d)); });
+        data.band.low.slice().reverse().forEach(function (p) { ctx.lineTo(X(+p[0], d), Y(+p[1], d)); });
+        ctx.closePath(); ctx.globalAlpha = .14; ctx.fillStyle = cssColor(panel, data.band.color); ctx.fill(); ctx.globalAlpha = 1;
+      }
+      var hit = state.drag && state.drag.moved ? null : target(state.hover, d) || state.pin;
+      shown().forEach(function (s) {
+        var colour = cssColor(panel, s.color); ctx.strokeStyle = colour; ctx.fillStyle = colour;
+        if (isBar) {
+          var w = Math.min(90, d.pw / allSeries.length * .6), p = s.points[0], top = Y(p[1], d);
+          ctx.globalAlpha = hit && hit.series !== s ? .45 : .85;
+          ctx.fillRect(X(p[0], d) - w / 2, top, w, Math.max(1, Y(0, d) - top)); ctx.globalAlpha = 1;
+          ctx.fillStyle = cssColor(panel, "--text"); ctx.textAlign = "center"; ctx.fillText(yText(p[1]), X(p[0], d), top - 7);
+        } else if (isScatter) {
+          ctx.globalAlpha = .62;
+          s.points.forEach(function (p) { ctx.beginPath(); ctx.arc(X(p[0], d), Y(p[1], d), s.radius || 3, 0, Math.PI * 2); ctx.fill(); });
+          ctx.globalAlpha = 1;
+        } else {
+          if (s.area) {
+            ctx.beginPath(); ctx.moveTo(X(s.points[0][0], d), d.h - margin.b);
+            s.points.forEach(function (p) { ctx.lineTo(X(p[0], d), Y(p[1], d)); });
+            ctx.lineTo(X(s.points[s.points.length - 1][0], d), d.h - margin.b); ctx.closePath();
+            ctx.globalAlpha = .12; ctx.fill(); ctx.globalAlpha = 1;
+          }
+          ctx.beginPath(); ctx.lineWidth = s.width || 2; ctx.lineJoin = "round"; ctx.setLineDash(s.dash ? [6, 5] : []);
+          s.points.forEach(function (p, i) { i ? ctx.lineTo(X(p[0], d), Y(p[1], d)) : ctx.moveTo(X(p[0], d), Y(p[1], d)); });
+          ctx.stroke(); ctx.setLineDash([]); ctx.lineWidth = 1;
+        }
+      });
+
+      if (hit && !isBar) {
+        var hx = X(hit.x, d);
+        if (!isScatter) { ctx.strokeStyle = faint; ctx.beginPath(); ctx.moveTo(hx, margin.t); ctx.lineTo(hx, d.h - margin.b); ctx.stroke(); }
+        shown().forEach(function (s) {
+          var p = isScatter ? (s === hit.series ? hit.point : null) : s.points.find(function (q) { return q[0] === hit.x; });
+          if (!p) return;
+          ctx.fillStyle = cssColor(panel, s.color); ctx.strokeStyle = cssColor(panel, "--text"); ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.arc(X(p[0], d), Y(p[1], d), isScatter ? 6 : 4, 0, Math.PI * 2); ctx.fill(); if (isScatter) ctx.stroke();
+          ctx.lineWidth = 1;
+        });
+      }
+      if (state.drag && state.drag.moved && !state.drag.pan) {
+        var a = state.drag, y0 = isScatter ? Math.min(a.y, a.y1) : margin.t, y1 = isScatter ? Math.max(a.y, a.y1) : d.h - margin.b;
+        ctx.fillStyle = cssColor(panel, "--blue"); ctx.globalAlpha = .14;
+        ctx.fillRect(Math.min(a.x, a.x1), y0, Math.abs(a.x1 - a.x), y1 - y0); ctx.globalAlpha = 1;
       }
       ctx.restore();
 
-      ctx.strokeStyle=sep;ctx.beginPath();ctx.moveTo(margin.l,margin.t);ctx.lineTo(margin.l,d.h-margin.b);ctx.lineTo(d.w-margin.r,d.h-margin.b);ctx.stroke();
-      ctx.font="11px system-ui,-apple-system,sans-serif";ctx.fillStyle=text;ctx.textAlign="center";
-      xTicks.forEach(function(v){ctx.fillText(fmt(v)+(data.xSuffix||""),X(v,d),d.h-margin.b+19);});
-      ctx.textAlign="right";yTicksT.forEach(function(tv){var v=yu(tv);ctx.fillText(fmt(v),margin.l-9,Y(v,d)+4);});
-      ctx.font="600 11px system-ui,-apple-system,sans-serif";ctx.textAlign="center";ctx.fillText(data.xLabel||"X",margin.l+d.pw/2,d.h-10);
-      var axisUnit=(data.ySuffix||"").trim();ctx.save();ctx.translate(15,margin.t+d.ph/2);ctx.rotate(-Math.PI/2);
-      ctx.fillText(data.yAxisLabel||((data.yLabel||"Y")+(axisUnit?" ("+axisUnit+")":"")),0,0);ctx.restore();
-
-      if(nearest){tip.hidden=false;tip.textContent=nearest.series.name+(nearest.p[2]?"\n"+nearest.p[2]:"")+"\n"+
-          (data.xLabel||"X")+": "+fmt(+nearest.p[0],data.xPrecision)+(data.xSuffix||"")+"\n"+
-          (data.yLabel||"Y")+": "+fmt(+nearest.p[1],data.precision)+(data.ySuffix||"");
-        tip.style.left=Math.min(d.w-184,Math.max(8,nearest.x+13))+"px";tip.style.top=Math.max(8,nearest.y-30)+"px";
-      }else tip.hidden=true;
+      tip.hidden = !hit;
+      if (hit) {
+        tip.textContent = readout(hit).join("\n");
+        var tx = X(hit.x, d), ty = isScatter || isBar ? Y(hit.point[1], d) - 12 : margin.t + 6;
+        tip.style.left = Math.max(4, tx + 14 + tip.offsetWidth > d.w ? tx - tip.offsetWidth - 14 : tx + 14) + "px";
+        tip.style.top = Math.max(4, Math.min(d.h - tip.offsetHeight - 4, ty)) + "px";
+      }
     }
 
-    function zoomX(factor, anchor) {var v=state.view,a=finite(anchor)?+anchor:(v.xmin+v.xmax)/2;
-      v.xmin=a+(v.xmin-a)*factor;v.xmax=a+(v.xmax-a)*factor;draw();}
-    function zoomY(factor, anchor) {var v=state.view,lo=yt(v.ymin),hi=yt(v.ymax),a=finite(anchor)?yt(+anchor):(lo+hi)/2;
-      v.ymin=yu(a+(lo-a)*factor);v.ymax=yu(a+(hi-a)*factor);draw();}
-    function panX(fraction){var span=state.view.xmax-state.view.xmin,shift=span*fraction;state.view.xmin+=shift;state.view.xmax+=shift;draw();}
-    function panY(fraction){var lo=yt(state.view.ymin),hi=yt(state.view.ymax),shift=(hi-lo)*fraction;state.view.ymin=yu(lo+shift);state.view.ymax=yu(hi+shift);draw();}
-    function setPressed(tool,on){var b=toolbar.querySelector('[data-tool="'+tool+'"]');if(b){b.classList.toggle("on",on);b.setAttribute("aria-pressed",String(on));}}
+    function extreme(points, axis, sign) {
+      return points.reduce(function (best, p) { return !best || sign * p[axis] < sign * best[axis] ? p : best; }, null);
+    }
+    function lowerFirst(text) { return text.charAt(0).toLowerCase() + text.slice(1); }
+    function renderSummary() {
+      var head, rows, caption = "", total = 0;
+      if (isBar) {
+        allSeries.forEach(function (s) { s.points.forEach(function (p) { total += p[1]; }); });
+        head = [data.xLabel || "Name", data.yLabel || "Value", "Share", "Details"];
+        rows = allSeries.map(function (s) {
+          var p = s.points[0] || [0, 0, ""];
+          return {s: s, cells: [yText(p[1]), total ? fmt(p[1] / total * 100, 1) + "%" : "n/a", p[2]]};
+        });
+      } else if (isScatter) {
+        var useX = data.xSummary !== false;
+        head = ["", "Dots shown"].concat(useX ? ["Lowest " + lowerFirst(data.xLabel || "X")] : [], "Lowest " + lowerFirst(data.yLabel || "Y"));
+        rows = allSeries.filter(function (s) { return s.points.length; }).map(function (s) {
+          var pts = inView(s), x = extreme(pts, 0, 1), y = extreme(pts, 1, 1);
+          return {s: s, cells: [fmt(pts.length, 0)].concat(
+            useX ? [x ? xText(x[0]) + (x[2] ? ", " + x[2] : "") : "none"] : [], y ? yText(y[1]) + (y[2] ? ", " + y[2] : "") : "none")};
+        });
+      } else {
+        head = ["", "Lowest", "Average", "Highest"].concat(data.stepHours ? ["Energy"] : []);
+        rows = allSeries.filter(function (s) { return s.points.length; }).map(function (s) {
+          var pts = inView(s), lo = extreme(pts, 1, 1), hi = extreme(pts, 1, -1);
+          var sum = pts.reduce(function (t, p) { return t + p[1]; }, 0), flat = lo && hi && lo[1] === hi[1];
+          function when(p) { return flat ? "" : " at " + (isTime ? clock(p[0]) : xText(p[0])); }
+          var cells = pts.length ? [yText(lo[1]) + when(lo), yText(sum / pts.length), yText(hi[1]) + when(hi)] : ["none", "none", "none"];
+          if (data.stepHours) cells.push(fmt(sum * data.stepHours, 1) + " kWh");
+          return {s: s, cells: cells};
+        });
+        var from = xText(state.view.xmin), to = xText(state.view.xmax);
+        caption = (zoomed() ? "Selected range: " : "Full range: ") + from + " to " + to;
+      }
+      summary.innerHTML = (caption ? "<p>" + escapeText(caption) + "</p>" : "") + "<div><table><thead><tr>" +
+        head.map(function (h) { return "<th>" + escapeText(h) + "</th>"; }).join("") + "</tr></thead><tbody>" +
+        rows.map(function (r) {
+          var name = '<i style="background:' + escapeText(cssColor(panel, r.s.color)) + '"></i>' + escapeText(r.s.name);
+          return "<tr" + (hidden.has(r.s.index) ? ' class="off"' : "") + "><th scope=\"row\">" +
+            (isBar || rows.length < 2 ? name : '<button type="button" class="pnl-series" data-series="' + r.s.index +
+              '" aria-pressed="' + !hidden.has(r.s.index) + '" title="Show or hide this on the graph">' + name + "</button>") +
+            "</th>" + r.cells.map(function (c) { return "<td>" + escapeText(c) + "</td>"; }).join("") + "</tr>";
+        }).join("") + "</tbody></table></div>";
+    }
+    function update() {
+      if (fitButton) fitButton.disabled = !zoomed();
+      renderSummary(); if (!table.hidden) rebuildTable(); draw();
+    }
 
-    function rebuildTable(){var rows=[];(data.series||[]).forEach(function(series){(series.points||[]).forEach(function(p){rows.push([series.name,p[0],p[1],p[2]||""]);});});
-      var limit=Math.min(rows.length,1000), body="",details=rows.some(function(r){return r[3];});for(var i=0;i<limit;i++)body+="<tr><td>"+escapeText(rows[i][0])+"</td>"+(details?"<td>"+escapeText(rows[i][3])+"</td>":"")+"<td>"+escapeText(fmt(+rows[i][1],data.xPrecision)+(data.xSuffix||""))+"</td><td>"+escapeText(fmt(+rows[i][2],data.precision)+(data.ySuffix||""))+"</td></tr>";
-      table.innerHTML='<div class="pnl-data-scroll"><table><thead><tr><th>Series</th>'+(details?'<th>'+escapeText(data.pointLabel||"Details")+'</th>':"")+'<th>'+escapeText(data.xLabel||"X")+'</th><th>'+escapeText(data.yLabel||"Y")+'</th></tr></thead><tbody>'+body+'</tbody></table></div>'+
-        (rows.length>limit?'<p>Showing 1,000 of '+rows.length+' values. CSV contains all values.</p>':"");}
-    function escapeText(value){var n=document.createElement("span");n.textContent=String(value);return n.innerHTML;}
-    function download(name,blob){var a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(function(){URL.revokeObjectURL(a.href);},0);}
-    function csv(){var rows=[["series",data.pointLabel||"details",data.xLabel||"x",data.yLabel||"y"]];(data.series||[]).forEach(function(s){(s.points||[]).forEach(function(p){rows.push([s.name,p[2]||"",p[0],p[1]]);});});
-      var content=rows.map(function(row){return row.map(function(v){return '"'+String(v).replace(/"/g,'""')+'"';}).join(",");}).join("\n");
-      download((panel.id||"chart")+".csv",new Blob([content],{type:"text/csv;charset=utf-8"}));}
-    function png(){canvas.toBlob(function(blob){if(blob)download((panel.id||"chart")+".png",blob);},"image/png");}
+    // One row per x value with a column per series when they line up,
+    // otherwise one row per point.
+    function tableRows(view, plain) {
+      var list = allSeries.filter(function (s) { return s.points.length; }), first = list[0];
+      var wide = first && !isBar && !isScatter && list.every(function (s) {
+        return s.points.length === first.points.length && s.points.every(function (p, i) { return p[0] === first.points[i][0]; });
+      });
+      function xv(v) { return !plain ? xText(v) : isTime ? new Date(+data.xTime + v * 36e5).toISOString() : v; }
+      function yv(v) { return plain ? v : yText(v); }
+      function keep(s) { return view ? inView(s) : s.points; }
+      var unit = plain && data.ySuffix ? " (" + data.ySuffix.trim() + ")" : "", xName = isTime ? "Time (UTC)" : data.xLabel || "x";
+      if (wide) return [[xName].concat(list.map(function (s) { return s.name + unit; }))].concat(keep(first).map(function (p) {
+        var i = first.points.indexOf(p);
+        return [xv(p[0])].concat(list.map(function (s) { return yv(s.points[i][1]); }));
+      }));
+      var out = [isBar ? [data.xLabel || "Name", (data.yLabel || "Value") + unit, "Details"]
+        : ["Group", data.pointLabel || "Details", xName, (data.yLabel || "y") + unit]];
+      list.forEach(function (s) { keep(s).forEach(function (p) {
+        out.push(isBar ? [s.name, yv(p[1]), p[2]] : [s.name, p[2], xv(p[0]), yv(p[1])]);
+      }); });
+      return out;
+    }
+    function rebuildTable() {
+      var rows = tableRows(true), body = rows.slice(1, 1001);
+      table.innerHTML = '<div class="pnl-data-scroll"><table><thead><tr>' + rows[0].map(function (h) { return "<th>" + escapeText(h) + "</th>"; }).join("") +
+        "</tr></thead><tbody>" + body.map(function (r) { return "<tr>" + r.map(function (c) { return "<td>" + escapeText(c) + "</td>"; }).join("") + "</tr>"; }).join("") +
+        "</tbody></table></div>" + (rows.length > 1001 ? "<p>First 1,000 of " + (rows.length - 1) + " rows. The CSV has all of them.</p>" : "");
+    }
+    function download(name, blob) {
+      var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 0);
+    }
+    function csv() {
+      var content = tableRows(false, true).map(function (row) {
+        return row.map(function (v) { return '"' + String(v).replace(/"/g, '""') + '"'; }).join(",");
+      }).join("\n");
+      download((panel.id || "chart") + ".csv", new Blob([content], {type: "text/csv;charset=utf-8"}));
+    }
 
-    (data.series||[]).forEach(function(series,index){var b=button(series.name,"legend");b.className="pnl-series";b.setAttribute("aria-pressed","true");
-      var swatch=document.createElement("i");swatch.style.background=cssColor(panel,series.color);b.prepend(swatch);b.addEventListener("click",function(){
-        hidden.has(index)?hidden.delete(index):hidden.add(index);b.classList.toggle("off",hidden.has(index));b.setAttribute("aria-pressed",String(!hidden.has(index)));draw();});legend.appendChild(b);});
+    toolbar.addEventListener("click", function (event) {
+      var b = event.target.closest("button[data-tool]"); if (!b) return;
+      if (b.dataset.tool === "fit") { state.pin = null; fit(); }
+      else if (b.dataset.tool === "data") {
+        table.hidden = !table.hidden; b.classList.toggle("on", !table.hidden); b.setAttribute("aria-pressed", String(!table.hidden));
+        if (!table.hidden) rebuildTable();
+      } else if (b.dataset.tool === "csv") csv();
+      else canvas.toBlob(function (blob) { if (blob) download((panel.id || "chart") + ".png", blob); }, "image/png");
+    });
+    summary.addEventListener("click", function (event) {
+      var b = event.target.closest("[data-series]"); if (!b) return;
+      var index = +b.dataset.series;
+      if (hidden.has(index)) hidden.delete(index); else if (shown().length > 1) hidden.add(index);
+      state.pin = null; fitY(); update();
+      var again = summary.querySelector('[data-series="' + index + '"]'); if (again) again.focus();
+    });
 
-    toolbar.addEventListener("click",function(event){var b=event.target.closest("button[data-tool]");if(!b)return;var tool=b.dataset.tool;
-      if(tool==="fit")fit();else if(tool==="xin")zoomX(.72);else if(tool==="xout")zoomX(1/.72);
-      else if(tool==="yin")zoomY(.72);else if(tool==="yout")zoomY(1/.72);
-      else if(tool==="grid"){state.grid=!state.grid;setPressed("grid",state.grid);draw();}
-      else if(tool==="cross"){state.cross=!state.cross;setPressed("cross",state.cross);draw();}
-      else if(tool==="log"){var positives=pointsForBounds().filter(function(p){return p[1]>0;});if(!positives.length)return;
-        state.log=!state.log;setPressed("log",state.log);fit();}
-      else if(tool==="data"){table.hidden=!table.hidden;b.classList.toggle("on",!table.hidden);b.setAttribute("aria-pressed",String(!table.hidden));if(!table.hidden)rebuildTable();}
-      else if(tool==="csv")csv();else if(tool==="png")png();});
+    function zoomAt(factor, p) {
+      var d = dims(), ax = p ? invX(p.x, d) : (state.view.xmin + state.view.xmax) / 2;
+      var ay = p ? invY(p.y, d) : (state.view.ymin + state.view.ymax) / 2, v = copyView(state.view);
+      v.xmin = ax + (v.xmin - ax) * factor; v.xmax = ax + (v.xmax - ax) * factor;
+      if (isScatter) { v.ymin = ay + (v.ymin - ay) * factor; v.ymax = ay + (v.ymax - ay) * factor; }
+      setView(v);
+    }
+    function panFrom(v, fx, fy) {
+      v = copyView(v); var sx = (v.xmax - v.xmin) * fx, sy = (v.ymax - v.ymin) * fy;
+      v.xmin += sx; v.xmax += sx; v.ymin += sy; v.ymax += sy; setView(v);
+    }
+    if (!isBar) canvas.addEventListener("wheel", function (event) {
+      event.preventDefault(); zoomAt(Math.exp(event.deltaY * .0014), canvasPoint(event));
+    }, {passive: false});
+    canvas.addEventListener("dblclick", function () { state.pin = null; fit(); });
+    canvas.addEventListener("pointerdown", function (event) {
+      if (event.button !== 0 || isBar) return;
+      var p = canvasPoint(event); if (!inPlot(p, dims())) return;
+      canvas.setPointerCapture(event.pointerId); state.pointers.set(event.pointerId, p);
+      if (state.pointers.size === 2) {
+        var ps = Array.from(state.pointers.values());
+        state.pinch = Math.hypot(ps[0].x - ps[1].x, ps[0].y - ps[1].y) || 1; state.drag = null;
+      } else state.drag = {x: p.x, y: p.y, x1: p.x, y1: p.y, moved: false, pan: event.shiftKey, view: copyView(state.view)};
+    });
+    canvas.addEventListener("pointermove", function (event) {
+      var p = canvasPoint(event), d = dims(); state.hover = p;
+      if (state.pointers.has(event.pointerId)) state.pointers.set(event.pointerId, p);
+      if (state.pinch && state.pointers.size === 2) {
+        var ps = Array.from(state.pointers.values()), now = Math.hypot(ps[0].x - ps[1].x, ps[0].y - ps[1].y) || 1;
+        zoomAt(state.pinch / now, {x: (ps[0].x + ps[1].x) / 2, y: (ps[0].y + ps[1].y) / 2}); state.pinch = now; return;
+      }
+      if (state.drag) {
+        var g = state.drag; g.x1 = Math.max(margin.l, Math.min(d.w - margin.r, p.x)); g.y1 = Math.max(margin.t, Math.min(d.h - margin.b, p.y));
+        g.moved = g.moved || Math.abs(p.x - g.x) > 6 || Math.abs(p.y - g.y) > 6;
+        if (g.pan && g.moved) return panFrom(g.view, (g.x - p.x) / d.pw, (p.y - g.y) / d.ph);
+      }
+      draw();
+    });
+    function pointerUp(event) {
+      var g = state.drag, d = dims(); state.pointers.delete(event.pointerId); state.pinch = null; state.drag = null;
+      if (event.type === "pointercancel") { state.hover = null; return draw(); }
+      if (g && !g.moved) { state.pin = target(canvasPoint(event), d); return draw(); }
+      if (g && !g.pan && Math.abs(g.x1 - g.x) > 8 && (!isScatter || Math.abs(g.y1 - g.y) > 8)) {
+        state.pin = null;
+        return setView({xmin: invX(Math.min(g.x, g.x1), d), xmax: invX(Math.max(g.x, g.x1), d),
+          ymin: invY(Math.max(g.y, g.y1), d), ymax: invY(Math.min(g.y, g.y1), d)});
+      }
+      draw();
+    }
+    canvas.addEventListener("pointerup", pointerUp); canvas.addEventListener("pointercancel", pointerUp);
+    canvas.addEventListener("pointerleave", function () { if (!state.drag) { state.hover = null; draw(); } });
+    canvas.addEventListener("keydown", function (event) {
+      if (isBar) return;
+      var key = event.key, handled = true;
+      if (key === "ArrowLeft") panFrom(state.view, -.1, 0); else if (key === "ArrowRight") panFrom(state.view, .1, 0);
+      else if (key === "ArrowUp" && isScatter) panFrom(state.view, 0, .1); else if (key === "ArrowDown" && isScatter) panFrom(state.view, 0, -.1);
+      else if (key === "+" || key === "=") zoomAt(.75); else if (key === "-") zoomAt(1 / .75); else handled = false;
+      if (handled) event.preventDefault();
+    });
 
-    canvas.addEventListener("wheel",function(event){event.preventDefault();var p=canvasPoint(event),d=dims(),factor=Math.exp(event.deltaY*.0014);
-      if(event.shiftKey)zoomY(factor,invY(p.y,d));else if(event.altKey||event.ctrlKey){zoomX(factor,invX(p.x,d));zoomY(factor,invY(p.y,d));}
-      else zoomX(factor,invX(p.x,d));},{passive:false});
-    canvas.addEventListener("dblclick",fit);
-    canvas.addEventListener("pointerdown",function(event){if(event.button!==0)return;var p=canvasPoint(event),d=dims();if(!inPlot(p,d))return;
-      canvas.setPointerCapture(event.pointerId);state.pointers.set(event.pointerId,p);
-      if(state.pointers.size===2){var ps=Array.from(state.pointers.values());state.pinch={distance:Math.hypot(ps[0].x-ps[1].x,ps[0].y-ps[1].y),view:copyView(state.view),mid:{x:(ps[0].x+ps[1].x)/2,y:(ps[0].y+ps[1].y)/2}};state.drag=null;}
-      else state.drag={x:p.x,y:p.y,view:copyView(state.view),box:event.shiftKey};});
-    canvas.addEventListener("pointermove",function(event){var p=canvasPoint(event),d=dims();state.hover=p;if(state.pointers.has(event.pointerId))state.pointers.set(event.pointerId,p);
-      if(state.pointers.size>=2&&state.pinch){var ps=Array.from(state.pointers.values()),distance=Math.hypot(ps[0].x-ps[1].x,ps[0].y-ps[1].y)||1;
-        state.view=copyView(state.pinch.view);var f=state.pinch.distance/distance;zoomX(f,invX(state.pinch.mid.x,d));zoomY(f,invY(state.pinch.mid.y,d));return;}
-      if(state.drag){if(state.drag.box){state.select={x0:state.drag.x,y0:state.drag.y,x1:Math.max(margin.l,Math.min(d.w-margin.r,p.x)),y1:Math.max(margin.t,Math.min(d.h-margin.b,p.y))};draw();}
-        else{state.view=copyView(state.drag.view);var dx=p.x-state.drag.x,dy=p.y-state.drag.y;
-          var sx=(state.view.xmax-state.view.xmin)*dx/d.pw;state.view.xmin-=sx;state.view.xmax-=sx;
-          var lo=yt(state.view.ymin),hi=yt(state.view.ymax),sy=(hi-lo)*dy/d.ph;state.view.ymin=yu(lo+sy);state.view.ymax=yu(hi+sy);draw();}}
-      else draw();});
-    function pointerUp(event){var p=canvasPoint(event),d=dims();state.pointers.delete(event.pointerId);state.pinch=null;
-      if(state.drag&&state.drag.box&&state.select&&Math.abs(state.select.x1-state.select.x0)>8&&Math.abs(state.select.y1-state.select.y0)>8){
-        var s=state.select;state.view={xmin:invX(Math.min(s.x0,s.x1),d),xmax:invX(Math.max(s.x0,s.x1),d),
-          ymin:invY(Math.max(s.y0,s.y1),d),ymax:invY(Math.min(s.y0,s.y1),d)};}
-      state.drag=null;state.select=null;state.hover=p;draw();}
-    canvas.addEventListener("pointerup",pointerUp);canvas.addEventListener("pointercancel",pointerUp);
-    canvas.addEventListener("pointerleave",function(){if(!state.drag){state.hover=null;draw();}});
-    canvas.addEventListener("keydown",function(event){var key=event.key.toLowerCase(),handled=true;
-      if(key==="arrowleft")panX(-.08);else if(key==="arrowright")panX(.08);else if(key==="arrowup")panY(.08);else if(key==="arrowdown")panY(-.08);
-      else if(key==="+"||key==="=")event.shiftKey?zoomY(.75):zoomX(.75);else if(key==="-"||key==="_")event.shiftKey?zoomY(1/.75):zoomX(1/.75);
-      else if(key==="r")fit();else if(key==="g"){state.grid=!state.grid;setPressed("grid",state.grid);draw();}
-      else if(key==="c"){state.cross=!state.cross;setPressed("cross",state.cross);draw();}
-      else if(key==="l")toolbar.querySelector('[data-tool="log"]').click();else handled=false;if(handled)event.preventDefault();});
-
-    setPressed("grid",true);setPressed("cross",true);fit();
-    var observer=new ResizeObserver(function(){draw();});observer.observe(host.querySelector(".pnl-viewport"));
-    return {focus:function(){canvas.focus();},destroy:function(){observer.disconnect();host.remove();}};
-  }
-
-  function diagramWorkbench(panel, source) {
-    var host=document.createElement("div");host.className="pnl-workbench pnl-diagram-workbench";
-    host.innerHTML='<div class="pnl-toolbar" role="toolbar" aria-label="Diagram controls"></div><div class="pnl-diagram-stage" tabindex="0"></div>'+
-      '<p class="pnl-keys">Wheel or +/− zooms. Drag pans. Arrow keys pan. R fits the full allocation.</p>';
-    panel.appendChild(host);var toolbar=host.querySelector(".pnl-toolbar"),stage=host.querySelector(".pnl-diagram-stage");
-    [["Fit","fit"],["Zoom +","in"],["Zoom −","out"],["SVG","svg"]].forEach(function(s){toolbar.appendChild(button(s[0],s[1]));});
-    var clone=source.cloneNode(true);clone.removeAttribute("id");clone.classList.add("pnl-diagram-svg");stage.appendChild(clone);
-    var raw=(source.getAttribute("viewBox")||"0 0 1000 300").split(/\s+/).map(Number),base={x:raw[0],y:raw[1],w:raw[2],h:raw[3]},view={x:base.x,y:base.y,w:base.w,h:base.h},drag=null;
-    function apply(){clone.setAttribute("viewBox",[view.x,view.y,view.w,view.h].join(" "));}
-    function zoom(factor,px,py){var r=stage.getBoundingClientRect(),fx=px===undefined?.5:(px-r.left)/r.width,fy=py===undefined?.5:(py-r.top)/r.height;
-      var nw=view.w*factor,nh=view.h*factor;view.x+=(view.w-nw)*fx;view.y+=(view.h-nh)*fy;view.w=nw;view.h=nh;apply();}
-    toolbar.addEventListener("click",function(e){var b=e.target.closest("button");if(!b)return;if(b.dataset.tool==="fit"){view={x:base.x,y:base.y,w:base.w,h:base.h};apply();}
-      else if(b.dataset.tool==="in")zoom(.75);else if(b.dataset.tool==="out")zoom(1/.75);else if(b.dataset.tool==="svg"){
-        var xml=new XMLSerializer().serializeToString(clone);var a=document.createElement("a");a.href=URL.createObjectURL(new Blob([xml],{type:"image/svg+xml"}));a.download=(panel.id||"diagram")+".svg";a.click();setTimeout(function(){URL.revokeObjectURL(a.href);},0);}});
-    stage.addEventListener("wheel",function(e){e.preventDefault();zoom(Math.exp(e.deltaY*.0014),e.clientX,e.clientY);},{passive:false});
-    stage.addEventListener("pointerdown",function(e){if(e.button!==0)return;stage.setPointerCapture(e.pointerId);drag={x:e.clientX,y:e.clientY,view:{x:view.x,y:view.y,w:view.w,h:view.h}};});
-    stage.addEventListener("pointermove",function(e){if(!drag)return;var r=stage.getBoundingClientRect();view.x=drag.view.x-(e.clientX-drag.x)/r.width*drag.view.w;view.y=drag.view.y-(e.clientY-drag.y)/r.height*drag.view.h;apply();});
-    stage.addEventListener("pointerup",function(){drag=null;});stage.addEventListener("pointercancel",function(){drag=null;});
-    stage.addEventListener("keydown",function(e){var k=e.key.toLowerCase(),handled=true,dx=view.w*.08,dy=view.h*.08;
-      if(k==="arrowleft")view.x-=dx;else if(k==="arrowright")view.x+=dx;else if(k==="arrowup")view.y-=dy;else if(k==="arrowdown")view.y+=dy;
-      else if(k==="+"||k==="=")zoom(.75);else if(k==="-")zoom(1/.75);else if(k==="r")view={x:base.x,y:base.y,w:base.w,h:base.h};else handled=false;
-      if(handled){e.preventDefault();apply();}});apply();return {focus:function(){stage.focus();},destroy:function(){host.remove();}};
+    canvas.setAttribute("role", "img");
+    canvas.setAttribute("aria-label", (source.getAttribute("aria-label") || "Chart") + ". The values are in the table below.");
+    fit();
+    var observer = new ResizeObserver(draw); observer.observe(host.querySelector(".pnl-viewport"));
+    return {focus: function () { canvas.focus({preventScroll: true}); }, destroy: function () { observer.disconnect(); host.remove(); }};
   }
 
   function mount(panel) {
-    var source=panel.querySelector("svg[data-inspector]")||panel.querySelector("svg");if(!source)return null;
-    var raw=source.dataset.inspector||'{"kind":"diagram"}', data;try{data=JSON.parse(raw);}catch(error){data={kind:"diagram"};}
-    var fingerprint=raw+(data.kind==="diagram"?source.innerHTML:"");
-    if(panel.__workbench&&panel.__inspectorRaw===fingerprint)return panel.__workbench;
-    if(panel.__workbench)panel.__workbench.destroy();panel.__inspectorRaw=fingerprint;
-    panel.__workbench=data.kind==="diagram"?diagramWorkbench(panel,source):numericWorkbench(panel,source,data);
+    var source = panel.querySelector("svg[data-inspector]"); if (!source) return null;
+    var raw = source.dataset.inspector, data; try { data = JSON.parse(raw); } catch (error) { return null; }
+    if (panel.__workbench && panel.__inspectorRaw === raw) return panel.__workbench;
+    if (panel.__workbench) panel.__workbench.destroy();
+    panel.__inspectorRaw = raw;
+    panel.__workbench = numericWorkbench(panel, source, data);
     return panel.__workbench;
   }
 
@@ -391,29 +561,29 @@
       if (panel.classList.contains("pnl-open")) return clear();
       var svg = source(); if (!svg) return;
       var data = dataFor(svg);
-      if (!data || !data.plot || !(data.series || []).length || data.kind === "diagram") return clear();
+      if (!data || !data.plot || !(data.series || []).length) return clear();
       var p = toSvg(svg, event), plot = data.plot;
       if (!p || p.x < plot.left - 4 || p.x > plot.right + 4) return clear();
       var g = layer(svg); g.innerHTML = "";
       var html = "", anchorX = 0, anchorY = 0;
 
-      if (data.kind === "scatter") {
-        var best = null;
+      if (data.kind === "scatter" || data.kind === "bar") {
+        var best = null, bar = data.kind === "bar";
         data.series.forEach(function (series) {
           var m = mapper(plot, (series.points || []).length);
           (series.points || []).forEach(function (pt, i) {
             if (!finite(pt[0]) || !finite(pt[1])) return;
             var sx = m.x(+pt[0], i), sy = m.y(+pt[1]);
-            var dist = Math.pow(sx - p.x, 2) + Math.pow(sy - p.y, 2);
+            var dist = Math.pow(sx - p.x, 2) + (bar ? 0 : Math.pow(sy - p.y, 2));
             if (!best || dist < best.dist) best = {dist: dist, sx: sx, sy: sy, pt: pt, series: series};
           });
         });
-        if (!best || best.dist > 900) return clear();
+        if (!best || (!bar && best.dist > 900)) return clear();
         var colour = cssColor(panel, best.series.color);
         mark(g, best.sx, best.sy, colour, 4);
         anchorX = best.sx; anchorY = best.sy;
-        html = "<b>" + escapeHtml(best.pt[2] || best.series.name) + "</b>" +
-          row(data.xLabel || "X", compactValue(+best.pt[0], data.xPrecision) + (data.xSuffix || "")) +
+        html = "<b>" + escapeHtml(bar ? best.series.name : best.pt[2] || best.series.name) + "</b>" +
+          (bar ? "" : row(data.xLabel || "X", compactValue(+best.pt[0], data.xPrecision) + (data.xSuffix || ""))) +
           row(data.yLabel || "Y", compactValue(+best.pt[1], data.precision) + (data.ySuffix || ""));
       } else {
         var first = data.series[0].points || [], m0 = mapper(plot, first.length), index = 0, gap = Infinity;
@@ -428,7 +598,7 @@
         guide.setAttribute("x1", sx.toFixed(1)); guide.setAttribute("x2", sx.toFixed(1));
         guide.setAttribute("y1", plot.top); guide.setAttribute("y2", plot.bottom);
         g.appendChild(guide);
-        html = "<b>" + escapeHtml((data.xLabel || "X") + " " +
+        html = "<b>" + escapeHtml(first[index][2] || (data.xLabel || "X") + " " +
           compactValue(+first[index][0], data.xPrecision) + (data.xSuffix || "")) + "</b>";
         anchorX = sx; anchorY = plot.bottom;
         data.series.forEach(function (series) {
@@ -456,7 +626,7 @@
       var topScreen = plotTop.matrixTransform(matrix);
       var left = screen.x - host.left + 14, top = topScreen.y - host.top + 2;
       if (left + tip.offsetWidth > host.width - 6) left = screen.x - host.left - tip.offsetWidth - 14;
-      if (data.kind === "scatter") top = Math.max(box.top - host.top, screen.y - host.top - tip.offsetHeight - 12);
+      if (data.kind !== "line") top = Math.max(box.top - host.top, screen.y - host.top - tip.offsetHeight - 12);
       tip.style.left = Math.max(4, left) + "px"; tip.style.top = Math.max(4, top) + "px";
     }
     panel.addEventListener("pointermove", function (event) {
@@ -469,12 +639,12 @@
 
   document.querySelectorAll(".pnl").forEach(function(panel,index){var heading=panel.querySelector("h3, h2"),title=heading?heading.textContent.trim():"analytical chart "+(index+1);
     panel.id=panel.id||"analytical-panel-"+(index+1);if(heading){heading.id=heading.id||panel.id+"-title";panel.setAttribute("aria-labelledby",heading.id);}
-    var hint=button("Expand","expand");hint.className="pnl-expand-hint";hint.setAttribute("aria-label","Open interactive "+title);hint.setAttribute("aria-haspopup","dialog");hint.setAttribute("aria-controls",panel.id);hint.setAttribute("aria-expanded","false");panel.appendChild(hint);
+    var hint=button("Open","expand");hint.className="pnl-expand-hint";hint.setAttribute("aria-label","Open "+title);hint.setAttribute("aria-haspopup","dialog");hint.setAttribute("aria-controls",panel.id);hint.setAttribute("aria-expanded","false");panel.appendChild(hint);
     var close=button("Close","close");close.className="pnl-close";close.setAttribute("aria-label","Close expanded chart");close.addEventListener("click",function(e){e.stopPropagation();closePanel();});panel.appendChild(close);
     hint.addEventListener("click",function(e){e.stopPropagation();openPanel(panel);});panel.addEventListener("click",function(e){if(panel.classList.contains("pnl-open"))return;
       if(e.target.closest&&e.target.closest("button,a,input,select,textarea"))return;openPanel(panel);});
     attachHover(panel);
-    panel.addEventListener("inspector:update",function(){if(panel===open){var workbench=mount(panel);requestAnimationFrame(function(){if(workbench)workbench.focus();});}});
+    panel.addEventListener("inspector:update",function(){if(panel===open)mount(panel);});
   });
   document.addEventListener("keydown",function(event){if(event.key === "Escape"&&open){event.preventDefault();closePanel();return;}
     if(event.key === "Tab"&&open){var focusable=Array.from(open.querySelectorAll('button:not([disabled]),[href],input,select,textarea,[tabindex]:not([tabindex="-1"])')).filter(function(el){return el.offsetParent!==null;});

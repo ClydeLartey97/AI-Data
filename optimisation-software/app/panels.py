@@ -198,7 +198,7 @@ def duration_panel(curve: list[tuple[float, float]], *, color: str = "--price",
                     f'text-anchor="{"start" if p == 0 else "end" if p == 100 else "middle"}">{p:.0f}%</text>'
                     for p in (0, 25, 50, 75, 100))
     payload = {
-        "kind": "line", "xLabel": "Time at or above", "xSuffix": "%", "xPrecision": 0,
+        "kind": "line", "xLabel": "Time at or above", "xSuffix": "%", "xPrecision": 1,
         "yLabel": label, "ySuffix": unit, "precision": 2, "area": True,
         "plot": frame.plot(0, 100),
         "series": [{"name": label, "color": color,

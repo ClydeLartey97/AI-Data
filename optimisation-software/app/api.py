@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import datetime, timedelta
 import math
 from typing import Any
@@ -20,7 +20,7 @@ from core.planner import (PRICE_ONLY_NOTE, PlanOption, PlanningCandidate,
                           PlanningRequest, carbon_complete)
 from core.portfolio import (PortfolioJob, PortfolioPolicy, SiteCapacity,
                             optimise_portfolio, schedule_earliest)
-from core import sections as section_planner
+from core import power_modes, sections as section_planner
 from core.workload_types import WorkloadType, definition as workload_definition
 from hardware.calibration import CalibrationProfile
 
@@ -404,6 +404,16 @@ def _spatial_precision(context: MarketContext,
     }
 
 
+def _power_limits(candidate_keys: list[str], caps: tuple[float, ...],
+                  profile: str) -> dict[str, dict[str, Any]]:
+    """Capped candidate key -> what the cap does, for the given base keys."""
+    return {
+        key + power_modes.cap_suffix(cap):
+            power_modes.describe(power_modes.power_mode(cap, profile))
+        for key in candidate_keys for cap in caps if cap < 1
+    }
+
+
 def _option(option: PlanOption) -> dict[str, Any]:
     candidate = option.candidate
     return {
@@ -461,6 +471,7 @@ def plan_response(payload: dict[str, Any], context: MarketContext,
         device_keys = list(dict.fromkeys(device_keys))
         if len(device_keys) > 200:
             raise ValueError("device_keys cannot contain more than 200 entries")
+    power_caps = power_modes.normalise_caps(payload.get("power_caps"))
 
     location = GridLocation(
         market=context.market_key,
@@ -470,8 +481,23 @@ def plan_response(payload: dict[str, Any], context: MarketContext,
         provenance=context.provenance,
     )
     result = plan_workload(
-        workload, [location], request, device_keys, calibrations
+        workload, [location], request, device_keys, calibrations,
+        power_caps=list(power_caps),
     )
+    modes = [power_modes.power_mode(
+        cap, power_modes.profile_for_task(workload.task)) for cap in power_caps]
+
+    def power_limit(key: str) -> dict[str, Any] | None:
+        for mode in modes:
+            suffix = power_modes.cap_suffix(mode.cap)
+            if suffix and key.endswith(suffix):
+                return power_modes.describe(mode)
+        return None
+
+    def plan_option(option: PlanOption) -> dict[str, Any]:
+        return {**_option(option),
+                "power_limit": power_limit(option.candidate.key)}
+
     candidate_snapshot = {}
     for option in result.alternatives:
         candidate = option.candidate
@@ -506,9 +532,10 @@ def plan_response(payload: dict[str, Any], context: MarketContext,
         },
         "workload": asdict(workload),
         "planning": asdict(request),
-        "selected": _option(result.selected),
+        "power_caps": list(power_caps),
+        "selected": plan_option(result.selected),
         "alternatives": [
-            _option(option) for option in result.alternatives[:MAX_ALTERNATIVES]
+            plan_option(option) for option in result.alternatives[:MAX_ALTERNATIVES]
         ],
         "feasible_count": len(result.alternatives),
         "frontier_count": len(result.frontier),
@@ -836,8 +863,11 @@ def portfolio_response(payload: dict[str, Any], context: MarketContext,
             "max_search_combinations must be an integer in [1, 10000000]"
         )
 
+    default_caps = power_modes.normalise_caps(payload.get("power_caps"))
     origin = context.series[0].timestamp
     evidence_profiles = evidence_profiles or {}
+    # The same jobs at full power, for the "running now" comparison.
+    full_power_jobs: list[PortfolioJob] = []
     jobs: list[PortfolioJob] = []
     quality_rejected: dict[str, list[str]] = {}
     eligible_variant_counts: dict[str, int] = {}
@@ -1122,6 +1152,7 @@ def portfolio_response(payload: dict[str, Any], context: MarketContext,
                 "memory_required_gb": memory_required,
                 "memory_available_gb": memory_available,
                 "memory_ok": memory_ok,
+                "power_limit": None,
                 "evidence_profile_id": evidence_profile_id,
                 "energy_method": (
                     measured_profile.energy_method if measured_profile else None
@@ -1172,6 +1203,32 @@ def portfolio_response(payload: dict[str, Any], context: MarketContext,
                 + (f": {detail}" if detail else "")
             )
         eligible_variant_counts[job_id] = len(candidates)
+        power_caps = (power_modes.normalise_caps(job_raw["power_caps"])
+                      if "power_caps" in job_raw else default_caps)
+        power_profile = power_modes.profile_for_task(run_mode)
+        full_power = tuple(candidates)
+        limits = _power_limits([c.key for c in full_power], power_caps,
+                               power_profile)
+        if limits:
+            if seen_variants & set(limits):
+                raise ValueError(
+                    f"job {job_id!r} variant keys clash with the power-limited "
+                    "copies; rename the ones ending in '@cap'"
+                )
+            candidates = power_modes.with_power_modes(
+                candidates, power_caps, power_profile)
+            for base in full_power:
+                metadata = variant_metadata[(job_id, base.key)]
+                for cap in power_caps:
+                    key = base.key + power_modes.cap_suffix(cap)
+                    if key in limits:
+                        variant_metadata[(job_id, key)] = {
+                            **metadata, "power_limit": limits[key],
+                            # The profile was measured at full power.
+                            "energy_provenance": (
+                                "ESTIMATED" if metadata["energy_provenance"]
+                                else None),
+                        }
         mandatory = job_raw.get("mandatory", True)
         if not isinstance(mandatory, bool):
             raise ValueError("mandatory must be boolean")
@@ -1197,6 +1254,7 @@ def portfolio_response(payload: dict[str, Any], context: MarketContext,
                 mandatory=mandatory,
                 depends_on=depends_on,
             ))
+            full_power_jobs.append(replace(jobs[-1], candidates=full_power))
             if split:
                 split_settings[job_id] = _split_settings(job_raw, run_mode)
         except (TypeError, ValueError) as exc:
@@ -1231,15 +1289,23 @@ def portfolio_response(payload: dict[str, Any], context: MarketContext,
             **policy_values,
         ),
     )
-    baseline = schedule_earliest(
-        jobs,
-        PortfolioPolicy(
-            capacities=capacities,
-            energy_profiles=energy_profiles,
-            energy_priority=energy_priority,
-            price_only=price_only,
-        ),
+    baseline_policy = PortfolioPolicy(
+        capacities=capacities,
+        energy_profiles=energy_profiles,
+        energy_priority=energy_priority,
+        price_only=price_only,
     )
+    # "Running now" means full power. If the work only fits the site's power
+    # when limited, there is no full-power schedule to compare with, so the
+    # comparison uses the limited one and says so.
+    baseline_at_full_power = True
+    try:
+        baseline = schedule_earliest(full_power_jobs, baseline_policy)
+    except ValueError:
+        if full_power_jobs == jobs:
+            raise
+        baseline = schedule_earliest(jobs, baseline_policy)
+        baseline_at_full_power = False
     energy_by_job = {
         job_id: totals
         for dispatch in result.energy_dispatches
@@ -1323,6 +1389,7 @@ def portfolio_response(payload: dict[str, Any], context: MarketContext,
             "dependencies, deadlines and facility capacity allow; energy "
             "outcomes are not optimised and policy caps are not applied."
         ),
+        "full_power": baseline_at_full_power,
         "assignments": [
             {
                 "job_id": assignment.job.job_id,
