@@ -178,7 +178,7 @@ __THEME_CSS__
     <th>Cost</th><th>Carbon</th><th>Score</th></tr></thead><tbody id="rows"></tbody></table></div></section>
 </div>
 <section class="card"><details class="more" style="margin:0"><summary>How the plan is chosen</summary>
-<p class="note">Devices that run out of memory or miss the deadline are dropped, along with any start time over a limit. Every remaining half-hour start is priced exactly. Cost, carbon and delay are each scaled from 0 to 1, multiplied by the weights above and added up. The lowest score wins.</p></details></section>
+<p class="note">Devices that run out of memory or miss the deadline are dropped, along with any start time over a limit. Every remaining half-hour start is priced exactly. Cost, carbon and delay, which is the time until the job finishes, are each scaled from 0 to 1, multiplied by the weights above and added up. The lowest score wins.</p></details></section>
 <p class="foot">__PROVENANCE__ __CARBON_LABEL__ is not presented as nodal carbon. Configuration is stored in the URL for review and sharing.</p>
 </div><script>
 var D=__DEVICES_JSON__; var M=__MODELS_JSON__; var G=__POINTS_JSON__;
@@ -243,12 +243,12 @@ if((S.maxCost>0&&cost>S.maxCost)||(MC>0&&carbon>MC)||(S.maxDelay>=0&&delay>S.max
 out.push({e:e,start:start,time:G[start].t,finish:new Date(Date.parse(G[start].t)+e.hours*36e5),
 delay:delay,kwh:e.kw*e.hours,cost:okP?cost:null,carbon:CARBON_OK&&okC?carbon:null,score:0,pareto:false})}})});
 if(!out.length)return {options:out,rejected:rejected};var costs=out.filter(x=>x.cost!==null).map(x=>x.cost),
-carbons=out.filter(x=>x.carbon!==null).map(x=>x.carbon),delays=out.map(x=>x.delay);
+carbons=out.filter(x=>x.carbon!==null).map(x=>x.carbon),delays=out.map(x=>x.delay+x.e.hours);
 var clo=Math.min.apply(null,costs.length?costs:[0]),chi=Math.max.apply(null,costs.length?costs:[0]);
 var glo=Math.min.apply(null,carbons.length?carbons:[0]),ghi=Math.max.apply(null,carbons.length?carbons:[0]);
 var dlo=Math.min.apply(null,delays),dhi=Math.max.apply(null,delays),tw=KW+CW+S.delayW||1;
 out.forEach(function(x){x.score=(KW*normal(x.cost||0,clo,chi)+CW*normal(x.carbon||0,glo,ghi)+
-S.delayW*normal(x.delay,dlo,dhi))/tw});var comp=out.filter(x=>x.cost!==null&&x.carbon!==null)
+S.delayW*normal(x.delay+x.e.hours,dlo,dhi))/tw});var comp=out.filter(x=>x.cost!==null&&x.carbon!==null)
 .sort((a,b)=>a.cost-b.cost||a.carbon-b.carbon),best=Infinity,i=0;
 while(i<comp.length){var j=i,min=comp[i].carbon;while(j<comp.length&&Math.abs(comp[j].cost-comp[i].cost)<1e-9){min=Math.min(min,comp[j].carbon);j++}
 if(min<best)for(var k=i;k<j;k++)if(Math.abs(comp[k].carbon-min)<1e-9)comp[k].pareto=true;best=Math.min(best,min);i=j}
@@ -286,8 +286,8 @@ function renderPlan(){["costW","carbonW","delayW"].forEach(k=>document.getElemen
 var preset=S.costW===50&&S.carbonW===50&&S.delayW===0?"balanced":S.costW===100&&S.carbonW===0&&S.delayW===0?"cost":S.costW===0&&S.carbonW===100&&S.delayW===0?"carbon":S.costW===0&&S.carbonW===0&&S.delayW===100?"speed":"";document.querySelectorAll("[data-objective]").forEach(function(button){button.classList.toggle("on",button.dataset.objective===preset)});
 var box=document.getElementById("result");if(S.costW+S.carbonW+S.delayW<=0){LAST_PLAN=null;box.innerHTML='<div class="empty"><b>No objective selected.</b> Set at least one of the cost, carbon or delay weights above zero.</div>';
 document.getElementById("rows").innerHTML="";drawChart([],null);return}var plan=enumerate(),out=plan.options;if(!out.length){box.innerHTML='<div class="empty"><b>No feasible plan.</b> Adjust the deadline, fleet size, memory mode, or objective signals.</div>';
-LAST_PLAN=null;document.getElementById("rows").innerHTML="";drawChart([],null);return}var x=out[0],m=M[S.model],d=x.e.d,ts=new Date(x.time),finish=x.finish;LAST_PLAN={selected:x,options:out};
-box.innerHTML='<div class="tiles">'+tile("Hardware",S.count+'x '+x.e.name,d.vendor+', '+({SPEC:'datasheet figures',MEASURED:'measured',PUBLISHED:'published results'}[d.prov]||d.prov.toLowerCase()))+tile("Start",ts.toLocaleString("en-GB",{timeZone:"UTC",weekday:"short",hour:"2-digit",minute:"2-digit"}),'UTC, '+nf(x.delay,1)+' h from now')+
+LAST_PLAN=null;document.getElementById("rows").innerHTML="";drawChart([],null);return}var x=out[0],m=M[S.model],d=x.e.d,prov=S.task==="inference"?d.bwprov:d.prov,ts=new Date(x.time),finish=x.finish;LAST_PLAN={selected:x,options:out};
+box.innerHTML='<div class="tiles">'+tile("Hardware",S.count+'x '+x.e.name,d.vendor+', '+({SPEC:'datasheet figures',MEASURED:'measured',PUBLISHED:'published results'}[prov]||prov.toLowerCase()))+tile("Start",ts.toLocaleString("en-GB",{timeZone:"UTC",weekday:"short",hour:"2-digit",minute:"2-digit"}),'UTC, '+nf(x.delay,1)+' h from now')+
 tile("Finish",finish.toLocaleString("en-GB",{timeZone:"UTC",weekday:"short",hour:"2-digit",minute:"2-digit"}),duration(x.e.hours)+' runtime')+
 tile("Facility energy",nf(x.kwh,1)+' kWh',nf(x.e.itkw,1)+' kW IT · PUE '+nf(S.pue,2))+
 tile("Cost",x.cost===null?'Not weighted':SYMBOL+nf(x.cost,2),'__PRICE_LABEL__')+

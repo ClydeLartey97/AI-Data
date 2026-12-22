@@ -199,6 +199,32 @@ def resolve(device_key: str, *, measured: dict | None = None,
     return resolved
 
 
+#: The committed measurements, so every clone shows the same evidence. A
+#: bandwidth reading the probe is known to under-read is left out, and the
+#: catalogue bus is used instead.
+MEASURED = {
+    key: {"achieved_gflops": anchor.gemm_fp16_gflops,
+          **({"bandwidth_gbs": anchor.memory_bandwidth_gbs}
+             if anchor.bandwidth_trusted else {})}
+    for key, anchor in MEASURED_ANCHORS.items()
+}
+
+
+def decode_bandwidth(device) -> Figure:
+    """The memory bandwidth inference estimates use for a catalogue device.
+
+    Measured or derived where there is one, otherwise the catalogue figure
+    under the catalogue's own label. The pages and `core.estimator` both call
+    this, so they give the same runtime.
+    """
+    resolved = resolve(device.key, measured=MEASURED,
+                       catalogue_device=device).bandwidth_gbs
+    if resolved.known:
+        return resolved
+    return Figure(device.memory_bandwidth_gbs, device.provenance.value,
+                  "catalogue")
+
+
 def measured_from_baselines(rows) -> dict:
     """Turn stored baseline runs into the ``measured`` map ``resolve`` takes.
     Accepts dicts or objects from `hardware.baseline_store`."""

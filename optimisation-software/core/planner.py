@@ -72,6 +72,10 @@ class PlanningCandidate:
 
 @dataclass(frozen=True)
 class PlanningRequest:
+    """Limits and weights. `delay_weight` counts the hours until the job
+    finishes, so a faster device beats a slower one that starts at the same
+    time. `max_delay_hours` limits the start."""
+
     deadline_hours: float
     cost_weight: float = 0.5
     carbon_weight: float = 0.5
@@ -138,6 +142,11 @@ class PlanOption:
     complete_carbon: bool
     score: float = math.inf
     pareto: bool = False
+
+    @property
+    def finish_delay_hours(self) -> float:
+        """Hours from the first interval until the job finishes."""
+        return self.delay_hours + self.candidate.runtime_hours
 
 
 @dataclass
@@ -304,7 +313,7 @@ def optimise(candidates: list[PlanningCandidate], request: PlanningRequest) -> P
 
     costs = [o.cost for o in options if o.cost is not None]
     carbons = [o.carbon_kg for o in options if o.carbon_kg is not None]
-    delays = [o.delay_hours for o in options]
+    delays = [o.finish_delay_hours for o in options]
     c_lo, c_hi = (min(costs), max(costs)) if costs else (0.0, 0.0)
     g_lo, g_hi = (min(carbons), max(carbons)) if carbons else (0.0, 0.0)
     d_lo, d_hi = min(delays), max(delays)
@@ -314,7 +323,7 @@ def optimise(candidates: list[PlanningCandidate], request: PlanningRequest) -> P
     for option in options:
         cost_term = _normalise(option.cost or 0.0, c_lo, c_hi)
         carbon_term = _normalise(option.carbon_kg or 0.0, g_lo, g_hi)
-        delay_term = _normalise(option.delay_hours, d_lo, d_hi)
+        delay_term = _normalise(option.finish_delay_hours, d_lo, d_hi)
         option.score = (
             cost_weight * cost_term
             + carbon_weight * carbon_term

@@ -27,8 +27,7 @@ from core import models as model_catalog
 from core.grid import PERIOD_HOURS
 from core.renewables import solar_capacity_factor, wind_capacity_factor
 from hardware import catalogue
-from hardware.derive import MEASURED_ANCHORS
-from hardware.resolve import resolve
+from hardware.resolve import MEASURED, decode_bandwidth, resolve
 from app import template
 from app.panels import EXPAND_JS, PANEL_CSS
 from app.theme import THEME_BOOTSTRAP, THEME_CONTROL, THEME_CSS, product_nav
@@ -38,37 +37,25 @@ OUT = Path(__file__).resolve().parent / "build" / "simulator.html"
 COUNTS = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024]
 
 
-#: The committed measurements, so every clone shows the same evidence. A
-#: bandwidth reading the probe is known to under-read is left out, and the
-#: catalogue bus is used instead.
-MEASURED = {
-    key: {"achieved_gflops": anchor.gemm_fp16_gflops,
-          **({"bandwidth_gbs": anchor.memory_bandwidth_gbs}
-             if anchor.bandwidth_trusted else {})}
-    for key, anchor in MEASURED_ANCHORS.items()
-}
-
-
 def device_specs() -> dict:
     specs = {}
     for k, d in catalogue.CATALOGUE.items():
+        bandwidth = decode_bandwidth(d)
         spec = {
             "name": d.name, "vendor": d.vendor, "kind": d.kind,
             "tflops": d.peak_tflops_bf16, "mfu": d.mfu,
-            "mem": d.memory_gb, "bw": d.memory_bandwidth_gbs,
+            "mem": d.memory_gb, "bw": bandwidth.value,
+            "bwprov": bandwidth.provenance,
             "tdp": d.tdp_watts, "idle": d.idle_watts,
             "link": d.interconnect.value, "prov": d.provenance.value,
             "catprov": d.provenance.value, "source": d.source,
         }
-        # A measured or derived figure replaces the catalogue's. Achieved
-        # bandwidth replaces the spec bus for decode; peak and utilisation
-        # stay as in the catalogue.
+        # `prov` describes achieved compute and `bwprov` the bandwidth above.
+        # Peak and utilisation stay as in the catalogue.
         resolved = resolve(k, measured=MEASURED, catalogue_device=d)
         if resolved.achieved_gflops.known:
             spec["prov"] = resolved.achieved_gflops.provenance
             spec["evidence"] = resolved.summary()
-        if resolved.bandwidth_gbs.known:
-            spec["bw"] = resolved.bandwidth_gbs.value
         specs[k] = spec
     return specs
 

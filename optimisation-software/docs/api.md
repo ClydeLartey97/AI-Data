@@ -94,6 +94,9 @@ The three `max_` fields are optional hard constraints. A qualifying signal is
 required when its cap is active, and a window outside any cap is removed before
 weighted ranking.
 
+`delay_weight` counts the hours until the job finishes. `max_delay_hours` and
+the `delay_hours` in the response count the hours until it starts.
+
 `power_caps` is an optional top-level list, for example `[0.85, 0.7]`. Each
 device is then also tried at those fractions of full accelerator power. Full
 power is always tried too. Up to six values from 0.6 to 1 are accepted, and

@@ -23,7 +23,7 @@ For each candidate, the engine receives:
 | Memory feasible | boolean | Whether weights, training state or inference KV cache fit |
 | Grid series | half-hourly | Price and carbon intensity at the selected market/location |
 | Deadline | hours | Latest permitted finish relative to the first interval |
-| Objective weights | unitless | Explicit relative weights for cost, carbon and delay |
+| Objective weights | unitless | Explicit relative weights for cost, carbon and delay, where delay is the time until the job finishes |
 | Policy caps | currency, kg, hours | Optional maximum cost, carbon or start delay |
 
 ## Exact enumeration
@@ -63,6 +63,10 @@ operator express rules such as "minimise carbon, but never spend more than
 £20" without hoping that a relative weight approximates the rule.
 
 ## Multi-objective score
+
+Delay in the score is the time from the first interval until the job finishes,
+so with only a delay weight the plan that finishes first wins. `max_delay_hours`
+and the reported `delay_hours` are about the start.
 
 Cost, carbon and delay have different units. Each is min-max normalised across
 the feasible option set:
@@ -181,6 +185,11 @@ there.
   device/model/task/precision/count/software-stack profile has at least three
   empirical runs. The current calibration path carries robust variation but
   trusted automatic telemetry collection is not yet built.
+- Inference runtime uses measured or derived memory bandwidth where there is
+  one (the M2 family) and the catalogue figure otherwise. The page and the
+  server read the same value from `hardware/resolve.py`, and each server
+  estimate names the figure and its provenance. The runtime itself is still
+  `ESTIMATED`.
 - PUE is a user-selected constant. Production use should accept site and
   time-specific PUE plus cooling constraints.
 - The effect of a power limit is estimated, not measured on the hardware.

@@ -17,6 +17,7 @@ from core.planner import (PlanResult, PlanningCandidate, PlanningRequest,
 from hardware import catalogue
 from hardware.base import Device, INTERCONNECT_GBS, Interconnect, Provenance
 from hardware.calibration import CalibrationProfile
+from hardware.resolve import decode_bandwidth
 
 Task = Literal["training", "inference"]
 MemoryMode = Literal["zero3", "replicated"]
@@ -159,6 +160,7 @@ def estimate_device(spec: WorkloadSpec, device: Device,
                     calibration: CalibrationProfile | None = None) -> DeviceEstimate:
     n, model = spec.accelerator_count, spec.model
     efficiency = _scaling(spec, device)
+    bandwidth = decode_bandwidth(device)
     calibrated = calibration is not None and calibration.matches(
         device_key=device.key,
         model_key=spec.model_key,
@@ -179,7 +181,7 @@ def estimate_device(spec: WorkloadSpec, device: Device,
         )
         it_power = device.tdp_watts * n / 1000
     else:
-        aggregate_bytes_per_second = device.memory_bandwidth_gbs * 1e9 * n
+        aggregate_bytes_per_second = bandwidth.value * 1e9 * n
         tokens_per_second = aggregate_bytes_per_second / model.weight_bytes(spec.precision)
         runtime = spec.tokens / tokens_per_second / spec.system_efficiency / 3600
         decode_watts = device.idle_watts + (device.tdp_watts - device.idle_watts) * 0.6
@@ -211,6 +213,10 @@ def estimate_device(spec: WorkloadSpec, device: Device,
              if spec.task == "training" else
              f"KV cache {spec.kv_precision}, context {spec.context_length}, batch {spec.batch_size}"),
         )
+        if spec.task == "inference":
+            assumptions += (
+                f"Memory bandwidth {bandwidth.value:,.0f} GB/s per accelerator, "
+                f"{bandwidth.provenance} ({bandwidth.source})",)
     return DeviceEstimate(
         device_key=device.key,
         hardware_name=f"{n}x {device.name}",
