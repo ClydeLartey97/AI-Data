@@ -9,6 +9,7 @@ from app import template
 from app.markets import MarketContext
 from app.panels import EXPAND_JS, PANEL_CSS
 from app.theme import THEME_BOOTSTRAP, THEME_CONTROL, THEME_CSS, product_nav
+from core.planner import carbon_complete
 
 
 _JOB_CARD = template.load("job_card.html")
@@ -76,6 +77,28 @@ def _job_card(job: dict, index: int) -> str:
         "__MINIMUM__": job['minimum'],
         "__UTILITY__": job['utility'],
     })
+
+
+def _signals(context: MarketContext, current, cheapest, cleanest) -> str:
+    """Price and carbon now, and the best half-hour ahead."""
+    symbol = html.escape(context.symbol)
+    rows = [
+        ("Price now", "Not available" if current.price is None else
+         f"{symbol}{current.price:.2f}<small>/MWh</small>"),
+        ("Lowest ahead", f"{symbol}{cheapest.price:.2f}<small>/MWh at "
+                         f"{cheapest.timestamp:%H:%M} UTC</small>"),
+    ]
+    if cleanest is None:
+        rows.append(("Carbon", "No forecast"))
+    else:
+        if current.carbon_intensity is not None:
+            rows.append(("Carbon now", f"{current.carbon_intensity:.0f}"
+                                       "<small> gCO₂/kWh</small>"))
+        rows.append(("Lowest carbon ahead",
+                     f"{cleanest.carbon_intensity:.0f}<small> gCO₂/kWh at "
+                     f"{cleanest.timestamp:%H:%M} UTC</small>"))
+    return "".join(f"<div><dt>{name}</dt><dd>{value}</dd></div>"
+                   for name, value in rows)
 
 
 def render(context: MarketContext) -> str:
@@ -250,6 +273,7 @@ def render(context: MarketContext) -> str:
         context.market_key,
         "GB national" if context.location_key == "national" else "GB grid region",
     )
+    carbon_ready = carbon_complete(context.series)
     replacements = {
         "__THEME_BOOTSTRAP__": THEME_BOOTSTRAP,
         "__THEME_CONTROL__": THEME_CONTROL,
@@ -270,19 +294,11 @@ def render(context: MarketContext) -> str:
             None if point.price is None else round(point.price, 2)
             for point in context.series
         ]),
-        "__CURRENT_PRICE__": (
-            f"{context.symbol}{current.price:.2f}/MWh"
-            if current.price is not None else "Unavailable"
-        ),
-        "__CURRENT_CARBON__": (
-            f"{current.carbon_intensity:.0f} gCO₂/kWh"
-            if current.carbon_intensity is not None else "Unavailable"
-        ),
-        "__LOW_PRICE__": f"{context.symbol}{cheapest.price:.2f}/MWh",
-        "__CLEAN_CARBON__": (
-            f"{cleanest.carbon_intensity:.0f} gCO₂/kWh"
-            if cleanest is not None else "Unavailable"
-        ),
+        "__SIGNALS__": _signals(context, current, cheapest, cleanest),
+        "__CARBON_CAP_NOTE__": (
+            "(0 for none)" if carbon_ready else "(no carbon forecast)"),
+        "__CARBON_CAP_STATE__": "" if carbon_ready else " disabled",
+        "__CURRENCY__": json.dumps(context.currency)[1:-1],
         "__MARKET_KEY__": json.dumps(context.market_key)[1:-1],
         "__LOCATION_KEY__": json.dumps(context.location_key)[1:-1],
     }

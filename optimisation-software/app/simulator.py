@@ -230,24 +230,24 @@ def render(devices: dict, models: dict, grid: dict, sites: dict,
     for evidence in local_rows:
         memory = evidence.get("memory_gb")
         detail = f"{memory:g} GB memory measured" if memory is not None else "memory unavailable"
+        state = str(evidence.get("performance_provenance", "UNAVAILABLE"))
+        speed = ("speed not measured" if state == "UNAVAILABLE"
+                 else f"speed {state.lower()}")
         detected_items.append(
-            f'<b>{html.escape(str(evidence.get("name", "Accelerator")))}</b> · '
-            f'{html.escape(detail)} · performance '
-            f'{html.escape(str(evidence.get("performance_provenance", "UNAVAILABLE")))}'
+            f'{html.escape(str(evidence.get("name", "Accelerator")))}, '
+            f'{html.escape(detail)}, {html.escape(speed)}'
         )
     detected_banner = "" if not detected_items else (
-        '<div class="detected"><span>Detected locally</span>'
-        + "<br>".join(detected_items)
-        + '<small>Identity and memory come from the operating system. '
-          'Performance and power keep their separate provenance.</small></div>'
+        '<p class="detected">Detected locally: '
+        + "; ".join(detected_items) + ".</p>"
     )
 
     note = (
         f"Priced against {html.escape(grid.get('market_name', 'GB'))}, "
         f"{html.escape(grid.get('location_name', 'national'))}, "
         f"{html.escape(grid['from'])} to {html.escape(grid['to'])}. "
-        f"{html.escape(grid.get('signal_mode', ''))}."
-        if grid.get("ok") else "Grid data unavailable; energy is shown without cost or carbon."
+        f"{html.escape(grid.get('signal_mode', '')).rstrip('.')}."
+        if grid.get("ok") else "No price data, so energy is shown without cost or carbon."
     )
 
     return template.fill(_PAGE, {

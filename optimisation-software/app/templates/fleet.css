@@ -71,3 +71,19 @@ border-radius:14px;overflow:hidden;margin:18px 0}
 .collector-card b{display:block;margin:4px 0}
 .collector-card p{margin:0;color:var(--text-2);font-size:11px}
 .collector-card code{font-size:10px;color:var(--text-2)}
+/* Plain layout, 22 Dec 2026 */
+.hero-devices,.live-grid,.scan-grid{gap:18px 48px}
+.hero-device,.live-card,.scan-card,.collector-card,.scan-panel{background:none;border:0;padding:0}
+.hero-device .dev-name,.live-card b,.scan-card h4,.live-head h3,.collector-card b{font-size:13px;font-weight:500}
+.hero-device .dev-kind,.live-card .kind,.scan-card .sub{font-size:12px;text-transform:none;letter-spacing:0;color:var(--text-2);margin-bottom:6px}
+.hero-device dl,.scan-row,.live-card .spec,.live-extra,.meter-top,.live-state,.live-note,.scan-head span,.hero-note,.collector-card p,.collector-card code,.fleet .scope-note{font-size:12px;color:var(--text-2)}
+.hero-device dt,.scan-row .k{color:var(--text-2)}.hero-device dd,.scan-row .v,.meter-top b{color:var(--text);font-weight:400}
+.hero-skeleton{border:0;background:none;animation:none;height:0}
+.live-dot[data-state="live"]{animation:none}
+.meter-track{height:3px;border-radius:0}.meter-fill{border-radius:0;background:var(--text-2)}
+.ops-grid{display:flex;flex-wrap:wrap;gap:10px 32px;background:none;overflow:visible;margin:18px 0}
+.ops-stat{background:none;padding:0}.ops-stat span{font-size:12px;letter-spacing:0}.ops-stat b{font-size:15px;font-weight:500;letter-spacing:0;margin-top:1px}
+.fleet th{font-size:12px;text-transform:none;letter-spacing:0;padding:7px 18px 7px 0}.fleet td{padding:7px 18px 7px 0}
+.evidence-empty{padding:12px 0;text-align:left;font-size:13px}.collector-list{gap:14px 40px}
+.fleet{margin-top:0}
+.collector-card .evidence-state{margin-left:0}

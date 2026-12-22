@@ -166,7 +166,7 @@ def regions_card() -> str:
     <thead><tr><th>Region</th><th>gCO₂/kWh</th><th>Leading sources</th><th></th></tr></thead>
     <tbody>{''.join(rows)}</tbody>
   </table></div>
-  <p class="note" style="margin:14px 0 0">Carbon only - GB settles one national price.</p>
+  <p class="note" style="margin:14px 0 0">Carbon only. GB has one national price.</p>
 </section>"""
 
 
@@ -311,7 +311,7 @@ def render(series: list[GridDataPoint], job: Job, market: str, currency: str,
     cheapest_tile = _tile("Cheapest in range", f"{symbol}{min(live_p):,.2f}", f"per MWh · {_spread(live_p)}")
     disagreement = "" if not disagree else f'''
 <section class="card">
-  <h2>Cheapest and cleanest windows differ</h2>
+  <h2>Cheapest is not cleanest</h2>
   <p class="note">
     Cheapest window starts {html.escape(scheduled.start_time.strftime('%H:%M'))}; cleanest starts
     {html.escape(clean.start_time.strftime('%H:%M'))}. The cleanest window costs {symbol}{clean.cost:,.2f}
@@ -319,8 +319,8 @@ def render(series: list[GridDataPoint], job: Job, market: str, currency: str,
     {(scheduled.carbon_g - clean.carbon_g) / 1000:,.2f} kgCO₂.
   </p>
   <div class="tiles">
-    {_tile("Cost-optimal", html.escape(scheduled.start_time.strftime('%H:%M')), f"{symbol}{scheduled.cost:,.2f} · {scheduled.carbon_kg:,.2f} kgCO₂", accent="--price")}
-    {_tile("Carbon-optimal", html.escape(clean.start_time.strftime('%H:%M')), f"{symbol}{clean.cost:,.2f} · {clean.carbon_kg:,.2f} kgCO₂", accent="--carbon")}
+    {_tile("Cheapest start", html.escape(scheduled.start_time.strftime('%H:%M')), f"{symbol}{scheduled.cost:,.2f} · {scheduled.carbon_kg:,.2f} kgCO₂", accent="--price")}
+    {_tile("Cleanest start", html.escape(clean.start_time.strftime('%H:%M')), f"{symbol}{clean.cost:,.2f} · {clean.carbon_kg:,.2f} kgCO₂", accent="--carbon")}
   </div>
 </section>'''
     carbon_chart = chart(ChartSeries("carbon", "Carbon intensity", "gCO₂/kWh",

@@ -177,6 +177,12 @@ __PANEL_CSS__
   h1 { font-size: 32px; }
 }
 __THEME_CSS__
+.market-controls{margin:0}.market-controls select,.market-controls input{font-size:13px;padding:6px 26px 6px 8px}
+.market-controls button{font-size:13px;font-weight:500;padding:7px 11px;border:1px solid var(--sep);background:none;color:var(--text)}
+.grid4{gap:0 40px;margin:0;border-top:1px solid var(--sep)}
+.grid4 .pnl:not(.pnl-open){border-top:0;padding:18px 0 14px}.pnl h3{font-size:13px;font-weight:500}.pnl h3 em{font-weight:400}
+.example{max-width:760px;margin:0}.example tbody th{color:var(--text);font-size:13px}.example th:nth-child(2),.example td:nth-child(2){text-align:left}
+.rbar{border-radius:0;height:5px}table.regions{margin-top:14px}
 </style>
 </head>
 <body>
@@ -184,11 +190,10 @@ __THEME_CONTROL__
 <header class="top-bar"><span class="top-bar-name">Optimisation Software</span>__NAVIGATION__</header>
 <div class="wrap">
 
-<header>
+<header class="page-head"><div>
   <h1>Energy</h1>
-  <p class="sub">__MARKET_NAME__ · __LOCATION_NAME__ · __RANGE_START__ to __RANGE_END__</p>
+  <p>__MARKET_NAME__, __LOCATION_NAME__. __RANGE_START__ to __RANGE_END__. __SIGNAL_MODE__. __COMPLETE_COUNT__ of __SERIES_COUNT__ half-hours have both price and carbon.</p></div>
   __MARKET_CONTROLS__
-  <p class="data-note">__SIGNAL_MODE__. __COMPLETE_COUNT__ of __SERIES_COUNT__ half-hours have both price and carbon.</p>
 </header>
 
 <section class="card">
@@ -201,56 +206,41 @@ __THEME_CONTROL__
   </div>
 </section>
 
+<section class="card">
+  <h2>Price</h2>
+  <p class="note">Drag to zoom. The shaded span is the cheapest window for the example job below.</p>
+  __PRICE_CHART__
+</section>
+
+<section class="card">
+  <h2>Carbon intensity</h2>
+  <p class="note">Drag to zoom. The shaded span is the cleanest window for the example job below.</p>
+  __CARBON_CHART__
+</section>
+
 __ANALYTICS__
 
 __REGIONS__
 
 <section class="card">
-  <h2>Scheduling decision</h2>
-  <p class="note">
-    __JOB_NAME__ — __JOB_POWER_KW__ kW for __JOB_HOURS__ h
-    (__JOB_ENERGY_KWH__ kWh), deadline __DEADLINE_HOURS__ h.
-    Optimising for cost, decided over the __DEADLINE_HOURS__ h from
-    __HORIZON_START__.
-  </p>
-  <div class="decision">
-    <div class="slot">
-      <h3>Baseline · run immediately</h3>
-      <div class="when">__BASELINE_START__</div>
-      <div class="figs">__SYMBOL____BASELINE_COST__ · __BASELINE_CARBON_KG__ kgCO₂</div>
-    </div>
-    <div class="arrow">→</div>
-    <div class="slot win">
-      <h3>Scheduled · cheapest window</h3>
-      <div class="when">__SCHEDULED_START__</div>
-      <div class="figs">__SYMBOL____SCHEDULED_COST__ · __SCHEDULED_CARBON_KG__ kgCO₂</div>
-    </div>
-  </div>
-  <div class="result">
-    <div><span class="k">Cost saved</span><span class="v">__SYMBOL____COST_SAVED__ (__COST_SAVED_PCT__%)</span></div>
-    <div><span class="k">Carbon saved</span><span class="v">__CARBON_SAVED_KG__ kg (__CARBON_SAVED_PCT__%)</span></div>
-    <div><span class="k">Delayed by</span><span class="v">__DELAY_HOURS__ h</span></div>
-  </div>
+  <h2>Example job</h2>
+  <p class="note">__JOB_NAME__: __JOB_POWER_KW__ kW for __JOB_HOURS__ h (__JOB_ENERGY_KWH__ kWh), to finish within __DEADLINE_HOURS__ h of __HORIZON_START__.</p>
+  <div class="table-wrap"><table class="example">
+    <thead><tr><th></th><th>Start</th><th>Cost</th><th>Carbon</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Run straight away</th><td>__BASELINE_START__</td><td>__SYMBOL____BASELINE_COST__</td><td>__BASELINE_CARBON_KG__ kg</td></tr>
+      <tr><th scope="row">Cheapest window</th><td>__SCHEDULED_START__</td><td>__SYMBOL____SCHEDULED_COST__</td><td>__SCHEDULED_CARBON_KG__ kg</td></tr>
+      <tr><th scope="row">Saved by waiting __DELAY_HOURS__ h</th><td></td><td>__SYMBOL____COST_SAVED__ (__COST_SAVED_PCT__%)</td><td>__CARBON_SAVED_KG__ kg (__CARBON_SAVED_PCT__%)</td></tr>
+    </tbody>
+  </table></div>
 </section>
 
 __DISAGREEMENT__
 
 <section class="card">
-  <h2>Carbon intensity</h2>
-  <p class="note">Shaded span = carbon-optimal window. Drag to zoom.</p>
-  __CARBON_CHART__
-</section>
-
-<section class="card">
-  <h2>Price</h2>
-  <p class="note">Shaded span = cost-optimal window. Drag to zoom.</p>
-  __PRICE_CHART__
-</section>
-
-<section class="card">
-  <h2>Underlying data</h2>
+  <h2>Data</h2>
   <details id="dataTable">
-    <summary>Show __SERIES_COUNT__ settlement periods</summary>
+    <summary>Show all __SERIES_COUNT__ half-hours</summary>
     <table>
       <thead><tr><th>Period start (UTC)</th><th>gCO₂/kWh</th><th>__SYMBOL__/MWh</th></tr></thead>
       <tbody></tbody>
@@ -291,7 +281,6 @@ __DISAGREEMENT__
 
 <p class="foot">
   __PROVENANCE__
-  Signal mode: __SIGNAL_MODE__.
   Generated __GENERATED__.
 </p>
 

@@ -120,6 +120,11 @@ border:1px solid var(--sep);background:var(--card);color:var(--text)}
 @media(max-width:720px){h1{font-size:32px}}
 __PANEL_CSS__
 __THEME_CSS__
+.how{margin-top:16px}.assum{padding-left:16px}
+.detected{color:var(--text-2)}
+.fleet-chip{border:0;background:none;padding:0;color:var(--text)}.fleet-chip b{font-weight:500}.fleet-chip i{font-size:13px}
+.fleet{gap:4px 20px}.pm-col{font-size:11px;font-weight:400;letter-spacing:0;fill:var(--text-2)}.pm-lab,.pm-joblab{font-weight:500}
+#cmp th,#cmp td,#scale th,#scale td{padding-left:18px}#cmp th:first-child,#cmp td:first-child,#scale th:first-child,#scale td:first-child{padding-left:0}
 </style>
 </head>
 <body>
@@ -127,15 +132,12 @@ __THEME_CONTROL__
 <header class="top-bar"><span class="top-bar-name">Optimisation Software</span>__NAVIGATION__</header>
 <div class="wrap">
 
-<header>
-  <h1>Hardware</h1>
-  <p class="sub">Check whether a model fits, estimate its runtime and power, and compare the result with measured hardware as it becomes available.</p>
-</header>
+<header class="page-head"><div><h1>Hardware</h1>
+<p>__NOTE__</p>
+  __DETECTED_BANNER__</div></header>
 
 <section class="card">
-  <h2>Model and hardware</h2>
-  <p class="note">__NOTE__</p>
-  __DETECTED_BANNER__
+  <h2>Model and device</h2>
   <div class="controls">
     __GRID_CONTROLS__
     __CUSTOM_NODE__
@@ -191,12 +193,12 @@ __THEME_CONTROL__
   </div>
   <div class="tiles" id="tiles"></div>
   <div id="warn"></div>
-  <ul class="assum" id="assum"></ul>
+  <details class="how"><summary>How this is worked out</summary><ul class="assum" id="assum"></ul></details>
 </section>
 
 <section class="card pnl">
-  <h2>Allocation path</h2>
-  <p class="note">Work is split by each group's throughput so all groups finish together.</p>
+  <h2>Mixed hardware</h2>
+  <p class="note">Add groups of different devices. Work is split so they all finish together.</p>
   <div class="fleet" id="fleet"></div>
   <div class="fleet-add">
     <select id="addDev"></select>
@@ -208,13 +210,13 @@ __THEME_CONTROL__
     <button type="button" class="ch-btn" id="addBtn">Add group</button>
     <span class="fleet-sum" id="fleetSum"></span>
   </div>
-  <svg id="pathmap" viewBox="0 0 1000 300" role="img" data-inspector='{"kind":"diagram"}'
+  <svg id="pathmap" viewBox="0 0 1000 110" role="img" data-inspector='{"kind":"diagram"}'
        aria-label="Allocation of work across device groups and time windows"></svg>
 </section>
 
 <section class="card pnl">
   <h2>On-site renewables</h2>
-  <p class="note"><span class="prov ESTIMATED">ESTIMATED</span></p>
+  <p class="note">Estimated from the weather forecast.</p>
   <div class="controls">
     <div class="ctl"><label for="site">Location</label><select id="site">__SITE_OPTIONS__</select></div>
     <div class="ctl"><label for="solar">Solar installed</label><select id="solar">__CAPACITY_OPTIONS__</select></div>
@@ -227,18 +229,18 @@ __THEME_CONTROL__
 </section>
 
 <section class="card">
-  <h2>Devices ranked by energy</h2>
-  <p class="note">Grey rows do not fit in memory.</p>
+  <h2>Every device, least energy first</h2>
+  <p class="note">The model does not fit in memory on grey rows.</p>
   <div style="overflow-x:auto"><table id="cmp"><thead><tr>
     <th>Device</th><th>Runtime</th><th>Power</th><th>Energy</th><th>Memory</th><th>Cost</th><th>CO₂</th>
   </tr></thead><tbody></tbody></table></div>
 </section>
 
 <section class="card">
-  <h2>Runtime and energy by fleet size</h2>
+  <h2>Number of devices</h2>
   
   <div style="overflow-x:auto"><table id="scale"><thead><tr>
-    <th>Fleet size</th><th>Runtime</th><th>Energy</th><th>Scaling</th><th>Memory</th>
+    <th>Devices</th><th>Runtime</th><th>Energy</th><th>Scaling</th><th>Memory</th>
   </tr></thead><tbody></tbody></table></div>
 </section>
 
@@ -356,7 +358,7 @@ function est(dk,n){
            fits:fitsMemory(m,dev,n)};
 }
 function money(k){ return GRID.ok ? k*GRID.price_cheap/1000 : null; }
-function co2(k){ return GRID.ok ? k*GRID.carbon_clean/1000 : null; }
+function co2(k){ return GRID.ok && GRID.carbon_clean != null ? k*GRID.carbon_clean/1000 : null; }
 
 function render(){
   var m=modelOf(), dev=D[S.device], r=est(S.device,S.count);
@@ -365,7 +367,7 @@ function render(){
     tile("Runtime",dur(r.hours),nf(r.kw,1)+" kW facility · "+nf(r.itkw,1)+" kW IT") +
     tile("Facility energy",nf(r.kwh,0)+" kWh","PUE "+nf(S.pue,2)+" · whole run") +
     tile("Cost",c===null?"—":SYMBOL+nf(c,2),"cheapest window") +
-    tile("Carbon",g===null?"—":nf(g,1)+" kg","cleanest window") +
+    tile("Carbon",g===null?"Not available":nf(g,1)+" kg",g===null?"no carbon forecast":"cleanest window") +
     tile("Memory",nf(r.mem,0)+" GB","need ~"+nf(memNeed(m,S.count),0)+" GB"+
       (dev.memprov?" · capacity "+dev.memprov:""));
 
@@ -587,16 +589,17 @@ function allocate(){
 }
 function drawPath(){
   var a=allocate(), svg=document.getElementById("pathmap"); if(!svg) return;
-  var W=1000,H=300,xJ=6,wJ=120,xD=320,wD=220,xW=690,wW=304,pad=20,gap=7,n=a.legs.length;
+  var W=1000,H=Math.min(300,110+50*(a.legs.length-1)),xJ=6,wJ=120,xD=320,wD=220,xW=690,wW=304,pad=20,gap=7,n=a.legs.length;
+  svg.setAttribute("viewBox","0 0 "+W+" "+H);
   var usable=H-pad*2-gap*(n-1);
   var hs=a.legs.map(function(l){ return Math.max(26,l.share*usable); });
   var sum=hs.reduce(function(x,y){return x+y;},0);
   if(sum>usable) hs=hs.map(function(h){return h*usable/sum;});
   var jobH=hs.reduce(function(x,y){return x+y;},0)+gap*(n-1);
   var win = GRID.ok ? "cheapest "+Math.max(1,Math.round(a.hours))+"h window" : "immediate";
-  var out='<text class="pm-col" x="'+xJ+'" y="11">JOB</text>'+
-          '<text class="pm-col" x="'+xD+'" y="11">DEVICES</text>'+
-          '<text class="pm-col" x="'+xW+'" y="11">WINDOW</text>';
+  var out='<text class="pm-col" x="'+xJ+'" y="11">Job</text>'+
+          '<text class="pm-col" x="'+xD+'" y="11">Devices</text>'+
+          '<text class="pm-col" x="'+xW+'" y="11">When</text>';
   var ribs="",nodes="",labs="",y=pad,sy=pad;
   a.legs.forEach(function(l,i){
     var h=hs[i], fill=i%3===0?"var(--blue)":(i%3===1?"var(--green)":"var(--orange)");
@@ -621,7 +624,7 @@ function drawPath(){
     labs+='<text class="pm-lab" x="'+(xW+10)+'" y="'+(cy-(room?4:-4)).toFixed(1)+'">'+win+"</text>";
     if(room){ var b=[dur(l.hours!==undefined?l.hours:a.hours)];
       if(GRID.ok){ b.push(SYMBOL+nf(GRID.price_cheap,0)+"/MWh");
-                   b.push(nf(GRID.carbon_clean,0)+" gCO₂"); }
+                   if(GRID.carbon_clean!=null) b.push(nf(GRID.carbon_clean,0)+" gCO₂"); }
       labs+='<text class="pm-sub" x="'+(xW+10)+'" y="'+(cy+10).toFixed(1)+'">'+
         b.join(" · ")+"</text>"; }
     y+=h+gap; sy+=h+gap;
@@ -642,7 +645,7 @@ function drawPath(){
 function drawFleet(){
   var el=document.getElementById("fleet"); if(!el) return;
   if(!FLEET.length){
-    el.innerHTML='<span class="fleet-chip"><i>single device above — add groups for a mixed fleet</i></span>';
+    el.innerHTML='<span class="fleet-chip"><i>No groups added, so this shows the device chosen above.</i></span>';
   } else {
     el.innerHTML=FLEET.map(function(g,i){
       return '<span class="fleet-chip"><b>'+g.n+'×</b> '+D[g.dev].name+' <i>'+

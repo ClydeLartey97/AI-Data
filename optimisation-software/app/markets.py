@@ -403,9 +403,8 @@ def summarise_market(context: MarketContext, window_hours: float = 4.0
     price_best = best("price")
     carbon_best = best("carbon_intensity")
     return {
-        "ok": all(value is not None for value in (
-            price_now, carbon_now, price_best, carbon_best
-        )),
+        # Carbon can be missing (no forecast); prices alone still give a cost.
+        "ok": price_now is not None and price_best is not None,
         "price_now": price_now,
         "price_cheap": price_best,
         "carbon_now": carbon_now,

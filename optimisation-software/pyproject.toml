@@ -37,7 +37,7 @@ packages = ["adapters", "adapters.gb_sources", "adapters.gb_sources.elexon",
             "app", "core", "hardware"]
 
 [tool.setuptools.package-data]
-app = ["templates/*"]
+app = ["templates/*", "static/*"]
 
 [tool.setuptools.dynamic]
 version = { attr = "app.api.PRODUCT_VERSION" }

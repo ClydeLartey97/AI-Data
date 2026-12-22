@@ -143,7 +143,7 @@ def test_workload_queue_javascript_parses():
         ok, err = _check_js(block)
         assert ok, f"workload queue script block {i} invalid:\n{err}"
     for token in (
-        "Operations overview", "Your jobs",
+        "<title>Overview", "<h2>Jobs</h2>",
         "Build schedule", "/api/v1/portfolio?market=",
         "Total facility capacity", "Operator utility", "Minimum quality",
         "Estimated scenario", "Plan JSON", "Schedule CSV", "Plan work",
@@ -153,7 +153,7 @@ def test_workload_queue_javascript_parses():
         "data-inspector", "Click to expand", "Exact physical facility",
         "Origin latitude", "Origin longitude", "Delivery loss", "Connection ID",
         "Governed evidence profile", "Compare every compatible governed profile",
-        "/api/v1/evidence/profiles", "Spending caps", "See hardware",
+        "/api/v1/evidence/profiles", "Cost cap", "See hardware",
     ):
         assert token in html
     assert "__MARKET" not in html
@@ -170,7 +170,7 @@ def test_overview_takes_its_market_from_the_site_not_its_own_picker():
     for gone in ('id="market"', 'id="location"', 'id="customNode"',
                  'id="inventoryCard"', 'id="evidenceRegistry"'):
         assert gone not in html
-    for token in ("/site#hardware", "Change site", "Spending caps", 'id="siteStripName"'):
+    for token in ("/site#hardware", "Change site", "Cost cap", 'id="siteStripName"'):
         assert token in html
 
 
@@ -272,7 +272,7 @@ def test_planner_and_simulator_charts_use_the_same_inspection_contract():
                   'name:"Pareto frontier"'):
         assert token in planner
     for token in ('data-inspector=\'{"kind":"diagram"}\'',
-                  'name:"Renewable generation"', "pnl-diagram-stage", "Allocation path"):
+                  'name:"Renewable generation"', "pnl-diagram-stage", "Mixed hardware"):
         assert token in simulator
 
 

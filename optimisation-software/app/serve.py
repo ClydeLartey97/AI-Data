@@ -238,6 +238,10 @@ upstream availability, rate-limit, or location-identifier problem.</p>
 </div></body></html>"""
 
 
+#: IBM Plex Sans, served by the app so no page needs an outside font host.
+FONT = Path(__file__).resolve().parent / "static" / "ibm-plex-sans.woff2"
+
+
 def make_handler(days: int, job: Job, cache: _Cache, sim_cache: _Cache,
                  planner_cache: _Cache, data_cache: _Cache,
                  site_cache: _AsyncSiteCache | None = None):
@@ -251,11 +255,12 @@ def make_handler(days: int, job: Job, cache: _Cache, sim_cache: _Cache,
         return value
 
     class Handler(BaseHTTPRequestHandler):
-        def _send(self, body: bytes, status: int, content_type: str) -> None:
+        def _send(self, body: bytes, status: int, content_type: str,
+                  cache: str = "no-store") -> None:
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
+            self.send_header("Cache-Control", cache)
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "DENY")
             self.send_header("Referrer-Policy", "no-referrer")
@@ -512,6 +517,10 @@ def make_handler(days: int, job: Job, cache: _Cache, sim_cache: _Cache,
                         "api_version": api.API_VERSION,
                         "decision": decision,
                     })
+                return
+            if path == "/assets/ibm-plex-sans.woff2":
+                self._send(FONT.read_bytes(), 200, "font/woff2",
+                           cache="public, max-age=604800")
                 return
             if path not in ("/", "/index.html", "/operations", "/grid",
                             "/simulator", "/planner", "/workloads", "/decisions",

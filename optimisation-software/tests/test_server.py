@@ -275,7 +275,7 @@ def test_workload_queue_page_is_linked_to_portfolio_api(local_server):
     ) as response:
         page = response.read().decode()
     assert response.status == 200
-    assert "Operations overview" in page
+    assert "<title>Overview" in page
     assert "Build schedule" in page
     assert "/api/v1/portfolio?market=" in page
     assert 'href="/decisions"' in page
@@ -290,8 +290,8 @@ def test_home_is_ai_operations_and_grid_is_specialist_view(local_server):
         f"{local_server}/grid?market=GB&location=london", timeout=10
     ) as response:
         grid = response.read().decode()
-    assert "Operations overview" in home
-    assert "Your jobs" in home
+    assert "<title>Overview" in home
+    assert "<h2>Jobs</h2>" in home
     assert "<h1>Energy</h1>" in grid
     assert ">Energy</a>" in grid
 

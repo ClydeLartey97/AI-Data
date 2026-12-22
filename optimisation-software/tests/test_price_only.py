@@ -160,3 +160,15 @@ def test_plan_work_page_knows_carbon_is_missing():
     from app.planner import render
     assert "var CARBON_OK=false;" in render(_context(None))
     assert "var CARBON_OK=true;" in render(_context(100.0))
+
+
+def test_hardware_page_keeps_cost_when_carbon_is_missing():
+    from dataclasses import replace
+    from app.markets import summarise_market
+    from tests.test_pages import _market_context
+    context = _market_context()
+    series = [replace(point, carbon_intensity=None) for point in context.series]
+    grid = summarise_market(replace(context, series=series))
+    assert grid["ok"] is True
+    assert grid["price_cheap"] is not None
+    assert grid["carbon_clean"] is None

@@ -37,6 +37,8 @@ backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
 .top-bar-name{font-size:17px;font-weight:700;letter-spacing:-.02em;color:var(--text);white-space:nowrap}
 @media(max-width:860px){.top-bar{height:auto;padding:12px 58px 12px 16px;flex-direction:column;align-items:flex-start;gap:8px}}
 
+@font-face{font-family:"IBM Plex Sans";font-style:normal;font-weight:100 700;font-display:swap;
+src:url("/assets/ibm-plex-sans.woff2") format("woff2")}
 /* Flat, dense look: near-black surfaces, 1px seams, small corners, no
    shadows, IBM Plex Sans. Declared after every page's own rules so the
    same selectors win. */
@@ -56,7 +58,6 @@ h2{letter-spacing:-.005em!important;font-weight:600!important}
 :is(.card,.ch-full,.ch-full-close,.ch-seg,.chart-card,.collector-card,.comparison,.comparison-stat,.decision-chain,.detected,.empty,.energy-callout,.hero,.hero-device,.hero-skeleton,.job,.live-card,.method div,.metric,.metrics,.objective-choice,.ops-grid,.plant,.pnl,.pnl-close,.pnl-data,.pnl-diagram-stage,.pnl-expand-hint,.pnl-open,.pnl-series,.pnl-viewport,.quick-start,.quick-step,.scan-card,.scan-panel,.site-policy,.slot,.step,.table-wrap,.tiles,.warn,.warning,pre.report){border-radius:4px!important;box-shadow:none!important}
 :is(.actions button,.ch-btn,.ch-seg button,.ctl input,.ctl select,.fleet-add select,.fleet-chip,.joined input,.market-controls button,.market-controls input,.market-controls select,.objective-presets button,.pnl-toolbar button,.seg,.seg button,.selected,.status,button,input,select){border-radius:3px!important;box-shadow:none!important}
 :is(.badge,.evidence-state,.pill,.quick-number,.tag){border-radius:3px!important}
-:is(.card,.quick-start,.scan-card,.live-card,.collector-card,.chart-card,.hero,.pnl,.job,.metric){border:1px solid var(--sep)!important}
 .top-bar{height:52px;background:var(--bg)!important;backdrop-filter:none;-webkit-backdrop-filter:none}
 .top-bar-name{font-size:16px;font-weight:600;letter-spacing:-.01em}
 .product-nav{border:0!important;background:transparent!important;padding:0!important;gap:2px!important;border-radius:0!important;height:52px}
@@ -67,4 +68,61 @@ background:transparent!important;box-shadow:none!important;border-bottom:2px sol
 color:var(--text)!important;border-bottom-color:var(--text)}
 .product-nav .nav-divider{height:16px}
 .theme-control{border-radius:4px;box-shadow:none;background:var(--bg);top:10px}
-@media(max-width:860px){.product-nav{height:auto}.product-nav a{min-height:36px}}
+@media(max-width:860px){.top-bar{height:auto}.product-nav{height:auto}.product-nav a{min-height:36px}}
+
+/* Plain layout for every page, 22 Dec 2026. Sections are split by a rule, not
+   boxed. Colour is kept for chart series, gains, losses and errors. */
+:root{--blue:#1d5fa8;--price:#1d5fa8;--green:#15803d;--orange:#a16207;--amber:#a16207}
+:root[data-theme="dark"]{--blue:#6ea3de;--price:#6ea3de;--green:#4abe78;--orange:#d6a840;--amber:#d6a840}
+body{padding:0 22px 72px}.wrap,main{max-width:1280px;margin:0 auto;padding:0}
+.page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px 40px;flex-wrap:wrap;padding:26px 0 18px}
+:is(.page-head,.site-head) :is(h1,h2){font-size:22px!important;font-weight:500!important;margin:0 0 4px}
+.page-head p{margin:0;color:var(--text-2);font-size:13px;max-width:90ch}
+:is(.wrap,main) p a,.audit-status a{color:inherit;text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--text-3)}
+:is(.wrap,main) p a:hover{text-decoration-color:currentColor}
+.card:not(.pnl-open),.pnl:not(.pnl-open){background:none;border:0;border-top:1px solid var(--sep);border-radius:0!important;box-shadow:none;padding:18px 0 30px;margin:0;min-height:0}
+.card+.card{margin-top:0}
+.pnl:not(.pnl-open):hover{background:none}
+:is(.card,.pnl):not(.pnl-open)>:is(h2,h3),.card .section-head h2,.fleet .queue-head h2{font-size:15px;font-weight:600;letter-spacing:0;margin:0 0 4px}
+.note,.card>.note,.pnl .note,.hint,.pnl-note{color:var(--text-2);font-size:13px;line-height:1.45;margin:0 0 14px;max-width:90ch}
+.pnl-note{font-size:12px;margin:8px 0 0}.pnl-note b,.why b,.hero-note b{font-weight:500}
+label,.ctl label{font-size:12px;font-weight:400;color:var(--text-2)}
+input,select,.ctl select,.ctl input{font-size:13px;padding:6px 8px;background-color:var(--bg)}
+.ctl select{padding-right:28px}input:disabled{color:var(--text-3);cursor:not-allowed}
+input[type=range]{padding:0}
+button,.actions button,.ch-btn{font-size:13px;font-weight:500;line-height:1.35;padding:6px 11px;background:transparent;color:var(--text);border:1px solid var(--sep);cursor:pointer}
+button:hover,.actions button:hover{border-color:var(--text-3);color:var(--text)}
+button:disabled{opacity:.45;cursor:not-allowed}
+.primary,button.primary,.actions button.primary{background:var(--text);border-color:var(--text);color:var(--bg)}
+.primary:hover,button.primary:hover,.actions button.primary:hover{border-color:var(--text);color:var(--bg);opacity:.88}
+.joined{gap:6px}.joined button{border:1px solid var(--sep);background:transparent;color:var(--text);font-size:13px}
+.seg,.objective-presets{display:inline-flex;gap:0;padding:0;background:none;border:1px solid var(--sep)}
+.seg button,.objective-presets button{border:0;border-radius:0!important;padding:6px 12px;background:none;color:var(--text-2);font-size:13px;font-weight:400}
+.objective-presets button+button,.seg button+button{border-left:1px solid var(--sep)}
+.seg button.on,.objective-presets button.on{background:color-mix(in srgb,var(--text) 10%,transparent);color:var(--text);font-weight:500}
+.objective-presets button:hover{background:none;color:var(--text)}.objective-presets button.on:hover{background:color-mix(in srgb,var(--text) 10%,transparent)}
+.tiles{display:flex;flex-wrap:wrap;gap:14px 40px;background:none;border-radius:0!important;overflow:visible;margin-top:16px}
+.tile{background:none;padding:0;max-width:260px}
+.tile label,.tile-label{display:block;font-size:12px;letter-spacing:0;color:var(--text-2)}
+.tile strong,.tile-value{display:block;font-size:18px;font-weight:500;letter-spacing:0;margin:1px 0;color:var(--text)!important;font-variant-numeric:tabular-nums}
+.tile small,.tile-sub{display:block;font-size:12px;color:var(--text-2)}
+table{font-size:13px}
+th{font-size:12px;font-weight:400;text-transform:none;letter-spacing:0;color:var(--text-2);background:var(--bg)}
+th,td{padding:7px 18px 7px 0;border-bottom:1px solid var(--sep)}
+th:last-child,td:last-child{padding-right:0}
+.table-wrap{border:0;border-radius:0!important}
+tr.best td{background:none;font-weight:600}
+/* Where a figure came from: a word, not a pill. */
+.prov,.tag,.badge,.pill,.evidence-state{display:inline-block;padding:0;margin-left:6px;background:none!important;color:var(--text-2)!important;font-size:12px;font-weight:400;letter-spacing:0;text-transform:lowercase;vertical-align:baseline}
+.warn,.warn.soft,.empty,.detected{background:none;border:0;padding:0;margin:12px 0 0;font-size:13px;line-height:1.5;text-align:left;max-width:90ch}
+.warn{color:var(--red)}.warn.soft{color:var(--orange)}.warn b,.empty b{font-weight:600}
+.status{background:none;padding:0;font-size:13px}
+.why,.foot,.assum{font-size:12px;color:var(--text-2);max-width:110ch}
+.foot{border-top:1px solid var(--sep);margin:0;padding-top:14px}
+summary{color:var(--text);font-size:13px;font-weight:500;cursor:pointer}
+.pnl-expand-hint{border:0;background:none;text-transform:none;letter-spacing:0;font-size:12px;font-weight:400;top:14px;right:0;padding:0}
+.p-yt,.p-xt{fill:var(--text-2)}.p-key{font-weight:400}
+.good{color:var(--up-green)}.bad{color:var(--red)}
+.ch-lbl{font-size:12px;font-weight:400;text-transform:none;letter-spacing:0}
+.ch [data-iv]{background:none;color:var(--text-2);padding:0;font-size:12px;font-weight:400}
+@media(max-width:650px){body{padding:0 16px 48px}.ch-grp,.ch-grp .ch-seg{flex-wrap:wrap;max-width:100%}.ch-grp{row-gap:6px}}
