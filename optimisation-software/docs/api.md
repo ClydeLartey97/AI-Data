@@ -391,23 +391,32 @@ rate limits, a production audit store, encrypted secrets, execution policy and n
 hardening. Binding this development server to a public interface is not a
 substitute for those controls.
 
-## Saved devices
+## Saved devices and model setups
 
-The devices on the Hardware page are kept in `data/devices.json`, or the file
-named by `SAVED_DEVICES`. The file is not committed.
+A job on Overview pairs one device with one model setup. Both are saved on the
+Hardware page and kept in `data/devices.json` and `data/model-setups.json`, or
+the files named by `SAVED_DEVICES` and `SAVED_MODEL_SETUPS`. Neither is
+committed.
 
 | Request | What it does |
 |---|---|
 | `GET /api/v1/devices` | Lists saved devices, then this computer, then the example |
-| `POST /api/v1/devices` | Saves a device. With `id` it changes that one |
-| `POST /api/v1/devices/delete` | Deletes the device with this `id` |
-| `POST /api/v1/devices/estimate` | Gives the runtime, power and memory for a job on a device |
+| `GET /api/v1/model-setups` | Lists saved model setups, then the examples |
+| `POST` to either | Saves one. With `id` it changes that one |
+| `POST /api/v1/devices/delete`, `POST /api/v1/model-setups/delete` | Deletes the one with this `id` |
+| `POST /api/v1/devices/estimate` | Gives the runtime, power and memory for a pair, from `device_id` and `setup_id` |
 
 A device has a `name`, an `accelerator` (a catalogue key), a `count`, and
 optionally a `cpu` and `cpu_count`. Chips with the CPU built in ignore `cpu`.
 Apple chips also take `memory_gb`.
 
-An estimate needs `device_id`, `model_key`, `task` (`training` or
-`inference`) and `tokens`, and takes `precision`. It uses the same formula as
-Plan work. A separate CPU is added at 30% of its working range, which is an
-assumption. It adds power but does not change the runtime.
+A model setup has a `name`, a `model`, a `task` (`training`, `fine_tuning`,
+`inference` or `evaluation`), `tokens`, a `precision`, and optionally
+`accelerators`, the number of the device's accelerators to use. Without it the
+job uses all of them. Accelerators left free are not counted.
+
+The estimate uses the same formula as Plan work. A separate CPU is added at 30%
+of its working range, which is an assumption. It adds power but does not change
+the runtime. `fits` lists the setups that fit this device and the devices that
+fit this setup. If the pair cannot run, `estimate` is null and `problem` says
+why.

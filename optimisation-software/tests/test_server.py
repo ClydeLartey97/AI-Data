@@ -40,6 +40,7 @@ def local_server(monkeypatch, tmp_path):
     monkeypatch.setattr(providers, "DEFAULT_SITE_KEY_PATH", tmp_path / "site-key")
     monkeypatch.setenv("DISCOVERY_CONFIG", str(tmp_path / "discovery.json"))
     monkeypatch.setenv("SAVED_DEVICES", str(tmp_path / "devices.json"))
+    monkeypatch.setenv("SAVED_MODEL_SETUPS", str(tmp_path / "setups.json"))
     monkeypatch.setattr(serve.apple_benchmark, "run_mlx_probe", lambda *args: {
         "operations_per_second": 123456,
         "performance_provenance": "MEASURED",
@@ -817,28 +818,40 @@ def test_one_slow_page_does_not_block_another():
 def test_devices_can_be_saved_used_changed_and_deleted(local_server):
     def post(path, body):
         return _json(urllib.request.Request(
-            local_server + "/api/v1/devices" + path, json.dumps(body).encode(),
+            local_server + "/api/v1/" + path, json.dumps(body).encode(),
             {"Content-Type": "application/json"}))[1]
 
     def listed():
         rows = _json(local_server + "/api/v1/devices")[1]["devices"]
         return {row["name"]: row for row in rows if row["source"] == "saved"}
 
-    device = post("", {"name": "Rack", "accelerator": "h100-sxm", "count": 8,
+    device = post("devices", {"name": "Rack", "accelerator": "h100-sxm", "count": 8,
                        "cpu": "epyc-9754", "cpu_count": 2})["device"]
     assert listed()["Rack"]["description"] == "8 × H100 SXM, 2 × EPYC 9754 (128c)"
-    work = {"device_id": device["id"], "model_key": "llama31-8b",
-            "task": "training", "tokens": 1e9}
-    before = post("/estimate", work)["estimate"]
-    post("", {**device, "count": 16, "cpu_count": 4})
-    after = post("/estimate", work)["estimate"]
+    setup = post("model-setups", {"name": "Run", "model": "llama31-8b",
+                                  "task": "training", "tokens": 1e9,
+                                  "precision": "bf16"})["setup"]
+    names = [row["name"] for row in
+             _json(local_server + "/api/v1/model-setups")[1]["setups"]]
+    assert names == ["Run", "Example training run", "Small training run"]
+    work = {"device_id": device["id"], "setup_id": setup["id"]}
+    before = post("devices/estimate", work)["estimate"]
+    post("devices", {**device, "count": 16, "cpu_count": 4})
+    after = post("devices/estimate", work)["estimate"]
     assert after["runtime_hours"] < before["runtime_hours"]
     assert after["it_power_kw"] == pytest.approx(2 * before["it_power_kw"])
     assert list(listed()) == ["Rack"]
-    post("/delete", {"id": device["id"]})
+    many = post("model-setups", {**setup, "id": None, "name": "Many",
+                                 "accelerators": 99})["setup"]
+    reply = post("devices/estimate", {**work, "setup_id": many["id"]})
+    assert reply["estimate"] is None and "uses 99" in reply["problem"]
+    assert many["id"] not in reply["fits"]["setups"]
+    assert setup["id"] in reply["fits"]["setups"]
+    post("devices/delete", {"id": device["id"]})
     assert listed() == {}
-    for path, body in (("/estimate", work), ("/delete", {"id": device["id"]}),
-                       ("", {"name": "x", "accelerator": "nothing"})):
+    for path, body in (("devices/estimate", work),
+                       ("devices/delete", {"id": device["id"]}),
+                       ("devices", {"name": "x", "accelerator": "nothing"})):
         with pytest.raises(urllib.error.HTTPError) as refused:
             post(path, body)
         assert refused.value.code == 400
