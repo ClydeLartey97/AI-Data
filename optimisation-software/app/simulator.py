@@ -131,6 +131,28 @@ def grid_context(days: int = 2) -> dict:
 _PAGE = template.load("simulator.html")
 
 
+def _grouped(items: dict, field: str, groups) -> str:
+    return "".join(
+        '<optgroup label="{}">{}</optgroup>'.format(html.escape(group), "".join(
+            f'<option value="{key}">{html.escape(item["name"])}</option>'
+            for key, item in items.items() if item[field] == group))
+        for group in groups)
+
+
+def model_options(models: dict) -> str:
+    return _grouped(models, "family", model_catalog.families())
+
+
+def device_options(devices: dict) -> str:
+    return _grouped(devices, "vendor",
+                    dict.fromkeys(d["vendor"] for d in devices.values()))
+
+
+def precision_options() -> str:
+    return "".join(f'<option value="{p}">{p}</option>'
+                   for p in model_catalog.PRECISIONS)
+
+
 def render(devices: dict, models: dict, grid: dict, sites: dict,
            detected: dict | None = None) -> str:
     devices = {key: dict(value) for key, value in devices.items()}
@@ -150,26 +172,12 @@ def render(devices: dict, models: dict, grid: dict, sites: dict,
          if row.get("catalog_key") == local_default),
         8,
     )
-    model_opts = "".join(
-        '<optgroup label="{}">{}</optgroup>'.format(
-            html.escape(f),
-            "".join(f'<option value="{k}">{html.escape(m["name"])}</option>'
-                    for k, m in models.items() if m["family"] == f))
-        for f in model_catalog.families())
-    model_opts += ('<optgroup label="Custom">'
-                   '<option value="__custom__">Custom model…</option></optgroup>')
-    device_opts = "".join(
-        '<optgroup label="{}">{}</optgroup>'.format(
-            html.escape(vendor),
-            "".join(
-                f'<option value="{k}">{html.escape(d["name"])}</option>'
-                for k, d in devices.items() if d["vendor"] == vendor
-            ),
-        )
-        for vendor in dict.fromkeys(d["vendor"] for d in devices.values())
-    )
+    model_opts = model_options(models) + (
+        '<optgroup label="Custom">'
+        '<option value="__custom__">Custom model…</option></optgroup>')
+    device_opts = device_options(devices)
     count_opts = "".join(f'<option value="{n}">{n:,}</option>' for n in COUNTS)
-    prec_opts = "".join(f'<option value="{p}">{p}</option>' for p in model_catalog.PRECISIONS)
+    prec_opts = precision_options()
     site_opts = "".join(f'<option value="{html.escape(k)}">{html.escape(k)}</option>' for k in sites)
     if not site_opts:
         site_opts = '<option value="">Loading site forecasts…</option>'
@@ -196,6 +204,7 @@ def render(devices: dict, models: dict, grid: dict, sites: dict,
     operations_href = f"/?{query}"
     navigation = product_nav("hardware", {
         "overview": operations_href,
+        "components": f"/components?{query}",
         "plan": planner_href,
         "hardware": f"/simulator?{query}",
         "energy": grid_href,

@@ -76,6 +76,8 @@ def render(context: MarketContext) -> str:
             "location": context.location_key,
         }),
         "hardware": simulator_href,
+        "components": "/components?" + urlencode({
+            "market": context.market_key, "location": context.location_key}),
         "energy": grid_href,
     })
     custom_node = "" if not context.allows_custom_node else """

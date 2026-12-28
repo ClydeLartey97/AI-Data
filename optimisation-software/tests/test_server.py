@@ -41,6 +41,7 @@ def local_server(monkeypatch, tmp_path):
     monkeypatch.setenv("DISCOVERY_CONFIG", str(tmp_path / "discovery.json"))
     monkeypatch.setenv("SAVED_DEVICES", str(tmp_path / "devices.json"))
     monkeypatch.setenv("SAVED_MODEL_SETUPS", str(tmp_path / "setups.json"))
+    monkeypatch.setenv("SAVED_DATASETS", str(tmp_path / "datasets.json"))
     monkeypatch.setattr(serve.apple_benchmark, "run_mlx_probe", lambda *args: {
         "operations_per_second": 123456,
         "performance_provenance": "MEASURED",
@@ -829,12 +830,17 @@ def test_devices_can_be_saved_used_changed_and_deleted(local_server):
                        "cpu": "epyc-9754", "cpu_count": 2})["device"]
     assert listed()["Rack"]["description"] == "8 × H100 SXM, 2 × EPYC 9754 (128c)"
     setup = post("model-setups", {"name": "Run", "model": "llama31-8b",
-                                  "task": "training", "tokens": 1e9,
-                                  "precision": "bf16"})["setup"]
+                                  "method": "training", "precision": "bf16"})["setup"]
+    data = post("datasets", {"name": "Notes", "examples": 1_000_000,
+                             "tokens_each": 1000})["dataset"]
+    names = [row["name"] for row in
+             _json(local_server + "/api/v1/datasets")[1]["datasets"]]
+    assert names == ["Notes", "Example text collection", "MusicCaps"]
     names = [row["name"] for row in
              _json(local_server + "/api/v1/model-setups")[1]["setups"]]
-    assert names == ["Run", "Example training run", "Small training run"]
-    work = {"device_id": device["id"], "setup_id": setup["id"]}
+    assert names == ["Run", "Example training run", "Music fine-tune"]
+    work = {"device_id": device["id"], "setup_id": setup["id"],
+            "dataset_id": data["id"]}
     before = post("devices/estimate", work)["estimate"]
     post("devices", {**device, "count": 16, "cpu_count": 4})
     after = post("devices/estimate", work)["estimate"]
@@ -855,3 +861,25 @@ def test_devices_can_be_saved_used_changed_and_deleted(local_server):
         with pytest.raises(urllib.error.HTTPError) as refused:
             post(path, body)
         assert refused.value.code == 400
+
+
+def test_a_dataset_file_is_counted_as_it_arrives(local_server):
+    def send(body, name, **headers):
+        request = urllib.request.Request(
+            local_server + "/api/v1/datasets/measure?name=" + name, data=body,
+            headers={"Content-Type": "application/octet-stream", **headers})
+        try:
+            with urllib.request.urlopen(request, timeout=20) as response:
+                return response.status, json.loads(response.read())
+        except urllib.error.HTTPError as error:
+            return error.code, json.loads(error.read())
+
+    # Far larger than the limit for ordinary requests.
+    line = b'{"text": "a line of music notes"}\n'
+    status, reply = send(line * 100_000, "notes.jsonl")
+    assert (status, reply["examples"]) == (200, 100_000)
+    # A bad file is still read to its end, so the browser sees the reason.
+    status, reply = send(b"{oops}\n" + line * 100_000, "notes.jsonl")
+    assert status == 422 and "line 1" in reply["error"]
+    assert send(b"x", "song.mp3")[0] == 422
+    assert send(line, "notes.jsonl", Origin="https://example.com")[0] == 403

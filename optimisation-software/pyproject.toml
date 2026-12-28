@@ -25,6 +25,8 @@ apple = [
     "mlx>=0.32",
     "mlx-lm>=0.31",
 ]
+# Reading Parquet dataset files.
+parquet = ["pyarrow>=15"]
 dev = ["pytest>=8.0"]
 
 [project.scripts]

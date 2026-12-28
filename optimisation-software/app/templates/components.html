@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Components · Optimisation Software</title>
+__THEME_BOOTSTRAP__
+<style>
+:root{color-scheme:light}:root[data-theme="dark"]{color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;color:var(--text)}
+.hide{display:none!important}
+.controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px}
+.ctl{display:flex;flex-direction:column;gap:6px;min-width:0}
+.saved{margin:0 0 14px}.saved-row{display:grid;grid-template-columns:minmax(120px,1fr) minmax(0,3fr) 88px;gap:2px 18px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--sep);font-size:14px}.saved-row b{font-weight:500}.saved-row>span{color:var(--text-2)}.saved-row>span:last-child{text-align:right;white-space:nowrap}.saved-row .link{border:0;background:none;margin-left:14px;color:var(--text-2);cursor:pointer}.saved-row .link:hover{color:var(--text);text-decoration:underline;text-underline-offset:3px}.saved-form{margin-top:18px}.saved-form h3{font-size:14px;font-weight:500;margin:0 0 10px}.device-buttons{display:flex;gap:10px;margin-top:12px}#deviceStatus:empty,#deviceNote:empty,#setupStatus:empty,#dataStatus:empty,#fileStatus:empty,#dataTotal:empty{display:none}.saved-form input{width:100%}@media(max-width:600px){.saved-row{grid-template-columns:1fr auto}.saved-row>span:nth-child(2){grid-column:1/-1;grid-row:2}}
+.file{max-width:560px}.file input{padding:9px 12px;height:auto}.file input::file-selector-button{font:inherit;color:var(--text);background:transparent;border:1px solid var(--sep);border-radius:6px;padding:5px 11px;margin-right:12px;cursor:pointer}
+fieldset{border:0;margin:0 0 16px;padding:0;min-width:0}legend{padding:0;margin-bottom:6px;font-size:13px;color:var(--text-2)}
+#sColumns{display:flex;flex-wrap:wrap;gap:6px 22px;font-size:14px}#sColumns label{display:flex;align-items:center;gap:7px;overflow-wrap:anywhere}#sColumns input{width:auto;min-height:0;flex:none}
+__THEME_CSS__
+</style></head><body>__THEME_CONTROL__
+<header class="top-bar"><span class="top-bar-name">Optimisation Software</span>__PRODUCT_NAV__</header>
+<main>
+<header class="page-head"><div><h1>Components</h1>
+<p>A job is made of data, a model setup and a device. Save them here, then pick one of each on Overview.</p></div></header>
+
+<section class="card" id="datasets">
+  <h2>Your data</h2>
+  <p class="note">Add a dataset file and its size is counted for you. The file stays on this computer and is not copied into the program.</p>
+  <div class="saved" id="dataList"></div>
+  <button type="button" class="ch-btn" id="newData">Add a dataset</button>
+  <form id="dataForm" class="saved-form hide">
+    <h3 id="dataFormTitle">Add a dataset</h3>
+    <div class="ctl file"><label for="sFile">Dataset file</label><input id="sFile" type="file" multiple accept=".csv,.tsv,.jsonl,.ndjson,.json,.txt,.parquet"></div>
+    <p class="note">CSV, TSV, JSONL, JSON, TXT or Parquet. Choose several if the dataset is split up. Without the file, type the size below.</p>
+    <p class="note" id="fileStatus" role="status"></p>
+    <fieldset id="sColumnBox" class="hide"><legend>Columns the model will read</legend><div id="sColumns"></div></fieldset>
+    <div class="controls">
+      <div class="ctl"><label for="sName">Name</label><input id="sName" maxlength="80" autocomplete="off"></div>
+      <div class="ctl"><label for="sExamples">Number of examples</label><input id="sExamples" type="number" min="1" step="1"></div>
+      <div class="ctl"><label for="sTokens">Average tokens in each</label><input id="sTokens" type="number" min="1" max="10000000" step="any"></div>
+      <div class="ctl"><label for="sTest">Held back for testing, %</label><input id="sTest" type="number" min="0" max="50" step="any"></div>
+      <div class="ctl"><label for="sNote">Note</label><input id="sNote" maxlength="200" autocomplete="off"></div>
+    </div>
+    <p class="note" id="dataTotal"></p>
+    <div class="device-buttons"><button type="submit" class="ch-btn">Save dataset</button><button type="button" class="ch-btn" id="cancelData">Cancel</button></div>
+  </form>
+  <p class="note" id="dataStatus" role="status"></p>
+</section>
+
+<section class="card" id="setups">
+  <h2>Your model setups</h2>
+  <p class="note">Which model to use, and how to train or run it.</p>
+  <div class="saved" id="setupList"></div>
+  <button type="button" class="ch-btn" id="newSetup">Add a model setup</button>
+  <form id="setupForm" class="saved-form hide">
+    <h3 id="setupFormTitle">Add a model setup</h3>
+    <div class="controls">
+      <div class="ctl"><label for="mName">Name</label><input id="mName" maxlength="80" autocomplete="off"></div>
+      <div class="ctl"><label for="mModel">Model</label><select id="mModel">__MODEL_OPTIONS__</select></div>
+      <div class="ctl"><label for="mMethod">Method</label><select id="mMethod"><option value="training">Train from scratch</option><option value="fine_tuning">Full fine-tune</option><option value="lora">LoRA fine-tune</option><option value="inference">Run the model</option><option value="evaluation">Test the model</option></select></div>
+      <div class="ctl"><label for="mPasses">Passes over the data</label><input id="mPasses" type="number" min="1" max="10000" step="1"></div>
+      <div class="ctl"><label for="mBatch">Batch size</label><input id="mBatch" type="number" min="1" max="1000000" step="1"></div>
+      <div class="ctl"><label for="mLength">Sequence length, tokens</label><input id="mLength" type="number" min="1" max="10000000" step="1"></div>
+      <div class="ctl"><label for="mPrec">Precision</label><select id="mPrec">__PRECISION_OPTIONS__</select></div>
+      <div class="ctl"><label for="mUsed">Accelerators to use</label><input id="mUsed" type="number" min="1" max="100000" step="1" placeholder="All"></div>
+      <div class="ctl"><label for="mGoal">What it should learn</label><input id="mGoal" maxlength="200" autocomplete="off"></div>
+    </div>
+    <p class="note">LoRA trains a small add-on and leaves the model itself alone, so it needs much less memory. Examples longer than the sequence length are cut. What it should learn is for your reference and does not change the figures.</p>
+    <div class="device-buttons"><button type="submit" class="ch-btn">Save model setup</button><button type="button" class="ch-btn" id="cancelSetup">Cancel</button></div>
+  </form>
+  <p class="note" id="setupStatus" role="status"></p>
+</section>
+
+<section class="card" id="devices">
+  <h2>Your devices</h2>
+  <p class="note">Save the hardware you own or rent, then pick it for a job on Overview.</p>
+  <div class="saved" id="savedList"></div>
+  <button type="button" class="ch-btn" id="newDevice">Add a device</button>
+  <form id="deviceForm" class="saved-form hide">
+    <h3 id="deviceFormTitle">Add a device</h3>
+    <div class="controls">
+      <div class="ctl"><label for="dName">Name</label><input id="dName" maxlength="80" autocomplete="off"></div>
+      <div class="ctl"><label for="dChip">GPU or chip</label><select id="dChip">__DEVICE_OPTIONS__</select></div>
+      <div class="ctl"><label for="dCount">How many</label><input id="dCount" type="number" min="1" max="100000" step="1"></div>
+      <div class="ctl"><label for="dCpu">CPU</label><select id="dCpu"></select></div>
+      <div class="ctl" id="dCpuCountBox"><label for="dCpuCount">How many CPUs</label><input id="dCpuCount" type="number" min="1" max="100000" step="1"></div>
+      <div class="ctl" id="dMemoryBox"><label for="dMemory">Memory, GB</label><input id="dMemory" type="number" min="1" max="4096" step="any"></div>
+    </div>
+    <p class="note" id="deviceNote"></p>
+    <div class="device-buttons"><button type="submit" class="ch-btn">Save device</button><button type="button" class="ch-btn" id="cancelDevice">Cancel</button></div>
+  </form>
+  <p class="note" id="deviceStatus" role="status"></p>
+</section>
+</main>
+<script>
+var D=__DEVICES_JSON__;
+function nf(n){return Number(n).toLocaleString("en-GB",{maximumFractionDigits:n<100?1:0})}
+/* The three parts of a job. Overview opens this page from a job's pencil with
+   ?editdevice= and so on, and saving goes back to that job. */
+function el(id){return document.getElementById(id)}
+function query(){return new URLSearchParams(location.search)}
+function shelf(o){
+  var form=el(o.form),state=el(o.status),items=[],editing=null;
+  function say(text){state.textContent=text}
+  function button(text,action,name){var b=document.createElement("button");b.type="button";b.className="link";b.textContent=text;b.setAttribute("aria-label",text+" "+name);b.addEventListener("click",action);return b}
+  function draw(){el(o.list).replaceChildren.apply(el(o.list),items.map(function(item){
+    var row=document.createElement("div"),name=document.createElement("b"),about=document.createElement("span"),acts=document.createElement("span");
+    row.className="saved-row";name.textContent=item.name;about.textContent=item.description+(item.source==="detected"?". Found on this computer, not saved":item.source==="example"?". Example":"")+(item.note||item.goal?". "+(item.note||item.goal):"");
+    acts.append(button("Edit",function(){open(item)},item.name));
+    if(item.source==="saved")acts.append(button("Delete",function(){remove(item)},item.name));
+    row.append(name,about,acts);return row}))}
+  async function send(path,body){var response=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}),reply=await response.json();if(!response.ok)throw new Error(reply.error||"That did not work");return reply}
+  async function load(){var response=await fetch(o.path,{cache:"no-store"}),reply=await response.json();if(!response.ok)throw new Error(reply.error);items=reply[o.many];draw()}
+  function open(item){editing=item&&item.source==="saved"?item.id:null;el(o.title).textContent=editing?"Edit "+item.name:"Add a "+o.noun;
+    o.fill(item,!!editing);form.classList.remove("hide");el(o.add).classList.add("hide");say("");form.querySelector("input").focus()}
+  function close(){form.classList.add("hide");el(o.add).classList.remove("hide");editing=null}
+  function back(id){var q=query(),job=q.get("job");if(!job||!q.get("edit"+o.one))return false;var to=new URLSearchParams({market:q.get("market")||"GB",location:q.get("location")||"national"});
+    if(id){to.set("job",job);to.set(o.one,id)}location.href="/?"+to.toString();return true}
+  async function remove(item){if(!confirm("Delete "+item.name+"? Jobs that use it keep their last runtime and power."))return;
+    try{await send(o.path+"/delete",{id:item.id});if(editing===item.id)close();await load();say(item.name+" was deleted.")}catch(error){say(error.message)}}
+  el(o.add).addEventListener("click",function(){open(null)});
+  el(o.cancel).addEventListener("click",function(){if(!back(null))close()});
+  form.addEventListener("submit",async function(event){event.preventDefault();var body=o.read();if(editing)body.id=editing;
+    try{var saved=(await send(o.path,body))[o.one];if(back(saved.id))return;close();await load();say(saved.name+" is saved. You can pick it for a job on Overview.")}catch(error){say(error.message)}});
+  load().then(function(){var wanted=query().get("edit"+o.one);if(!wanted)return;
+    open(items.filter(function(item){return item.id===wanted})[0]||null);form.scrollIntoView({block:"center"})}).catch(function(error){say(error.message)});
+}
+(function(){
+  var chip=el("dChip"),cpu=el("dCpu"),cpuTouched=false;
+  function builtIn(){return ["SoC","APU"].indexOf(D[chip.value].kind)>=0}
+  function match(){ // the CPU follows the chip when it is built in
+    var d=D[chip.value],fixed=builtIn(),only=d.kind==="CPU",was=cpu.value;cpu.replaceChildren();
+    if(fixed)cpu.add(new Option("Built into the "+d.name,""));else if(only)cpu.add(new Option("This device is a CPU",""));else{cpu.add(new Option("Not included",""));
+      Object.keys(D).filter(function(k){return D[k].kind==="CPU"}).forEach(function(k){cpu.add(new Option(D[k].vendor+" "+D[k].name,k))})}
+    cpu.disabled=fixed||only;cpu.value=Array.from(cpu.options).some(function(o){return o.value===was})?was:"";
+    el("dMemoryBox").classList.toggle("hide",d.kind!=="SoC");counts();
+    el("deviceNote").textContent=(builtIn()?"The GPU and CPU are one chip, so they are set together. ":"")+
+      (["GPU","APU","CPU"].indexOf(d.kind)>=0?"":"This hardware has no power limit setting, so Overview changes only when it runs.")}
+  function counts(){el("dCpuCountBox").classList.toggle("hide",!cpu.value);
+    if(!cpuTouched)el("dCpuCount").value=Math.max(1,Math.ceil((Number(el("dCount").value)||1)/4))}
+  chip.addEventListener("change",function(){el("dMemory").value=D[chip.value].mem;match()});
+  cpu.addEventListener("change",counts);el("dCpuCount").addEventListener("input",function(){cpuTouched=true});
+  el("dCount").addEventListener("input",counts);
+  shelf({form:"deviceForm",status:"deviceStatus",list:"savedList",title:"deviceFormTitle",add:"newDevice",cancel:"cancelDevice",path:"/api/v1/devices",many:"devices",one:"device",noun:"device",
+    fill:function(d,saved){cpuTouched=!!(saved&&d.cpu);el("dName").value=d&&d.source!=="example"?d.name:"";chip.value=d?d.accelerator:"h100-sxm";el("dCount").value=d?d.count:1;
+      el("dMemory").value=d&&d.memory_gb||D[chip.value].mem;el("dCpuCount").value=d&&d.cpu_count||1;match();if(d&&d.cpu){cpu.value=d.cpu;counts()}},
+    read:function(){var body={name:el("dName").value,accelerator:chip.value,count:Number(el("dCount").value),cpu:cpu.value||null};
+      if(cpu.value)body.cpu_count=Number(el("dCpuCount").value);if(D[chip.value].kind==="SoC")body.memory_gb=Number(el("dMemory").value);return body}});
+})();
+(function(){
+  shelf({form:"setupForm",status:"setupStatus",list:"setupList",title:"setupFormTitle",add:"newSetup",cancel:"cancelSetup",path:"/api/v1/model-setups",many:"setups",one:"setup",noun:"model setup",
+    fill:function(m){el("mName").value=m&&m.source!=="example"?m.name:"";el("mModel").value=m?m.model:"llama31-8b";el("mMethod").value=m?m.method:"lora";
+      el("mPasses").value=m?m.passes:1;el("mBatch").value=m?m.batch_size:8;el("mLength").value=m?m.sequence_length:2048;el("mPrec").value=m?m.precision:"bf16";
+      el("mUsed").value=m&&m.accelerators||"";el("mGoal").value=m?m.goal:""},
+    read:function(){return{name:el("mName").value,model:el("mModel").value,method:el("mMethod").value,passes:Number(el("mPasses").value),batch_size:Number(el("mBatch").value),
+      sequence_length:Number(el("mLength").value),precision:el("mPrec").value,accelerators:el("mUsed").value===""?null:Number(el("mUsed").value),goal:el("mGoal").value}}});
+})();
+(function(){
+  var file=el("sFile"),save=el("dataForm").querySelector("[type=submit]"),found=null,used="",turn=0,sending=null;
+  function amount(tokens){return tokens>=1e9?nf(tokens/1e9)+" billion":tokens>=1e6?nf(tokens/1e6)+" million":nf(tokens)}
+  function total(){var examples=Number(el("sExamples").value),tokens=examples*Number(el("sTokens").value);
+    el("dataTotal").textContent=tokens>0?"One pass is about "+amount(tokens)+" tokens.":""}
+  function stop(){turn++;if(sending)sending.abort();sending=null;save.disabled=false}
+  function clear(){stop();found=null;file.value="";el("sColumns").replaceChildren();el("sColumnBox").classList.add("hide")}
+  function choose(){ // the ticked columns are what the model reads
+    var tokens=found.columns.reduce(function(sum,c){return sum+(c.use?c.tokens:0)},0);el("sExamples").value=found.examples;
+    el("sTokens").value=tokens?Math.max(1,Number((tokens/found.examples).toFixed(1))):"";total()}
+  function show(){el("sColumns").replaceChildren.apply(el("sColumns"),found.columns.map(function(c){
+      var label=document.createElement("label"),box=document.createElement("input");box.type="checkbox";box.checked=c.use;
+      box.addEventListener("change",function(){c.use=box.checked;choose()});label.append(box,c.name+", about "+nf(c.tokens/found.examples)+" tokens");return label}));
+    el("sColumnBox").classList.toggle("hide",found.columns.length<2);choose()}
+  function send(f,progress){return new Promise(function(resolve,reject){var r=sending=new XMLHttpRequest();
+    r.open("POST","/api/v1/datasets/measure?name="+encodeURIComponent(f.name));r.setRequestHeader("Content-Type","application/octet-stream");
+    r.upload.onprogress=function(e){progress(e.loaded)};r.onerror=function(){reject(new Error(f.name+" could not be read"))};
+    r.onload=function(){var reply;try{reply=JSON.parse(r.responseText)}catch(error){reply={}}
+      if(r.status===200)resolve(reply);else reject(new Error(f.name+": "+(reply.error||"that did not work")))};r.send(f)})}
+  file.addEventListener("change",async function(){var files=Array.from(file.files);stop();if(!files.length)return;
+    var mine=turn,size=files.reduce(function(sum,f){return sum+f.size},0),done=0,sum={examples:0,columns:[]};save.disabled=true;
+    found=null;used="";el("sExamples").value=el("sTokens").value="";el("sColumnBox").classList.add("hide");total();
+    function say(loaded){if(mine===turn)el("fileStatus").textContent="Counting… "+Math.floor(100*Math.min(1,(done+loaded)/(size||1)))+"%"}
+    try{for(var i=0;i<files.length;i++){say(0);var part=await send(files[i],say);if(mine!==turn)return;done+=files[i].size;sum.examples+=part.examples;
+        part.columns.forEach(function(c){var same=sum.columns.filter(function(x){return x.name===c.name})[0];
+          if(same){same.tokens+=c.tokens;same.use=same.use||c.use}else sum.columns.push(c)})}
+      found=sum;used=files.length===1?files[0].name:files.length+" files, from "+files[0].name;used=used.slice(0,200);
+      el("fileStatus").textContent="Counted "+nf(sum.examples)+" examples in "+used+".";
+      if(!el("sName").value)el("sName").value=files[0].name.replace(/\.[^.]+$/,"").slice(0,80);show()}
+    catch(error){if(mine!==turn)return;el("fileStatus").textContent=error.message}
+    if(mine===turn){sending=null;save.disabled=false}});
+  ["sExamples","sTokens"].forEach(function(id){el(id).addEventListener("input",total)});
+  el("cancelData").addEventListener("click",stop);
+  shelf({form:"dataForm",status:"dataStatus",list:"dataList",title:"dataFormTitle",add:"newData",cancel:"cancelData",path:"/api/v1/datasets",many:"datasets",one:"dataset",noun:"dataset",
+    fill:function(d,saved){clear();used=saved?d.file:"";el("fileStatus").textContent=used?"Counted from "+used+". Choose a file to count again.":"";
+      el("sName").value=saved?d.name:"";el("sExamples").value=d?d.examples:"";el("sTokens").value=d?d.tokens_each:"";
+      el("sTest").value=d?Number((d.test_share*100).toPrecision(6)):5;el("sNote").value=saved?d.note:"";total()},
+    read:function(){return{name:el("sName").value,examples:Number(el("sExamples").value),tokens_each:Number(el("sTokens").value),test_share:Number(el("sTest").value)/100,note:el("sNote").value,file:used}}});
+})();
+</script></body></html>

@@ -19,6 +19,7 @@ THEME_CONTROL = template.load("theme_control.html")
 
 _NAVIGATION = (
     ("overview", "Overview", "/"),
+    ("components", "Components", "/components"),
     ("control", "Control", "/control"),
     ("plan", "Plan work", "/planner"),
     ("hardware", "Hardware", "/simulator"),
@@ -32,8 +33,8 @@ def product_nav(active: str, hrefs: dict[str, str] | None = None) -> str:
     """Render one task-labelled navigation contract across every page."""
     hrefs = hrefs or {}
     links = []
-    for index, (key, label, default_href) in enumerate(_NAVIGATION):
-        if index == 5:
+    for key, label, default_href in _NAVIGATION:
+        if key == "site":
             links.append('<span class="nav-divider" aria-hidden="true"></span>')
         current = ' class="on" aria-current="page"' if key == active else ""
         href = html.escape(hrefs.get(key, default_href), quote=True)

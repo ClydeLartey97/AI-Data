@@ -1,4 +1,5 @@
-"""Devices and model setups saved on the Hardware page and paired on Overview."""
+"""Devices, model setups and datasets saved on the Components page and put
+together as a job on Overview."""
 from __future__ import annotations
 
 import pytest
@@ -12,6 +13,7 @@ from tests.test_section_power import _request, _respond
 def own_file(monkeypatch, tmp_path):
     monkeypatch.setenv("SAVED_DEVICES", str(tmp_path / "devices.json"))
     monkeypatch.setenv("SAVED_MODEL_SETUPS", str(tmp_path / "setups.json"))
+    monkeypatch.setenv("SAVED_DATASETS", str(tmp_path / "datasets.json"))
 
 
 def _raw(**changes):
@@ -21,8 +23,14 @@ def _raw(**changes):
 
 def _setup(**changes):
     return saved.parse_setup({"name": "Run", "model": "llama31-8b",
-                              "task": "training", "tokens": 1e9,
-                              "precision": "bf16", **changes}, "one")
+                              "method": "training", "precision": "bf16",
+                              **changes}, "one")
+
+
+def _data(**changes):
+    return saved.parse_dataset({"name": "Notes", "examples": 1_000_000,
+                                "tokens_each": 1000, "test_share": 0,
+                                **changes}, "one")
 
 
 def test_a_device_survives_a_restart_and_keeps_its_id_when_changed():
@@ -80,7 +88,7 @@ def test_the_estimate_is_the_planner_estimate_plus_the_cpu():
     device = saved.DEVICES.save(_raw())
     spec = WorkloadSpec("llama31-8b", "training", "bf16", 1e9, 8)
     direct = estimate_device(spec, catalogue.get("h100-sxm"))
-    result = saved.estimate(device, _setup())
+    result = saved.estimate(device, _setup(), _data())
     assert result["runtime_hours"] == direct.runtime_hours
     cpu = catalogue.get("xeon-8592")
     each = cpu.idle_watts + 0.3 * (cpu.tdp_watts - cpu.idle_watts)
@@ -90,7 +98,7 @@ def test_the_estimate_is_the_planner_estimate_plus_the_cpu():
 def test_fitted_memory_decides_whether_a_model_fits():
     small, large = (saved.DEVICES.save(_raw(name=str(gb), accelerator="m5-max", count=1,
                                     memory_gb=gb)) for gb in (36, 128))
-    fits = [saved.estimate(d, _setup(model="llama32-3b"))["fits"]
+    fits = [saved.estimate(d, _setup(model="llama32-3b"), _data())["fits"]
             for d in (small, large)]
     assert fits == [False, True]
 
@@ -117,23 +125,23 @@ def test_pairings_agree_with_the_estimate():
     saved.SETUPS.save({**_setup(accelerators=8).stored(), "id": None})
     devices, setups = saved.available(), saved.available_setups()
     by_name = {setup.name: setup for setup in setups}
-    fits = saved.pairings(mac, devices, by_name["Run"], setups)
+    fits = saved.pairings(mac, devices, by_name["Run"], setups, _data())
     assert fits == {"setups": ["example-small"], "devices": ["example"]}
-    small = by_name["Small training run"]
-    assert saved.pairings(mac, devices, small, setups)["devices"] == [
+    small = by_name["Music fine-tune"]
+    assert saved.pairings(mac, devices, small, setups, _data())["devices"] == [
         mac.id, "example"]
 
 
 def test_a_setup_can_use_part_of_a_device():
     device = saved.DEVICES.save(_raw())
-    half = saved.estimate(device, _setup(accelerators=4))
+    half = saved.estimate(device, _setup(accelerators=4), _data())
     alone = saved.estimate(saved.DEVICES.save(_raw(
-        name="Half", count=4, cpu_count=1)), _setup())
+        name="Half", count=4, cpu_count=1)), _setup(), _data())
     assert half["runtime_hours"] == alone["runtime_hours"]
     assert half["it_power_kw"] == pytest.approx(alone["it_power_kw"])
     assert half["hardware"].endswith("using 4")
     with pytest.raises(saved.DeviceError, match="uses 9 accelerators"):
-        saved.estimate(device, _setup(accelerators=9))
+        saved.estimate(device, _setup(accelerators=9), _data())
 
 
 def test_saving_a_setup_leaves_devices_alone():
@@ -145,8 +153,9 @@ def test_saving_a_setup_leaves_devices_alone():
 
 
 @pytest.mark.parametrize("changes", [
-    {"name": ""}, {"model": "nothing"}, {"model": None}, {"task": "sleep"},
-    {"task": []}, {"tokens": 0}, {"tokens": float("inf")}, {"tokens": "1"},
+    {"name": ""}, {"model": "nothing"}, {"model": None}, {"method": "sleep"},
+    {"method": []}, {"passes": 0}, {"passes": 1.5}, {"batch_size": 0},
+    {"sequence_length": "1"}, {"goal": 5}, {"goal": "x" * 201},
     {"precision": "bf3"}, {"accelerators": 0}, {"accelerators": 1.5},
 ])
 def test_bad_setups_are_refused(changes):
@@ -154,6 +163,58 @@ def test_bad_setups_are_refused(changes):
         _setup(**changes)
 
 
-@pytest.mark.parametrize("task", saved.TASKS)
-def test_every_task_gives_an_estimate(task):
-    assert saved.estimate(saved.EXAMPLE, _setup(task=task))["runtime_hours"] > 0
+@pytest.mark.parametrize("changes", [
+    {"examples": 0}, {"examples": 1.5}, {"tokens_each": 0},
+    {"tokens_each": float("nan")}, {"test_share": 0.6}, {"test_share": -0.1},
+    {"test_share": True}, {"note": []}, {"name": ""}, {"file": 3},
+])
+def test_bad_datasets_are_refused(changes):
+    with pytest.raises(saved.DeviceError):
+        _data(**changes)
+
+
+@pytest.mark.parametrize("method", saved.METHODS)
+def test_every_method_gives_an_estimate(method):
+    result = saved.estimate(saved.EXAMPLE, _setup(method=method), _data())
+    assert result["runtime_hours"] > 0
+    assert (result["section_profile"] is None) == (
+        method in {"inference", "evaluation"})
+
+
+def test_time_follows_the_data_and_the_passes():
+    def hours(setup=None, **data):
+        return saved.estimate(saved.EXAMPLE, setup or _setup(),
+                              _data(**data))["runtime_hours"]
+
+    once = hours()
+    assert hours(_setup(passes=3)) == pytest.approx(3 * once)
+    assert hours(examples=2_000_000) == pytest.approx(2 * once)
+    # Examples are cut to the sequence length.
+    assert hours(_setup(sequence_length=500)) == pytest.approx(once / 2)
+    # Testing only goes forward, a third of the work of training.
+    assert hours(test_share=0.1) == pytest.approx(once * (0.9 + 0.1 / 3))
+
+
+def test_lora_takes_less_time_and_much_less_memory():
+    full, lora = (saved.estimate(saved.EXAMPLE, _setup(method=method), _data())
+                  for method in ("fine_tuning", "lora"))
+    assert lora["runtime_hours"] == pytest.approx(full["runtime_hours"] * 2 / 3)
+    assert lora["memory_required_gb"] < full["memory_required_gb"] / 5
+    assert lora["run_mode"] == "fine_tuning"
+
+
+def test_a_large_batch_needs_more_memory():
+    small, large = (saved.estimate(saved.EXAMPLE, _setup(batch_size=size), _data())
+                    for size in (8, 4096))
+    assert large["memory_required_gb"] > 2 * small["memory_required_gb"]
+
+
+@pytest.mark.parametrize("passes, rounds", [(1, 1), (3, 3), (20, 20), (500, 20)])
+def test_stages_come_from_the_passes_and_suit_the_planner(passes, rounds):
+    stages = saved.estimate(saved.EXAMPLE, _setup(passes=passes),
+                            _data(test_share=0.05))["section_profile"]
+    assert len(stages) == 1 + 2 * rounds <= 48
+    assert sum(stage["share"] for stage in stages) == pytest.approx(1)
+    payload = _request()
+    payload["jobs"][0]["section_profile"] = stages
+    assert _respond(payload)["sections"]["jobs"]

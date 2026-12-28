@@ -120,7 +120,6 @@ border:1px solid var(--sep);background:var(--card);color:var(--text)}
 @media(max-width:720px){h1{font-size:32px}}
 __PANEL_CSS__
 __THEME_CSS__
-.saved{margin:0 0 14px}.saved-row{display:grid;grid-template-columns:minmax(120px,1fr) minmax(0,2fr) auto;gap:2px 18px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--sep);font-size:14px}.saved-row b{font-weight:500}.saved-row>span{color:var(--text-2)}.saved-row .link{border:0;background:none;margin-left:14px;color:var(--text-2);cursor:pointer}.saved-row .link:hover{color:var(--text);text-decoration:underline;text-underline-offset:3px}.saved-form{margin-top:18px}.saved-form h3{font-size:14px;font-weight:500;margin:0 0 10px}.device-buttons{display:flex;gap:10px;margin-top:12px}#deviceStatus:empty,#deviceNote:empty,#setupStatus:empty{display:none}.saved-form input{width:100%}@media(max-width:600px){.saved-row{grid-template-columns:1fr auto}.saved-row>span:nth-child(2){grid-column:1/-1;grid-row:2}}
 .assum{padding-left:16px}@media(min-width:900px){.card>.controls{grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}}
 .detected{color:var(--text-2)}
 .fleet-chip{border:0;background:none;padding:0;color:var(--text)}.fleet-chip b{font-weight:500}.fleet-chip i{font-size:13px}
@@ -136,48 +135,6 @@ __THEME_CONTROL__
 <header class="page-head"><div><h1>Hardware</h1>
 <p>__NOTE__</p>
   __DETECTED_BANNER__</div></header>
-
-<section class="card" id="devices">
-  <h2>Your devices</h2>
-  <p class="note">Save the hardware you own or rent, then pair it with a model setup on Overview.</p>
-  <div class="saved" id="savedList"></div>
-  <button type="button" class="ch-btn" id="newDevice">Add a device</button>
-  <form id="deviceForm" class="saved-form hide">
-    <h3 id="deviceFormTitle">Add a device</h3>
-    <div class="controls">
-      <div class="ctl"><label for="dName">Name</label><input id="dName" maxlength="80" autocomplete="off"></div>
-      <div class="ctl"><label for="dChip">GPU or chip</label><select id="dChip">__DEVICE_OPTIONS__</select></div>
-      <div class="ctl"><label for="dCount">How many</label><input id="dCount" type="number" min="1" max="100000" step="1"></div>
-      <div class="ctl"><label for="dCpu">CPU</label><select id="dCpu"></select></div>
-      <div class="ctl" id="dCpuCountBox"><label for="dCpuCount">How many CPUs</label><input id="dCpuCount" type="number" min="1" max="100000" step="1"></div>
-      <div class="ctl" id="dMemoryBox"><label for="dMemory">Memory, GB</label><input id="dMemory" type="number" min="1" max="4096" step="any"></div>
-    </div>
-    <p class="note" id="deviceNote"></p>
-    <div class="device-buttons"><button type="submit" class="ch-btn">Save device</button><button type="button" class="ch-btn" id="cancelDevice">Cancel</button></div>
-  </form>
-  <p class="note" id="deviceStatus" role="status"></p>
-</section>
-
-<section class="card" id="setups">
-  <h2>Your model setups</h2>
-  <p class="note">Save what you want to run, then pair it with a device on Overview.</p>
-  <div class="saved" id="setupList"></div>
-  <button type="button" class="ch-btn" id="newSetup">Add a model setup</button>
-  <form id="setupForm" class="saved-form hide">
-    <h3 id="setupFormTitle">Add a model setup</h3>
-    <div class="controls">
-      <div class="ctl"><label for="mName">Name</label><input id="mName" maxlength="80" autocomplete="off"></div>
-      <div class="ctl"><label for="mModel">Model</label><select id="mModel">__MODEL_OPTIONS__</select></div>
-      <div class="ctl"><label for="mTask">Task</label><select id="mTask"><option value="training">Training</option><option value="fine_tuning">Fine-tuning</option><option value="inference">Inference</option><option value="evaluation">Evaluation</option></select></div>
-      <div class="ctl"><label for="mTokens">Token budget, millions</label><input id="mTokens" type="number" min="0" step="any"></div>
-      <div class="ctl"><label for="mPrec">Precision</label><select id="mPrec">__PRECISION_OPTIONS__</select></div>
-      <div class="ctl"><label for="mUsed">Accelerators to use</label><input id="mUsed" type="number" min="1" max="100000" step="1" placeholder="All"></div>
-    </div>
-    <p class="note">For training, the token budget is the tokens in your data times the number of passes over it.</p>
-    <div class="device-buttons"><button type="submit" class="ch-btn">Save model setup</button><button type="button" class="ch-btn" id="cancelSetup">Cancel</button></div>
-  </form>
-  <p class="note" id="setupStatus" role="status"></p>
-</section>
 
 <section class="card">
   <h2>Model and device</h2>
@@ -607,76 +564,6 @@ if(loadNode) loadNode.addEventListener("click",function(){
   var value=document.getElementById("customNode").value.trim();
   if(value) goMarket("CAISO",value);
 });
-
-/* Saved devices and model setups. Overview opens this page from a job's pencil
-   with ?editdevice= or ?editsetup=, and saving goes back to that job. */
-function el(id){return document.getElementById(id)}
-function query(){return new URLSearchParams(location.search)}
-function shelf(o){
-  var form=el(o.form),state=el(o.status),items=[],editing=null;
-  function say(text){state.textContent=text}
-  function button(text,action,name){var b=document.createElement("button");b.type="button";b.className="link";b.textContent=text;b.setAttribute("aria-label",text+" "+name);b.addEventListener("click",action);return b}
-  function draw(){el(o.list).replaceChildren.apply(el(o.list),items.map(function(item){
-    var row=document.createElement("div"),name=document.createElement("b"),about=document.createElement("span"),acts=document.createElement("span");
-    row.className="saved-row";name.textContent=item.name;about.textContent=item.description+(item.source==="detected"?". Found on this computer, not saved":item.source==="example"?". Example":"");
-    acts.append(button("Edit",function(){open(item)},item.name));
-    if(item.source==="saved")acts.append(button("Delete",function(){remove(item)},item.name));
-    row.append(name,about,acts);return row}))}
-  async function send(path,body){var response=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}),reply=await response.json();if(!response.ok)throw new Error(reply.error||"That did not work");return reply}
-  async function load(){var response=await fetch(o.path,{cache:"no-store"}),reply=await response.json();if(!response.ok)throw new Error(reply.error);items=reply[o.many];draw()}
-  function open(item){editing=item&&item.source==="saved"?item.id:null;el(o.title).textContent=editing?"Edit "+item.name:"Add a "+o.noun;
-    o.fill(item,!!editing);form.classList.remove("hide");el(o.add).classList.add("hide");say("");form.querySelector("input").focus()}
-  function close(){form.classList.add("hide");el(o.add).classList.remove("hide");editing=null}
-  function back(id){var q=query(),job=q.get("job");if(!job||!q.get("edit"+o.one))return false;var to=new URLSearchParams({market:q.get("market")||"GB",location:q.get("location")||"national"});
-    if(id){to.set("job",job);to.set(o.one,id)}location.href="/?"+to.toString();return true}
-  async function remove(item){if(!confirm("Delete "+item.name+"? Jobs that use it keep their last runtime and power."))return;
-    try{await send(o.path+"/delete",{id:item.id});if(editing===item.id)close();await load();say(item.name+" was deleted.")}catch(error){say(error.message)}}
-  el(o.add).addEventListener("click",function(){open(null)});
-  el(o.cancel).addEventListener("click",function(){if(!back(null))close()});
-  form.addEventListener("submit",async function(event){event.preventDefault();var body=o.read();if(editing)body.id=editing;
-    try{var saved=(await send(o.path,body))[o.one];if(back(saved.id))return;close();await load();say(saved.name+" is saved. You can pick it for a job on Overview.")}catch(error){say(error.message)}});
-  load().then(function(){var wanted=query().get("edit"+o.one);if(!wanted)return;
-    open(items.filter(function(item){return item.id===wanted})[0]||null);form.scrollIntoView({block:"center"})}).catch(function(error){say(error.message)});
-}
-function showOption(select,value,text){if(!Array.from(select.options).some(function(o){return o.value===String(value)})){var option=document.createElement("option");option.value=value;option.textContent=text;select.appendChild(option)}select.value=String(value)}
-
-(function(){
-  var chip=el("dChip"),cpu=el("dCpu"),cpuTouched=false;
-  function builtIn(){return ["SoC","APU"].indexOf(D[chip.value].kind)>=0}
-  function match(){ // the CPU follows the chip when it is built in
-    var d=D[chip.value],fixed=builtIn(),only=d.kind==="CPU",was=cpu.value;cpu.replaceChildren();
-    if(fixed)cpu.add(new Option("Built into the "+d.name,""));else if(only)cpu.add(new Option("This device is a CPU",""));else{cpu.add(new Option("Not included",""));
-      Object.keys(D).filter(function(k){return D[k].kind==="CPU"}).forEach(function(k){cpu.add(new Option(D[k].vendor+" "+D[k].name,k))})}
-    cpu.disabled=fixed||only;cpu.value=Array.from(cpu.options).some(function(o){return o.value===was})?was:"";
-    el("dMemoryBox").classList.toggle("hide",d.kind!=="SoC");counts();preview()}
-  function counts(){el("dCpuCountBox").classList.toggle("hide",!cpu.value);
-    if(!cpuTouched)el("dCpuCount").value=Math.max(1,Math.ceil((Number(el("dCount").value)||1)/4))}
-  function preview(){ // show the device in the figures below
-    var n=Number(el("dCount").value);el("deviceNote").textContent=(builtIn()?"The GPU and CPU are one chip, so they are set together. ":"")+
-      (["GPU","APU","CPU"].indexOf(D[chip.value].kind)>=0?"":"This hardware has no power limit setting, so Overview changes only when it runs.");
-    if(!Number.isInteger(n)||n<1)return;S.device=chip.value;S.count=n;el("device").value=chip.value;showOption(el("count"),n,n.toLocaleString("en-GB"));render()}
-  chip.addEventListener("change",function(){el("dMemory").value=D[chip.value].mem;match()});
-  cpu.addEventListener("change",counts);el("dCpuCount").addEventListener("input",function(){cpuTouched=true});
-  el("dCount").addEventListener("input",function(){counts();preview()});
-  shelf({form:"deviceForm",status:"deviceStatus",list:"savedList",title:"deviceFormTitle",add:"newDevice",cancel:"cancelDevice",path:"/api/v1/devices",many:"devices",one:"device",noun:"device",
-    fill:function(d,saved){cpuTouched=!!(saved&&d.cpu);el("dName").value=d&&d.source!=="example"?d.name:"";chip.value=d?d.accelerator:S.device;el("dCount").value=d?d.count:1;
-      el("dMemory").value=d&&d.memory_gb||D[chip.value].mem;el("dCpuCount").value=d&&d.cpu_count||1;match();if(d&&d.cpu){cpu.value=d.cpu;counts()}},
-    read:function(){var body={name:el("dName").value,accelerator:chip.value,count:Number(el("dCount").value),cpu:cpu.value||null};
-      if(cpu.value)body.cpu_count=Number(el("dCpuCount").value);if(D[chip.value].kind==="SoC")body.memory_gb=Number(el("dMemory").value);return body}});
-})();
-(function(){
-  var custom=el("mModel").querySelector('[value="__custom__"]');if(custom)custom.parentNode.remove();
-  function preview(){ // show the setup in the figures below, on the device already there
-    var tokens=Number(el("mTokens").value)*1e6;S.model=el("mModel").value;el("model").value=S.model;S.prec=el("mPrec").value;el("prec").value=S.prec;
-    document.querySelectorAll(".custom-only").forEach(function(x){x.classList.add("hide")});
-    if(tokens>0){S.tokens=tokens;showOption(el("tokens"),tokens,nf(tokens/1e6,tokens%1e6?2:0)+"M")}
-    var task=["training","fine_tuning"].indexOf(el("mTask").value)>=0?"training":"inference";document.querySelector('#task [data-t="'+task+'"]').click()}
-  ["mModel","mTask","mPrec"].forEach(function(id){el(id).addEventListener("change",preview)});el("mTokens").addEventListener("input",preview);
-  shelf({form:"setupForm",status:"setupStatus",list:"setupList",title:"setupFormTitle",add:"newSetup",cancel:"cancelSetup",path:"/api/v1/model-setups",many:"setups",one:"setup",noun:"model setup",
-    fill:function(m){el("mName").value=m&&m.source!=="example"?m.name:"";el("mModel").value=m?m.model:MODELS[S.model]?S.model:"llama31-8b";el("mTask").value=m?m.task:S.task;
-      el("mTokens").value=(m?m.tokens:S.tokens)/1e6;el("mPrec").value=m?m.precision:S.prec;el("mUsed").value=m&&m.accelerators||"";preview()},
-    read:function(){return{name:el("mName").value,model:el("mModel").value,task:el("mTask").value,tokens:Number(el("mTokens").value)*1e6,precision:el("mPrec").value,accelerators:el("mUsed").value===""?null:Number(el("mUsed").value)}}});
-})();
 
 function installSites(next){
   var keys=next&&typeof next==="object"?Object.keys(next):[];if(!keys.length)return false;

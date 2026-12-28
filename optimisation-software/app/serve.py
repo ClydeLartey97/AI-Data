@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import html
+import io
 import json
 import os
 import threading
@@ -29,14 +30,14 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import urlopen
 
-from app import (api, control, dashboard, decisions, planner, simulator, site,
+from app import (api, components, control, dashboard, decisions, planner, simulator, site,
                  workloads)
 from app.markets import load_market, summarise_market
 from core import backfill
 from core import (audit_store, energy, evidence_store, objectives,
                   pilot_report, site_profile, workload_types)
 from core.grid import Job
-from hardware import saved as saved_devices
+from hardware import dataset_file, saved as saved_devices
 from hardware.providers import LocalDetector, RedfishFleetProvider
 from hardware.calibration import load_profiles
 from hardware import apple_benchmark, inventory_store, scan as hardware_scan, telemetry
@@ -63,8 +64,8 @@ def _devices() -> list[saved_devices.SavedDevice]:
 
 
 def _change_saved(path: str, payload) -> tuple[dict, int]:
-    """Save, delete or try a device or model setup. Returns the reply and its
-    status."""
+    """Save, delete or try something saved on the Components page. Returns the
+    reply and its status."""
     if not isinstance(payload, dict):
         raise ValueError("the request must be an object")
     if path.endswith("/estimate"):
@@ -79,22 +80,61 @@ def _change_saved(path: str, payload) -> tuple[dict, int]:
 
         device = pick(devices, "device_id", "device")
         setup = pick(setups, "setup_id", "model setup")
+        data = pick(saved_devices.available_datasets(), "dataset_id", "dataset")
         try:
-            result, problem = saved_devices.estimate(device, setup), None
+            result, problem = saved_devices.estimate(device, setup, data), None
         except saved_devices.DeviceError as exc:
             result, problem = None, str(exc)
         return {
             "api_version": api.API_VERSION,
-            "fits": saved_devices.pairings(device, devices, setup, setups),
+            "fits": saved_devices.pairings(device, devices, setup, setups,
+                                           data),
             "estimate": result, "problem": problem,
         }, 200
-    is_setup = path.startswith("/api/v1/model-setups")
-    shelf = saved_devices.SETUPS if is_setup else saved_devices.DEVICES
-    if path.endswith("/delete"):
+    base = path.removesuffix("/delete")
+    shelf, one, _, _ = _SHELVES[base]
+    if path != base:
         shelf.delete(payload.get("id"))
         return {"api_version": api.API_VERSION, "deleted": True}, 200
-    return {"api_version": api.API_VERSION,
-            "setup" if is_setup else "device": shelf.save(payload).public()}, 201
+    return {"api_version": api.API_VERSION, one: shelf.save(payload).public()}, 201
+
+
+#: Each kind of saved thing: where it is kept, its name in a reply for one and
+#: for many, and what lists them.
+_SHELVES = {
+    "/api/v1/devices": (saved_devices.DEVICES, "device", "devices", _devices),
+    "/api/v1/model-setups": (saved_devices.SETUPS, "setup", "setups",
+                             saved_devices.available_setups),
+    "/api/v1/datasets": (saved_devices.DATASETS, "dataset", "datasets",
+                         saved_devices.available_datasets),
+}
+
+
+class _Body(io.RawIOBase):
+    """The body of one request, which ends where its length says."""
+
+    def __init__(self, stream, size: int) -> None:
+        self._stream, self._left = stream, max(0, size)
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, buffer) -> int:
+        wanted = min(len(buffer), self._left)
+        data = self._stream.read1(wanted) if wanted else b""
+        if wanted and not data:
+            raise ConnectionError("the file stopped arriving")
+        buffer[:len(data)] = data
+        self._left -= len(data)
+        return len(data)
+
+    def finish(self) -> None:
+        """Read past whatever is left."""
+        while self._left:
+            data = self._stream.read1(min(1 << 20, self._left))
+            if not data:
+                return
+            self._left -= len(data)
 
 
 def _site_profile_path() -> Path:
@@ -466,21 +506,12 @@ def make_handler(days: int, job: Job, cache: _Cache, sim_cache: _Cache,
                 except ValueError as exc:
                     self._send_json({"error": str(exc)}, 400)
                 return
-            if path == "/api/v1/model-setups":
+            if path in _SHELVES:
+                _, _, many, listed = _SHELVES[path]
                 try:
                     self._send_json({
                         "api_version": api.API_VERSION,
-                        "setups": [setup.public() for setup in
-                                   saved_devices.available_setups()],
-                    })
-                except saved_devices.DeviceError as exc:
-                    self._send_json({"error": str(exc)}, 422)
-                return
-            if path == "/api/v1/devices":
-                try:
-                    self._send_json({
-                        "api_version": api.API_VERSION,
-                        "devices": [device.public() for device in _devices()],
+                        many: [item.public() for item in listed()],
                     })
                 except saved_devices.DeviceError as exc:
                     self._send_json({"error": str(exc)}, 422)
@@ -590,6 +621,7 @@ def make_handler(days: int, job: Job, cache: _Cache, sim_cache: _Cache,
                 return
             if path not in ("/", "/index.html", "/operations", "/grid",
                             "/simulator", "/planner", "/workloads", "/decisions",
+                            "/components",
                             "/site", "/api/v1/market"):
                 self.send_error(404, "Not found")
                 return
@@ -645,6 +677,8 @@ def make_handler(days: int, job: Job, cache: _Cache, sim_cache: _Cache,
                     html, cached = site.render(), True
                 elif path == "/decisions":
                     html, cached = decisions.render(), True
+                elif path == "/components":
+                    html, cached = components.render(market, location), True
                 elif path in ("/", "/index.html", "/operations", "/workloads"):
                     html, cached = planner_cache.get(
                         build_workloads, "workloads:" + market_cache_key
@@ -665,6 +699,35 @@ def make_handler(days: int, job: Job, cache: _Cache, sim_cache: _Cache,
             self._send(body, status, "text/html; charset=utf-8")
             print(f"  {path} -> {status} ({'cached' if cached else 'rebuilt from market data'})")
 
+        def _measure_dataset(self, query: str) -> None:
+            """Count a dataset file as it arrives, however large it is."""
+            if not control.same_site(self.headers.get("Host"),
+                                     self.headers.get("Origin")):
+                self.close_connection = True
+                self._send_json({"error": "request refused"}, 403)
+                return
+            try:
+                size = int(self.headers.get("Content-Length", ""))
+            except ValueError:
+                self.close_connection = True
+                self._send_json({"error": "invalid Content-Length"}, 400)
+                return
+            body = _Body(self.rfile, size)
+            try:
+                name = parse_qs(query).get("name", [""])[0]
+                reply, status = {
+                    "api_version": api.API_VERSION,
+                    **dataset_file.measure(io.BufferedReader(body, 1 << 20),
+                                           name, size)}, 200
+            except dataset_file.DatasetFileError as exc:
+                reply, status = {"error": str(exc)}, 422
+            except ConnectionError:  # the page was closed or changed file
+                self.close_connection = True
+                return
+            # A browser only reads the reply once the whole file is sent.
+            body.finish()
+            self._send_json(reply, status)
+
         def do_POST(self):  # noqa: N802 - stdlib naming
             request = urlsplit(self.path)
             path = request.path.rstrip("/") or "/"
@@ -675,15 +738,17 @@ def make_handler(days: int, job: Job, cache: _Cache, sim_cache: _Cache,
             is_evidence_probe = path == "/api/v1/evidence/probe"
             is_inventory_refresh = path == "/api/v1/inventory/refresh"
             is_site_profile = path == "/api/v1/site-profile"
-            is_device = path in ("/api/v1/devices", "/api/v1/devices/delete",
-                                 "/api/v1/devices/estimate", "/api/v1/model-setups",
-                                 "/api/v1/model-setups/delete")
+            is_saved = (path.removesuffix("/delete") in _SHELVES
+                        or path == "/api/v1/devices/estimate")
             is_control = path in control.CHANGES
+            if path == "/api/v1/datasets/measure":
+                self._measure_dataset(request.query)
+                return
             if (path != "/api/v1/plan" and not is_portfolio
                     and not is_score and not is_evidence
                     and not is_evidence_probe and not is_inventory_refresh
                     and not is_site_profile and not is_control
-                    and not is_device):
+                    and not is_saved):
                 self.send_error(404, "Not found")
                 return
             if is_control and not control.same_site(
@@ -710,7 +775,7 @@ def make_handler(days: int, job: Job, cache: _Cache, sim_cache: _Cache,
                         raise ValueError("the request must be an object")
                     self._send_json(control.CHANGES[path](payload), 201)
                     return
-                if is_device:
+                if is_saved:
                     self._send_json(*_change_saved(path, payload))
                     return
                 if is_inventory_refresh:

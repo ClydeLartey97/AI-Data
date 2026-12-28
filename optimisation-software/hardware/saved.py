@@ -1,12 +1,13 @@
-"""Devices and model setups the user has saved, and what a job takes when one
-of each is paired.
+"""What a job is made of: a model setup, a dataset and a device, each saved on
+the Components page. Together they give the job's time, power and stages.
 
 A device is an accelerator from the catalogue, how many there are, and the CPU
 beside them. Chips such as the M5 Max have the CPU built in, so it cannot be
 chosen separately and its power is already counted.
 
-A model setup is what to run: the model, the task, the token budget, the
-precision, and how many of the device's accelerators to use.
+A model setup holds the training parameters: the model, the method, the passes
+over the data, the batch size and so on. A dataset is only described by its
+size, because what is in it hardly changes the electricity used.
 """
 from __future__ import annotations
 
@@ -88,11 +89,28 @@ class SavedDevice:
                 "power_limit_supported": self.chip.kind in POWER_LIMITED}
 
 
-#: What a job's run mode means for the estimate.
-TASKS = {"training": "training", "fine_tuning": "training",
-         "inference": "inference", "evaluation": "inference"}
-TASK_NAMES = {"training": "training", "fine_tuning": "fine-tuning",
-              "inference": "inference", "evaluation": "evaluation"}
+#: The part of each parameter's arithmetic a method needs, against training
+#: from scratch: 2 parts forward, 2 parts back through the layers and 2 parts
+#: for the weights' own gradients. LoRA skips the last, because the model's
+#: own weights are fixed. Testing only goes forward.
+METHODS = {"training": 1.0, "fine_tuning": 1.0, "lora": 4 / 6,
+           "inference": None, "evaluation": None}
+METHOD_NAMES = {"training": "training from scratch",
+                "fine_tuning": "full fine-tuning", "lora": "LoRA fine-tuning",
+                "inference": "inference", "evaluation": "evaluation"}
+TEST_PART = 2 / 6
+#: LoRA's added weights, as a share of the model's. ESTIMATED.
+LORA_SHARE = 0.01
+#: Bytes for each trained parameter: its weight, gradient and optimiser state.
+TRAINED_BYTES = 16
+#: Memory kept spare for a training step, unless the batch needs more.
+SPARE = 0.2
+#: Rounds of testing shown as stages of their own.
+MOST_ROUNDS = 20
+#: Loading before the first step, as a share of the run, and the power each
+#: stage uses against training. ESTIMATED, as in core/sections.py.
+LOADING_SHARE = 0.05
+LOADING_POWER, TESTING_POWER = 0.35, 0.6
 
 
 @dataclass(frozen=True)
@@ -100,26 +118,64 @@ class ModelSetup:
     id: str
     name: str
     model: str
-    task: str
-    tokens: float
+    method: str
+    passes: int = 1
+    batch_size: int = 8
+    sequence_length: int = 2048
     precision: str = "bf16"
     #: Accelerators the job uses. None uses every one the device has.
     accelerators: int | None = None
+    #: What the model should learn, in the user's words. Not used in the sums.
+    goal: str = ""
     #: "saved" or "example".
     source: str = "saved"
 
     @property
+    def trains(self) -> bool:
+        return METHODS[self.method] is not None
+
+    @property
     def description(self) -> str:
-        used = ("all accelerators" if self.accelerators is None else
-                f"{self.accelerators:,} accelerator"
-                + ("" if self.accelerators == 1 else "s"))
-        return (f"{models.CATALOGUE[self.model].name}, {TASK_NAMES[self.task]}, "
-                f"{self.tokens / 1e6:,.6g} million tokens, {self.precision}, {used}")
+        parts = [models.CATALOGUE[self.model].name, METHOD_NAMES[self.method],
+                 f"{self.passes:,} pass" + ("" if self.passes == 1 else "es")]
+        if self.accelerators is not None:
+            parts.append(f"{self.accelerators:,} accelerator"
+                         + ("" if self.accelerators == 1 else "s"))
+        return ", ".join(parts)
 
     def stored(self) -> dict:
-        return {"id": self.id, "name": self.name, "model": self.model,
-                "task": self.task, "tokens": self.tokens,
-                "precision": self.precision, "accelerators": self.accelerators}
+        return {key: getattr(self, key) for key in (
+            "id", "name", "model", "method", "passes", "batch_size",
+            "sequence_length", "precision", "accelerators", "goal")}
+
+    def public(self) -> dict:
+        return {**self.stored(), "source": self.source,
+                "description": self.description}
+
+
+@dataclass(frozen=True)
+class Dataset:
+    id: str
+    name: str
+    examples: int
+    #: Average length of one example.
+    tokens_each: float
+    #: Share held back from training to test the model after each pass.
+    test_share: float = 0.05
+    note: str = ""
+    #: The file it was counted from, if there was one.
+    file: str = ""
+    source: str = "saved"
+
+    @property
+    def description(self) -> str:
+        return (f"{self.examples:,} examples, about {self.tokens_each:,.6g} "
+                "tokens each")
+
+    def stored(self) -> dict:
+        return {key: getattr(self, key) for key in (
+            "id", "name", "examples", "tokens_each", "test_share", "note",
+            "file")}
 
     def public(self) -> dict:
         return {**self.stored(), "source": self.source,
@@ -128,21 +184,39 @@ class ModelSetup:
 
 EXAMPLE_SETUPS = (
     ModelSetup("example", "Example training run", "llama31-8b", "training",
-               15e9, source="example"),
-    ModelSetup("example-small", "Small training run", "qwen25-0.5b", "training",
-               50e6, source="example"),
+               passes=1, batch_size=64, source="example"),
+    ModelSetup("example-small", "Music fine-tune", "qwen25-0.5b", "lora",
+               passes=3, sequence_length=512,
+               goal="Describe a piece of music in words", source="example"),
+)
+EXAMPLE_DATASETS = (
+    Dataset("example", "Example text collection", 15_000_000, 1000, 0.01,
+            "Made up for the example job.", source="example"),
+    # 5,521 is from the dataset's own page. The length has not been counted.
+    Dataset("example-music", "MusicCaps", 5521, 100, 0.05,
+            "Music described in words, published by Google under CC BY-SA 4.0. "
+            "The length is an estimate.", source="example"),
 )
 #: Used by the example job until a device is chosen.
 EXAMPLE = SavedDevice("example", "Example GPU cluster", "h100-sxm", 64,
                       "epyc-9754", 16, source="example")
 
 
-def _whole(raw: dict, key: str, label: str, default: int) -> int:
+def _whole(raw: dict, key: str, label: str, default: int,
+           most: int = MOST_CHIPS) -> int:
     value = raw.get(key, default)
     if (isinstance(value, bool) or not isinstance(value, int)
-            or not 1 <= value <= MOST_CHIPS):
-        raise DeviceError(f"{label} must be a whole number from 1 to {MOST_CHIPS:,}")
+            or not 1 <= value <= most):
+        raise DeviceError(f"{label} must be a whole number from 1 to {most:,}")
     return value
+
+
+def _text(raw: dict, key: str, label: str) -> str:
+    value = raw.get(key)
+    value = "" if value is None else value
+    if not isinstance(value, str) or len(value) > 200:
+        raise DeviceError(f"{label} must be up to 200 characters")
+    return value.strip()
 
 
 def _name(raw: dict, noun: str) -> str:
@@ -156,21 +230,44 @@ def parse_setup(raw: dict, setup_id: str) -> ModelSetup:
     if not isinstance(raw, dict):
         raise DeviceError("a model setup must be an object")
     name = _name(raw, "model setup")
-    model, task, precision = (raw.get(key) for key in ("model", "task", "precision"))
+    model, method, precision = (raw.get(key) for key in
+                                ("model", "method", "precision"))
     if not isinstance(model, str) or model not in models.CATALOGUE:
         raise DeviceError("choose the model from the list")
-    if not isinstance(task, str) or task not in TASKS:
-        raise DeviceError("choose the task from the list")
+    if not isinstance(method, str) or method not in METHODS:
+        raise DeviceError("choose the method from the list")
     if not isinstance(precision, str) or precision not in models.BYTES_PER_PARAM:
         raise DeviceError("choose the precision from the list")
-    tokens = raw.get("tokens")
-    if (isinstance(tokens, bool) or not isinstance(tokens, (int, float))
-            or not math.isfinite(tokens) or not 0 < tokens <= 1e18):
-        raise DeviceError("the token budget must be above 0")
     used = raw.get("accelerators")
     if used is not None:
         used = _whole(raw, "accelerators", "the number of accelerators", 1)
-    return ModelSetup(setup_id, name, model, task, tokens, precision, used)
+    return ModelSetup(
+        setup_id, name, model, method,
+        _whole(raw, "passes", "the number of passes", 1, 10_000),
+        _whole(raw, "batch_size", "the batch size", 8, 1_000_000),
+        _whole(raw, "sequence_length", "the longest example", 2048, 10_000_000),
+        precision, used, _text(raw, "goal", "what it should learn"))
+
+
+def parse_dataset(raw: dict, dataset_id: str) -> Dataset:
+    if not isinstance(raw, dict):
+        raise DeviceError("a dataset must be an object")
+
+    def number(key: str, label: str, low: float, high: float, default=None):
+        value = raw.get(key, default)
+        if (isinstance(value, bool) or not isinstance(value, (int, float))
+                or not math.isfinite(value) or not low <= value <= high):
+            raise DeviceError(f"{label} must be from {low:g} to {high:,.0f}"
+                              if high >= 1 else
+                              f"{label} must be from {low:.0%} to {high:.0%}")
+        return value
+
+    return Dataset(
+        dataset_id, _name(raw, "dataset"),
+        _whole(raw, "examples", "the number of examples", 0, 10**12),
+        number("tokens_each", "the average length", 1, 1e7),
+        number("test_share", "the share held back", 0, 0.5, 0.05),
+        _text(raw, "note", "the note"), _text(raw, "file", "the file name"))
 
 
 def parse(raw: dict, device_id: str) -> SavedDevice:
@@ -261,6 +358,12 @@ class Shelf:
 
 DEVICES = Shelf("device", "devices", "SAVED_DEVICES", parse)
 SETUPS = Shelf("model setup", "model-setups", "SAVED_MODEL_SETUPS", parse_setup)
+DATASETS = Shelf("dataset", "datasets", "SAVED_DATASETS", parse_dataset)
+
+
+def available_datasets() -> list[Dataset]:
+    """Saved datasets, then the examples."""
+    return [*DATASETS.load(), *EXAMPLE_DATASETS]
 
 
 def available_setups() -> list[ModelSetup]:
@@ -293,22 +396,86 @@ def _used(device: SavedDevice, setup: ModelSetup) -> int:
     return used
 
 
-def estimate(device: SavedDevice, setup: ModelSetup) -> dict:
-    """How long a model setup takes on this device and the power it draws.
-    Accelerators the setup leaves free, and their share of the CPU, are not
-    counted."""
+def _memory_gb(setup: ModelSetup, length: float) -> float:
+    """Memory to train: the model, what is being trained, and one batch."""
+    model = setup.model
+    params = models.CATALOGUE[model].params_b
+    if setup.method == "lora":
+        held = params * (models.BYTES_PER_PARAM[setup.precision]
+                         + LORA_SHARE * TRAINED_BYTES)
+    else:
+        held = params * TRAINED_BYTES
+    # One saved layer input for each token in the batch, at two bytes a value.
+    shape = models.architecture_for(model, params)
+    batch = setup.batch_size * length * shape.layers * shape.hidden * 2 / 1e9
+    return held + max(SPARE * held, batch)
+
+
+def _stages(rounds: int, passes: int, train: float, test: float) -> list[dict]:
+    """Loading, then training and testing in turn, for the section planner."""
+    curve = {"power_profile": "mixed"}
+    stages = [{"label": "loading", "share": LOADING_SHARE,
+               "coefficient": LOADING_POWER, **curve}]
+    whole = (1 - LOADING_SHARE) / (train + test)
+    for number in range(1, rounds + 1):
+        name = (f"pass {number}" if rounds == passes else
+                f"part {number} of {rounds}")
+        stages.append({"label": f"training, {name}",
+                       "share": whole * train / rounds, "coefficient": 1.0})
+        if test:
+            stages.append({"label": f"testing, {name}",
+                           "share": whole * test / rounds,
+                           "coefficient": TESTING_POWER, **curve})
+    return stages
+
+
+def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset) -> dict:
+    """How long this setup takes on this data and device, the power it draws
+    and the stages it goes through. Accelerators the setup leaves free, and
+    their share of the CPU, are not counted."""
     used = _used(device, setup)
+    # Longer examples are cut to the sequence length.
+    length = min(data.tokens_each, setup.sequence_length)
+    tokens = data.examples * length * setup.passes
+    part = METHODS[setup.method]
+    train = test = 0.0
+    work, stages, rounds = tokens, None, 0
+    if setup.trains:
+        rounds = min(setup.passes, MOST_ROUNDS)
+        train = tokens * (1 - data.test_share) * part
+        # Tested once a round, which is every pass unless there are many.
+        test = data.examples * length * data.test_share * rounds * TEST_PART
+        work = train + test
+        stages = _stages(rounds, setup.passes, train, test)
     result = estimate_device(
-        WorkloadSpec(model_key=setup.model, task=TASKS[setup.task],
-                     precision=setup.precision, tokens=setup.tokens,
-                     accelerator_count=used), device.chip)
+        WorkloadSpec(model_key=setup.model,
+                     task="training" if setup.trains else "inference",
+                     precision=setup.precision, tokens=work,
+                     accelerator_count=used, batch_size=setup.batch_size,
+                     context_length=setup.sequence_length), device.chip)
+    needed = (_memory_gb(setup, length) if setup.trains
+              else result.memory_required_gb)
     cpu_power = device.cpu_power_kw * used / device.count
-    notes = list(result.assumptions)
-    if device.cpu:
-        notes.append(f"CPU at {HOST_CPU_LOAD:.0%} of its working range")
+    held = round(data.examples * data.test_share)
+    summary = (f"{tokens / 1e6:,.3g} million tokens" if tokens < 1e9 else
+               f"{tokens / 1e9:,.3g} billion tokens")
+    summary += f": {data.examples:,} examples"
+    if setup.passes > 1:
+        summary += f", {setup.passes:,} passes"
+    if setup.trains and held:
+        summary += f", tested on {held:,} of them " + (
+            "at the end" if rounds == 1 else
+            "after each pass" if rounds == setup.passes else f"{rounds} times")
+    if data.tokens_each > setup.sequence_length:
+        summary += f", each cut to {setup.sequence_length:,} tokens"
     return {
         "device_id": device.id,
         "setup": setup.stored(),
+        "data": data.stored(),
+        "run_mode": "fine_tuning" if setup.method == "lora" else setup.method,
+        "tokens": tokens,
+        "summary": summary + ".",
+        "section_profile": stages,
         "accelerators_used": used,
         "hardware": device.description + (
             "" if used == device.count else f", using {used:,}"),
@@ -316,21 +483,21 @@ def estimate(device: SavedDevice, setup: ModelSetup) -> dict:
         "runtime_hours": result.runtime_hours,
         "it_power_kw": result.it_power_kw + cpu_power,
         "cpu_power_kw": cpu_power,
-        "memory_required_gb": result.memory_required_gb,
+        "memory_required_gb": needed,
         "memory_available_gb": result.memory_available_gb,
-        "fits": result.memory_ok,
+        "fits": needed <= result.memory_available_gb,
         "power_limit_supported": device.chip.kind in POWER_LIMITED,
         "provenance": result.provenance,
-        "assumptions": notes,
     }
 
 
 def pairings(device: SavedDevice, devices: list[SavedDevice],
-             setup: ModelSetup, setups: list[ModelSetup]) -> dict:
+             setup: ModelSetup, setups: list[ModelSetup],
+             data: Dataset) -> dict:
     """The setups that fit this device, and the devices that fit this setup."""
     def fits(on: SavedDevice, run: ModelSetup) -> bool:
         try:
-            return estimate(on, run)["fits"]
+            return estimate(on, run, data)["fits"]
         except DeviceError:
             return False
 

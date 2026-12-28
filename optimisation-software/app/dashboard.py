@@ -272,6 +272,7 @@ def render(series: list[GridDataPoint], job: Job, market: str, currency: str,
         "overview": operations_href,
         "plan": planner_href,
         "hardware": simulator_href,
+        "components": simulator_href.replace("/simulator", "/components"),
         "energy": grid_view_href,
     })
 

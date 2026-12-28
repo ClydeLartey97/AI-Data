@@ -391,32 +391,58 @@ rate limits, a production audit store, encrypted secrets, execution policy and n
 hardening. Binding this development server to a public interface is not a
 substitute for those controls.
 
-## Saved devices and model setups
+## Saved devices, model setups and datasets
 
-A job on Overview pairs one device with one model setup. Both are saved on the
-Hardware page and kept in `data/devices.json` and `data/model-setups.json`, or
-the files named by `SAVED_DEVICES` and `SAVED_MODEL_SETUPS`. Neither is
-committed.
+A job on Overview is one model setup, one dataset and one device. All three are
+saved on the Components page and kept in `data/devices.json`,
+`data/model-setups.json` and `data/datasets.json`, or the files named by
+`SAVED_DEVICES`, `SAVED_MODEL_SETUPS` and `SAVED_DATASETS`. None is committed.
 
 | Request | What it does |
 |---|---|
 | `GET /api/v1/devices` | Lists saved devices, then this computer, then the example |
 | `GET /api/v1/model-setups` | Lists saved model setups, then the examples |
-| `POST` to either | Saves one. With `id` it changes that one |
-| `POST /api/v1/devices/delete`, `POST /api/v1/model-setups/delete` | Deletes the one with this `id` |
-| `POST /api/v1/devices/estimate` | Gives the runtime, power and memory for a pair, from `device_id` and `setup_id` |
+| `GET /api/v1/datasets` | Lists saved datasets, then the examples |
+| `POST` to any of these | Saves one. With `id` it changes that one |
+| `POST` to any of these with `/delete` added | Deletes the one with this `id` |
+| `POST /api/v1/datasets/measure?name=` | Counts a dataset file sent as the request body |
+| `POST /api/v1/devices/estimate` | Gives the runtime, power, memory and stages of a job, from `device_id`, `setup_id` and `dataset_id` |
 
 A device has a `name`, an `accelerator` (a catalogue key), a `count`, and
 optionally a `cpu` and `cpu_count`. Chips with the CPU built in ignore `cpu`.
 Apple chips also take `memory_gb`.
 
-A model setup has a `name`, a `model`, a `task` (`training`, `fine_tuning`,
-`inference` or `evaluation`), `tokens`, a `precision`, and optionally
-`accelerators`, the number of the device's accelerators to use. Without it the
-job uses all of them. Accelerators left free are not counted.
+A model setup has a `name`, a `model`, a `method` (`training`, `fine_tuning`,
+`lora`, `inference` or `evaluation`) and a `precision`. It can also have
+`passes`, `batch_size`, `sequence_length`, `accelerators` (how many of the
+device's accelerators to use, all of them if left out) and `goal`, a note that
+does not change the figures.
 
-The estimate uses the same formula as Plan work. A separate CPU is added at 30%
-of its working range, which is an assumption. It adds power but does not change
-the runtime. `fits` lists the setups that fit this device and the devices that
-fit this setup. If the pair cannot run, `estimate` is null and `problem` says
-why.
+A dataset has a `name`, the number of `examples`, the average `tokens_each`,
+and optionally `test_share` (0 to 0.5, held back for testing), a `note` and the
+name of the `file` it was counted from.
+
+`datasets/measure` reads CSV, TSV, JSONL, JSON, TXT and Parquet, and gives the
+number of `examples` and the estimated `tokens` in each column. `use` marks the
+columns that look like text. Tokens are estimated at four bytes each. The true
+number depends on the model's tokenizer. The file is counted by the program on
+this computer and is not kept. Parquet needs `pyarrow`
+(`pip install -e ".[parquet]"`).
+
+### How a job is worked out
+
+- Tokens are examples x length x passes. Examples longer than the sequence
+  length are cut to it.
+- Training uses the same formula as Plan work. LoRA is counted as two thirds of
+  that work, and testing as one third for each token.
+- Testing runs after each pass, or 20 times if there are more than 20 passes.
+- Training memory is 16 bytes for each trained parameter. LoRA is counted as
+  the model itself plus 1% of its parameters being trained. The larger of 20%
+  or the batch's layer inputs is added.
+- `section_profile` lists the stages: loading, then training and testing in
+  turn. Loading time, and the power of loading and testing, are estimates.
+- A separate CPU is added at 30% of its working range, which is an assumption.
+  It adds power but does not change the runtime.
+
+`fits` lists the setups that fit this device and the devices that fit this
+setup. If the job cannot run, `estimate` is null and `problem` says why.

@@ -56,6 +56,7 @@ def _job_card(job: dict, index: int) -> str:
     return template.fill(_JOB_CARD, {
         "__JOB_ID__": html.escape(job['id']),
         "__DEVICE__": html.escape(job.get('device', '')),
+        "__DATASET__": html.escape(job.get('dataset', 'example')),
         "__SETUP__": html.escape(job.get('setup', 'example')),
         "__STAGE_NAME__": html.escape(job['stage_name']),
         "__RUNTIME__": job['runtime'],
@@ -109,7 +110,8 @@ def render(context: MarketContext) -> str:
         "model_version": "scenario-1", "memory_available": 8.0,
         "pue": 1.0, "deadline": 24,
     }
-    example = saved.estimate(saved.EXAMPLE, saved.EXAMPLE_SETUPS[0])
+    example = saved.estimate(saved.EXAMPLE, saved.EXAMPLE_SETUPS[0],
+                             saved.EXAMPLE_DATASETS[0])
     templates = {
         "training": [
             {**common, "id": "training-run", "workflow_id": "training-run",
@@ -118,8 +120,9 @@ def render(context: MarketContext) -> str:
              "run_mode": "training", "model_id": "llama31-8b",
              "precision": "bf16", "compute_unit": "gpu",
              "device": example["device_id"], "setup": example["setup"]["id"],
+             "dataset": example["data"]["id"],
              "hardware": example["hardware"],
-             "amount": 15e9, "unit": "tokens",
+             "amount": example["tokens"], "unit": "tokens",
              "runtime": float(f"{example['runtime_hours']:.6g}"),
              "power": float(f"{example['it_power_kw']:.6g}"), "quality": 0.92,
              "memory_required": example["memory_required_gb"],
@@ -243,6 +246,7 @@ def render(context: MarketContext) -> str:
     shared = urlencode({"market": context.market_key, "location": context.location_key})
     navigation = product_nav("overview", {
         "overview": f"/?{shared}",
+        "components": f"/components?{shared}",
         "plan": f"/planner?{shared}",
         "hardware": f"/simulator?{shared}",
         "energy": f"/grid?{shared}",

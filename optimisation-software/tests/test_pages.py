@@ -237,6 +237,7 @@ def test_pages_are_linked_and_compact_panels_are_expandable():
         assert ">Overview</a>" in page
         assert ">Plan work</a>" in page
         assert ">Hardware</a>" in page
+        assert ">Components</a>" in page
         assert ">Energy</a>" in page
         assert 'href="/simulator"' in page or 'href="/simulator?' in page
         assert 'href="/planner"' in page or 'href="/planner?' in page
@@ -449,7 +450,21 @@ def test_every_page_reserves_space_for_the_appearance_control():
 def test_every_page_template_uses_the_shared_top_bar():
     from app import template
     for name in ("dashboard", "planner", "simulator", "workloads", "site", "decisions",
-                 "control"):
+                 "control", "components"):
         page = template.load(f"{name}.html")
         assert page.count('<header class="top-bar">') == 1, name
         assert "product-name" not in page, name
+
+
+def test_components_page_holds_the_three_parts_and_hardware_does_not():
+    from app import components
+    from app.simulator import device_specs, model_specs, render as render_simulator
+    page = components.render("CAISO", "sp15")
+    assert 'href="/?market=CAISO&amp;location=sp15"' in page
+    hardware = render_simulator(device_specs(), model_specs(), {"ok": False}, {})
+    for form in ("dataForm", "setupForm", "deviceForm"):
+        assert page.count(f'id="{form}"') == 1
+        assert form not in hardware
+    for block in re.findall(r"<script>(.*?)</script>", page, re.S):
+        ok, error = _check_js(block)
+        assert ok, error
