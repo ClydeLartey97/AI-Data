@@ -48,7 +48,7 @@ class _Count:
         total[2] += spaced
 
     def text(self, name: str, value) -> None:
-        text = _words(value)
+        text = words(value)
         self.add(name, len(text.encode("utf-8", "replace")), bool(text),
                  " " in text.strip())
 
@@ -74,16 +74,16 @@ class _Count:
             for name, (size, _, _) in self.columns.items()]}
 
 
-def _words(value) -> str:
+def words(value) -> str:
     """The text in a value, including text inside lists such as chat messages."""
     if value is None or isinstance(value, (bytes, bytearray)):
         return ""
     if isinstance(value, str):
         return value
     if isinstance(value, dict):
-        return "\n".join(filter(None, map(_words, value.values())))
+        return "\n".join(filter(None, map(words, value.values())))
     if isinstance(value, (list, tuple)):
-        return "\n".join(filter(None, map(_words, value)))
+        return "\n".join(filter(None, map(words, value)))
     return str(value)
 
 

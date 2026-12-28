@@ -37,7 +37,7 @@ Repository = "https://github.com/ClydeLartey97/AI-Data"
 
 [tool.setuptools]
 packages = ["adapters", "adapters.gb_sources", "adapters.gb_sources.elexon",
-            "app", "control", "core", "hardware"]
+            "app", "control", "core", "hardware", "training"]
 
 [tool.setuptools.package-data]
 app = ["templates/*"]

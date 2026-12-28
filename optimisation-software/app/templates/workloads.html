@@ -201,6 +201,7 @@ __PANEL_CSS____THEME_CSS__
 .view-switch button{border:0;border-bottom:1px solid transparent;border-radius:0!important;background:none;padding:3px 0;font-size:13px;color:var(--text-2)}
 .view-switch button[aria-pressed="true"]{color:var(--text);border-bottom-color:var(--text)}
 .view-switch button:disabled{opacity:.5;cursor:default}
+.job-run{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:10px 0 4px;font-size:13px;color:var(--text-2)}.job-run[hidden]{display:none}.run-state{margin:0 0 10px;font-size:15px}#runSection{scroll-margin-top:64px}#runBar[hidden]{display:none}#runBar:not([hidden]){display:block}#runBar{width:100%;height:6px;margin:0 0 16px;accent-color:var(--text)}.run-text{margin:10px 0 0;max-width:80ch;font-size:14px}.run-text dt{color:var(--text-2);font-size:13px}.run-text dd{margin:2px 0 14px;white-space:pre-wrap;overflow-wrap:anywhere}
 .split-note{margin:0 0 12px;font-size:13px;color:var(--text-2);max-width:90ch}.split-note:empty{display:none}.section-counts{display:grid;gap:10px;margin:0 0 18px}.section-counts[hidden]{display:none}.section-count{display:grid;grid-template-columns:minmax(0,150px) minmax(0,320px) auto;gap:4px 16px;align-items:center;font-size:14px}.section-count input{width:100%;margin:0;padding:0;accent-color:var(--text)}.section-count output{font-variant-numeric:tabular-nums}.section-count small{grid-column:2/-1;color:var(--text-2);font-size:13px}@media(max-width:600px){.section-count{grid-template-columns:1fr auto}.section-count input{grid-column:1/-1;grid-row:2}.section-count small{grid-column:1/-1}}#splitNote.lead{font-size:20px;line-height:1.4;color:var(--text);margin:6px 0 18px}
 .result{margin-top:22px}.result-actions[hidden]{display:none}#saveStatus:empty{display:none}#scheduleSection{scroll-margin-top:52px}
 .table-wrap{border:0;border-top:1px solid var(--sep);border-radius:0!important}
@@ -251,6 +252,11 @@ details.source-results summary span{color:var(--text-2);font-weight:400}
 <div class="tab-panel" id="tabPower"><div class="result-charts"><div class="chart-card pnl" id="dispatchChart"><h3>Power use and where it comes from</h3><p class="note">Each half-hour. Open it for totals and exact values.</p><svg class="panel" id="dispatchSvg" viewBox="0 0 720 250" role="img" aria-label="Scheduled demand and energy dispatch" data-inspector='{"kind":"line","series":[]}'></svg></div><div class="chart-card pnl" id="mixChart"><h3>Job energy by source</h3><p class="note">Open it for each source's share.</p><svg class="panel" id="mixSvg" viewBox="0 0 720 250" role="img" aria-label="Job energy by source" data-inspector='{"kind":"line","series":[]}'></svg></div></div></div>
 <div class="tab-panel" id="tabSources"><div class="table-wrap"><table><thead><tr><th>Source</th><th>Kind</th><th>Delivery</th><th>Origin</th><th>Distance</th><th>Connection</th><th>Declared loss</th><th>Base facility</th><th>AI workloads</th><th>Battery charging</th><th>Curtailed</th><th>Evidence</th></tr></thead><tbody id="sourceSchedule"></tbody></table></div></div>
 <p class="scope-note" id="resultSite"></p><p class="provenance" id="provenance"></p></div></section>
+<section class="section" id="runSection" hidden><div class="section-head"><div><h2>Training run</h2><p class="queue-stats"><span id="runTitle"></span></p></div><div class="actions"><button id="stopRun" type="button" hidden>Stop</button></div></div>
+<p class="run-state" id="runState" role="status"></p><progress id="runBar" max="1" value="0" aria-label="How much of the training is done"></progress>
+<div class="table-wrap"><table class="totals"><thead><tr><th>Stage</th><th>Time, estimated</th><th>Time, measured</th><th>Energy, estimated</th><th>Energy, measured</th></tr></thead><tbody id="runRows"></tbody></table></div>
+<p class="fine" id="runNote"></p>
+<details class="more" id="runSample" hidden><summary>What the model writes</summary><p class="fine" id="runPrompt"></p><dl class="run-text"><dt>Before training</dt><dd id="runBefore"></dd><dt>After training</dt><dd id="runAfter"></dd></dl></details></section>
 <section class="section"><div class="section-head"><div><h2>Jobs</h2><p class="queue-stats"><span><b id="oQueued">3</b> queued</span><span><b id="oMandatory">3</b> must run</span><span><b id="oMeasured">0 / 3</b> measured</span><span>due within <b id="oDeadline">24 h</b></span></p></div></div>
 <div class="job-columns" aria-hidden="true"><span>Job</span><span>Runs for</span><span>Power</span><span>Due within</span><span></span></div>
 <div id="jobs">__CARDS__</div>__TEMPLATE_CARDS__
@@ -317,7 +323,21 @@ function applyTimeframe(){var hours=document.getElementById("timeframe").value;d
 document.getElementById("timeframe").addEventListener("change",applyTimeframe);
 document.getElementById("loadTemplate").addEventListener("click",function(){var key=document.getElementById("workflowTemplate").value,source=document.getElementById("template-"+key),fragment=source.content.cloneNode(true),jobs=document.getElementById("jobs");jobs.replaceChildren(fragment);document.querySelectorAll("[data-job]").forEach(bindRemove);populateEvidenceSelectors();startPairs();sectionCounts={};jobCounter=document.querySelectorAll("[data-job]").length;var solar=document.querySelector('[data-energy-source][data-kind="solar"] [data-energy="capacity"]');if(solar)solar.value=key==="generation"?120:40;applyTimeframe()});
 var PLAIN_ISSUE={quality:"quality below the minimum",memory:"needs more memory than is available",deadline:"runs longer than its deadline"};
-function summariseJob(root,issues){var cell=function(name){return root.querySelector('[data-cell="'+name+'"]')},mandatory=q(root,"mandatory").checked;cell("runtime").textContent=root.estimateError?"–":length(value(root,"runtime_hours"));cell("power").textContent=root.estimateError?"–":short(value(root,"it_power_kw"))+" kW";cell("deadline").textContent=value(root,"deadline_hours")+" h"+(mandatory?"":", optional");var flag=root.querySelector("[data-flag]");flag.hidden=!issues.length;flag.textContent=issues.length?"Can't run as set: "+issues.map(function(issue){return PLAIN_ISSUE[issue]||issue}).join(", ")+".":""}
+function summariseJob(root,issues){var cell=function(name){return root.querySelector('[data-cell="'+name+'"]')},mandatory=q(root,"mandatory").checked;cell("runtime").textContent=root.estimateError?"–":length(value(root,"runtime_hours"));cell("power").textContent=root.estimateError?"–":short(value(root,"it_power_kw"))+" kW";cell("deadline").textContent=value(root,"deadline_hours")+" h"+(mandatory?"":", optional");var flag=root.querySelector("[data-flag]");flag.hidden=!issues.length;flag.textContent=issues.length?whyStuck(root,issues):"";root.stuck=mandatory&&issues.some(function(issue){return issue==="deadline"||issue==="memory"});showFixes(root,issues)}
+/* A job that cannot run says why and offers changes that would make it run. */
+var LONGEST=48;
+function whyStuck(root,issues){var hours=Number(value(root,"runtime_hours")),rest=issues.filter(function(issue){return issue!=="deadline"}).map(function(issue){return PLAIN_ISSUE[issue]||issue}),text=rest.length?"Can't run as set: "+rest.join(", ")+".":"";
+  if(issues.indexOf("deadline")>=0)text+=(text?" ":"")+"This takes "+length(hours)+(hours>=LONGEST?" and the longest plan is "+LONGEST+" h, because prices are only known that far ahead.":" and is due within "+value(root,"deadline_hours")+" h.");return text}
+function showFixes(root,issues){var box=root.querySelector("[data-fixes]"),late=issues.indexOf("deadline")>=0,big=issues.indexOf("memory")>=0,hours=Number(value(root,"runtime_hours")),due=Number(value(root,"deadline_hours")),found=[],changes=root.changes||{};
+  if(late||big){var add=function(text,act){found.push([text,act])};
+    if(late&&!big){var room=Array.from(document.getElementById("timeframe").options).map(function(o){return Number(o.value)}).filter(function(h){return h>due&&h>=hours+1})[0];
+      if(room)add("Allow "+room+" h",function(){document.getElementById("timeframe").value=room;applyTimeframe();planSoon()});
+      /* Half the time allowed, so the plan has room to move the job to cheaper hours. */
+      if(root.examples){var part=root.examples*(due/2)/hours,step=Math.pow(10,Math.max(0,Math.floor(Math.log10(part))-1)),most=Math.floor(part/step)*step;
+        if(most>=1)add("Use the first "+(most>=1e6?short(most/1e6)+" million":most.toLocaleString("en-GB"))+" examples, "+length(hours*most/root.examples),function(){q(root,"most_examples").value=most;estimateJob(root);planSoon()})}}
+    [["device_id",true],["dataset_id",late&&!big],["setup_id",big]].forEach(function(row){if(!row[1])return;var best=(changes[row[0]]||[]).filter(function(c){return c.hours+1<=LONGEST})[0];
+      if(best)add("Use "+best.name+", "+length(best.hours),function(){var select=q(root,row[0]);select.value=best.id;select.dispatchEvent(new Event("change",{bubbles:true}))})})}
+  box.hidden=!found.length;box.replaceChildren.apply(box,found.map(function(row){var b=document.createElement("button");b.type="button";b.textContent=row[0];b.addEventListener("click",row[1]);return b}))}
 function length(text){var n=Number(text);return !(n>0)||n>=1?short(text)+" h":n*60>=1?short(n*60)+" min":short(n*3600)+" s"}
 function short(text){var n=Number(text);return text===""||!Number.isFinite(n)?text:n>=100?Math.round(n).toLocaleString("en-GB"):String(Number(n.toPrecision(3)))}
 /* A job is a model setup, a dataset and a device, all saved on the Components page. The three give its runtime, power and stages. */
@@ -329,17 +349,19 @@ function fillList(root,name,wanted){var select=q(root,name),device=name==="devic
 /* Mark what does not fit the other half of the pair. It can still be picked. */
 function markFits(root,fits){[["setup_id",fits&&fits.setups,"does not fit this device"],["device_id",fits&&fits.devices,"does not fit this model setup"]].forEach(function(row){Array.from(q(root,row[0]).options).forEach(function(option){var skip=!row[1]||!option.value||option.value==="new";option.textContent=option.dataset.name+(skip||row[1].indexOf(option.value)>=0?"":" ("+row[2]+")")})})}
 function setMode(root){var on=!!value(root,"device_id");root.querySelectorAll(".device-only").forEach(function(node){node.hidden=!on});["runtime_hours","it_power_kw"].forEach(function(name){q(root,name).readOnly=on});["run_mode","precision"].forEach(function(name){q(root,name).disabled=on});if(!on){root.powerLimit=true;root.stages=null}}
-function estimateJob(root){setMode(root);var device=value(root,"device_id"),run=root.estimateRun=(root.estimateRun||0)+1;root.estimateError="";
+function estimateJob(root){setMode(root);var device=value(root,"device_id"),run=root.estimateRun=(root.estimateRun||0)+1;root.estimateError="";root.changes=null;root.examples=0;runLine(root,null);
   if(!device){root.estimate=null;pairNote(root,"");markFits(root,null);return}
   root.estimate=(async function(){try{
-    var response=await fetch("/api/v1/devices/estimate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({device_id:device,setup_id:value(root,"setup_id"),dataset_id:value(root,"dataset_id")})}),reply=await response.json();
+    var response=await fetch("/api/v1/devices/estimate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({device_id:device,setup_id:value(root,"setup_id"),dataset_id:value(root,"dataset_id"),most_examples:Number(value(root,"most_examples"))||null})}),reply=await response.json();
     if(run!==root.estimateRun)return;if(!response.ok){markFits(root,null);throw new Error(reply.error||"These could not be used together")}
-    markFits(root,reply.fits);if(reply.problem)throw new Error(reply.problem);var e=reply.estimate,set=function(name,x){q(root,name).value=x},tidy=function(n){return Number(Number(n).toPrecision(6))};
+    markFits(root,reply.fits);root.changes=reply.changes;if(reply.problem)throw new Error(reply.problem);var e=reply.estimate,set=function(name,x){q(root,name).value=x},tidy=function(n){return Number(Number(n).toPrecision(6))};
     set("runtime_hours",tidy(e.runtime_hours));set("it_power_kw",tidy(e.it_power_kw));set("memory_required_gb",tidy(e.memory_required_gb));set("memory_available_gb",tidy(e.memory_available_gb));
     set("hardware",e.hardware);set("compute_unit",e.compute_unit);set("model_id",e.setup.model);set("run_mode",e.run_mode);root.stages=e.section_profile;set("precision",e.setup.precision);set("work_amount",e.tokens);set("work_unit","tokens");set("provenance","ESTIMATED");root.powerLimit=e.power_limit_supported;
-    pairNote(root,(e.setup.goal?e.setup.goal+". ":"")+e.summary.charAt(0).toUpperCase()+e.summary.slice(1)+" "+(e.fits?"":"This setup needs about "+short(e.memory_required_gb)+" GB and the device has "+short(e.memory_available_gb)+" GB. ")+(e.power_limit_supported?"":"This device has no power limit setting, so only its timing is changed."));
+    pairNote(root,(e.setup.goal?e.setup.goal+". ":"")+e.summary.charAt(0).toUpperCase()+e.summary.slice(1)+" "+(e.fits?"":"This setup needs about "+short(e.memory_required_gb)+" GB and the device has "+short(e.memory_available_gb)+" GB. ")+(e.power_limit_supported?"":"This device has no power limit setting, so only its timing is changed."));runLine(root,reply.run);root.examples=e.data.examples;partNote(root);
   }catch(error){if(run!==root.estimateRun)return;root.estimateError=(value(root,"job_id")||"A job")+": "+error.message;pairNote(root,error.message)}updateOverview()})();
   return root.estimate}
+function partNote(root){if(!Number(value(root,"most_examples")))return;var whole=document.createElement("button");whole.type="button";whole.className="link";whole.textContent="Use all of them";
+  whole.addEventListener("click",function(){q(root,"most_examples").value="";estimateJob(root);planSoon()});root.querySelector("[data-pair-note]").append(" Only the first part of the dataset is used. ",whole)}
 function jobRoots(){return Array.from(document.querySelectorAll("#jobs [data-job]"))}
 /* The jobs are kept in this browser, so visiting the Components page does not lose them. */
 function saveQueue(){if(!queueReady)return;var fields={};try{localStorage.setItem(QUEUE_KEY,JSON.stringify({counts:sectionCounts,timeframe:document.getElementById("timeframe").value,jobs:jobRoots().map(function(root){fields={};root.querySelectorAll("[data-field]").forEach(function(input){fields[input.dataset.field]=input.type==="checkbox"?input.checked:input.value});return fields})}))}catch(error){}}
@@ -358,7 +380,7 @@ function setUp(root,name,id){saveQueue();var params=new URLSearchParams({market:
 document.getElementById("jobs").addEventListener("click",function(event){var pencil=event.target.closest(".pair-edit");if(pencil){var root=pencil.closest("[data-job]"),name=pencil.dataset.edits;setUp(root,name,value(root,name))}});
 document.getElementById("jobs").addEventListener("change",function(event){var select=event.target,root=select.closest("[data-job]"),name=select.dataset.field;if(!root||!SAVED[name])return;
   if(select.value==="new"){select.value=select.dataset.last;setUp(root,name,"new");return}
-  select.dataset.last=select.value;q(root,"evidence_profile_id").value="";q(root,"auto_evidence_profiles").checked=false;estimateJob(root)});
+  select.dataset.last=select.value;if(name==="dataset_id")q(root,"most_examples").value="";q(root,"evidence_profile_id").value="";q(root,"auto_evidence_profiles").checked=false;estimateJob(root)});
 function openJob(root,open){var body=root.querySelector(".job-body"),toggle=root.querySelector(".job-edit-toggle");body.hidden=!open;toggle.setAttribute("aria-expanded",String(open));toggle.textContent=open?"Close":"Edit"}
 document.getElementById("jobs").addEventListener("click",function(event){var toggle=event.target.closest(".job-edit-toggle");if(!toggle)return;var root=toggle.closest("[data-job]");openJob(root,root.querySelector(".job-body").hidden)});
 function updateOverview(){
@@ -427,7 +449,7 @@ document.getElementById("jobs").addEventListener("input",function(event){if(even
 var planRun=0,planTimer=null,edited=false;
 /* Plan the queue. The page does this by itself when it opens and after a change. */
 async function buildPlan(automatic){var run=++planRun,button=document.getElementById("optimise"),state=document.getElementById("oDecision");clearTimeout(planTimer);
-  try{var roots=jobRoots();await Promise.all(roots.map(function(root){return root.estimate}));if(run!==planRun)return;roots.forEach(function(root){if(root.estimateError)throw new Error(root.estimateError)});quiet=automatic;var payload;try{validateJobs();payload=collect()}finally{quiet=false}
+  try{var roots=jobRoots();await Promise.all(roots.map(function(root){return root.estimate}));if(run!==planRun)return;roots.forEach(function(root){if(root.estimateError)throw new Error(root.estimateError);if(root.stuck)throw new Error((value(root,"job_id")||"A job")+" can't be planned as it is. "+(root.querySelector("[data-fixes]").hidden?"Change its data, model setup or device.":"Pick one of the changes under it."))});quiet=automatic;var payload;try{validateJobs();payload=collect()}finally{quiet=false}
     button.disabled=true;state.textContent="Planning…";setStatus("Planning…",false);
     var response=await fetch("/api/v1/portfolio?market="+encodeURIComponent(payload.market)+"&location="+encodeURIComponent(payload.location),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)}),result=await response.json();
     if(run!==planRun)return;if(!response.ok)throw new Error(result.error||"These jobs could not be planned");
@@ -442,6 +464,49 @@ new MutationObserver(planSoon).observe(document.getElementById("jobs"),{childLis
 /* New prices are published through the day. Reload for them unless something was changed here. */
 setTimeout(function(){if(!edited)location.reload()},(30-new Date().getMinutes()%30+1)*6e4);
 var renderSchedule=render;render=function(result){renderSchedule(result);renderComparison(result)};
+/* Training a job on this computer. A separate program does the work, so closing this page does not stop it. */
+var RUNNING=["starting","waiting","running","paused"],lastRun=null,runTimer=null;
+function clock(seconds){return new Intl.DateTimeFormat("en-GB",{weekday:"short",hour:"2-digit",minute:"2-digit"}).format(new Date(seconds*1000))}
+function runTime(seconds){return seconds==null?"–":length(seconds/3600)}
+function watthours(joules){return joules==null?"–":short(joules/3600)+" Wh"}
+function plannedSections(id){var item=((latest&&latest.assignments)||[]).filter(function(a){return a.job_id===id})[0];if(!item)return null;
+  return(item.sections||[{start:item.start,hours:(Date.parse(item.finish)-Date.parse(item.start))/36e5}]).map(function(s){return{start:s.start,hours:s.hours}})}
+function runLine(root,run){var line=root.querySelector("[data-run-line]");line.replaceChildren();line.hidden=!run;if(!run)return;
+  if(!run.ok){line.textContent=run.reason;return}
+  [["plan","Start on this schedule"],["now","Start now"]].forEach(function(row){var b=document.createElement("button");b.type="button";b.dataset.run=row[0];b.textContent=row[1];line.appendChild(b)});
+  var note=document.createElement("span");note.dataset.runNote="";line.appendChild(note)}
+document.getElementById("jobs").addEventListener("click",async function(event){var button=event.target.closest("[data-run]");if(!button)return;
+  var root=button.closest("[data-job]"),note=root.querySelector("[data-run-note]"),id=value(root,"job_id"),now=button.dataset.run==="now",sections=plannedSections(id);
+  if(!now&&!sections){note.textContent="Wait for the plan first.";return}
+  var body={job_id:id,setup_id:value(root,"setup_id"),dataset_id:value(root,"dataset_id"),most_examples:Number(value(root,"most_examples"))||null,device_id:value(root,"device_id"),pue:number(root,"pue"),now:now,sections:now?[]:sections,market:"__MARKET_KEY__",location:"__LOCATION_KEY__"};
+  button.disabled=true;note.textContent="Starting…";
+  try{var response=await fetch("/api/v1/runs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}),reply=await response.json();if(!response.ok)throw new Error(reply.error);note.textContent="";showRun(reply.run);watchRun();document.getElementById("runSection").scrollIntoView({behavior:"smooth",block:"start"})}
+  catch(error){note.textContent=error.message}button.disabled=false});
+function smallMoney(value,currency){return Math.abs(value)>=.1?money(value,currency):new Intl.NumberFormat("en-GB",{style:"currency",currency:currency,maximumSignificantDigits:2,minimumSignificantDigits:2}).format(value)}
+function runStatus(run){
+  if(run.status==="starting")return"Starting.";
+  if(run.status==="waiting")return"Waiting for "+clock(run.next_start)+", the time the plan picked. Keep this Mac plugged in with its lid open.";
+  if(run.status==="paused")return"Paused at "+Math.floor(run.progress*100)+"%. It carries on at "+clock(run.next_start)+".";
+  if(run.status==="running")return Math.floor(run.progress*100)+"% done, "+(run.stage==="sample"?"writing a sample":run.stage==="restarting"?"loading the model again":run.stage)+".";
+  if(run.status!=="finished")return(run.message||"It did not finish.")+" It got to "+Math.floor(run.progress*100)+"%.";
+  var t=runTotals(run);return"Finished. It took "+runTime(t[1])+" against an estimated "+runTime(t[0])+(t[3]==null?".":", and used "+watthours(t[3])+" against "+watthours(t[2])+".")}
+function runTotals(run){return["estimated_seconds","seconds","estimated_joules","joules"].map(function(key){var seen=run.stages.filter(function(s){return s[key]!=null});return seen.length?seen.reduce(function(sum,s){return sum+s[key]},0):null})}
+function showRun(run,method){lastRun=run;document.getElementById("runSection").hidden=!run;if(!run)return;var active=RUNNING.indexOf(run.status)>=0,set=function(id,text){document.getElementById(id).textContent=text};
+  set("runTitle",run.job_id+", started "+clock(run.created));set("runState",runStatus(run));document.getElementById("runBar").value=run.progress;document.getElementById("runBar").hidden=!active;document.getElementById("stopRun").hidden=!active;
+  var body=document.getElementById("runRows"),rows=run.stages.map(function(s){return[s.label.charAt(0).toUpperCase()+s.label.slice(1),s.estimated_seconds,s.seconds,s.estimated_joules,s.joules]}),t=runTotals(run);rows.push(["Total",t[0],t[1],t[2],t[3]]);
+  body.replaceChildren.apply(body,rows.map(function(r){var row=document.createElement("tr"),name=document.createElement("th");name.scope="row";name.textContent=r[0];row.appendChild(name);addCells(row,[runTime(r[1]),runTime(r[2]),watthours(r[3]),watthours(r[4])]);return row}));
+  var notes=[],m=run.money;if(m){var gain=m.cost_at_start_price-m.cost;notes.push("The electricity so far costs "+smallMoney(m.cost,m.currency)+". At the price when you pressed Start it would be "+smallMoney(m.cost_at_start_price,m.currency)+(m.cost_at_start_price>0&&Math.abs(gain/m.cost_at_start_price)>=.005?", so the timing "+(gain>0?"saved ":"cost an extra ")+percent(Math.abs(gain)/m.cost_at_start_price*100):"")+".")}
+  if(run.test_losses.length)notes.push("Error on the held-back examples after each pass: "+run.test_losses.map(function(x){return x.toFixed(2)}).join(", ")+". Lower is better.");
+  if(run.tokens)notes.push("The data came to "+Math.round(run.tokens).toLocaleString("en-GB")+" tokens, against an estimated "+Math.round(run.estimated_tokens).toLocaleString("en-GB")+".");
+  if(run.memory_gb)notes.push("It used up to "+run.memory_gb.toFixed(1)+" GB of memory, against an estimated "+Number(run.estimated_memory_gb).toFixed(1)+" GB.");
+  if(run.restart_seconds)notes.push("Loading the model again after pauses took "+runTime(run.restart_seconds)+".");
+  if(method)showRun.method=method;if(showRun.method)notes.push("Energy covers the "+showRun.method+". Memory, storage and the power supply are left out.");
+  set("runNote",notes.join(" "));var s=run.samples||{};document.getElementById("runSample").hidden=!s.before;if(s.before){set("runPrompt",s.before.prompt);set("runBefore",s.before.text);set("runAfter",s.after?s.after.text:"Written when the training is finished.")}}
+async function watchRun(){clearTimeout(runTimer);try{var response=await fetch("/api/v1/runs",{cache:"no-store"}),reply=await response.json();if(response.ok)showRun(reply.run,reply.energy_method)}catch(error){}
+  if(lastRun&&RUNNING.indexOf(lastRun.status)>=0)runTimer=setTimeout(watchRun,lastRun.status==="running"||lastRun.status==="starting"?1500:10000)}
+document.getElementById("stopRun").addEventListener("click",async function(){if(!lastRun||!confirm("Stop this training run? What it has learned so far is kept, but it cannot be carried on."))return;this.disabled=true;
+  try{await fetch("/api/v1/runs/stop",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:lastRun.id})})}catch(error){}this.disabled=false;setTimeout(watchRun,1200)});
+watchRun();
 /* The split schedule. The server returns it next to the whole-job schedule. */
 var full=null,view="whole";
 function finishOf(items){return Math.max.apply(null,items.map(function(item){return Date.parse(item.finish)}))}

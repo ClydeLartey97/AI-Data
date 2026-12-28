@@ -26,6 +26,7 @@ import time
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from dataclasses import replace
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import urlopen
@@ -37,11 +38,12 @@ from core import backfill
 from core import (audit_store, energy, evidence_store, objectives,
                   pilot_report, site_profile, workload_types)
 from core.grid import Job
-from hardware import dataset_file, saved as saved_devices
+from hardware import dataset_file, dataset_link, saved as saved_devices
 from hardware.providers import LocalDetector, RedfishFleetProvider
 from hardware.calibration import load_profiles
 from hardware import apple_benchmark, inventory_store, scan as hardware_scan, telemetry
 from hardware.reference_language import catalogue_entry
+from training import runs as training_runs
 
 #: Market signals move on a half-hour boundary, so anything fresher than this
 #: is the same answer with extra network calls attached.
@@ -63,33 +65,65 @@ def _devices() -> list[saved_devices.SavedDevice]:
         LocalDetector().detect().public_dict().get("devices", []))
 
 
+def _picked(payload: dict) -> tuple:
+    """The device, model setup and dataset a request names."""
+    found = []
+    for items, key, noun in (
+            (_devices(), "device_id", "device"),
+            (saved_devices.available_setups(), "setup_id", "model setup"),
+            (saved_devices.available_datasets(), "dataset_id", "dataset")):
+        item = next((item for item in items if item.id == payload.get(key)), None)
+        if item is None:
+            raise ValueError(f"that {noun} is no longer saved")
+        found.append(item)
+    most = payload.get("most_examples")
+    if most is not None:  # only the first part of the dataset
+        if isinstance(most, bool) or not isinstance(most, int) or most < 1:
+            raise ValueError("most_examples must be a whole number above 0")
+        found[2] = replace(found[2], examples=min(most, found[2].examples))
+    return tuple(found)
+
+
+def _start_run(payload: dict, context) -> dict:
+    """Start training a job on this computer, on its plan or straight away."""
+    device, setup, data = _picked(payload)
+    pue = payload.get("pue", 1.0)
+    if (isinstance(pue, bool) or not isinstance(pue, (int, float))
+            or not 1 <= pue <= 5):
+        raise ValueError("pue must be from 1 to 5")
+    prices = [[point.timestamp.timestamp(), point.price]
+              for point in context.series if point.price is not None]
+    return training_runs.start(
+        payload.get("job_id") or "job", device, setup, data,
+        saved_devices.estimate(device, setup, data),
+        None if payload.get("now") else payload.get("sections"),
+        prices, context.currency, pue)
+
+
 def _change_saved(path: str, payload) -> tuple[dict, int]:
     """Save, delete or try something saved on the Components page. Returns the
     reply and its status."""
     if not isinstance(payload, dict):
         raise ValueError("the request must be an object")
     if path.endswith("/estimate"):
+        device, setup, data = _picked(payload)
         devices, setups = _devices(), saved_devices.available_setups()
-
-        def pick(items, key, noun):
-            found = next((item for item in items if item.id == payload.get(key)),
-                         None)
-            if found is None:
-                raise ValueError(f"that {noun} is no longer saved")
-            return found
-
-        device = pick(devices, "device_id", "device")
-        setup = pick(setups, "setup_id", "model setup")
-        data = pick(saved_devices.available_datasets(), "dataset_id", "dataset")
         try:
             result, problem = saved_devices.estimate(device, setup, data), None
         except saved_devices.DeviceError as exc:
             result, problem = None, str(exc)
+        run = None
+        if result and device.source == "detected":
+            reason = training_runs.problem(device, setup, data, result["fits"])
+            run = {"ok": reason is None, "reason": reason}
         return {
             "api_version": api.API_VERSION,
             "fits": saved_devices.pairings(device, devices, setup, setups,
                                            data),
-            "estimate": result, "problem": problem,
+            "estimate": result, "problem": problem, "run": run,
+            "changes": saved_devices.changes(
+                device, devices, setup, setups, data,
+                saved_devices.available_datasets()),
         }, 200
     base = path.removesuffix("/delete")
     shelf, one, _, _ = _SHELVES[base]
@@ -506,6 +540,11 @@ def make_handler(days: int, job: Job, cache: _Cache, sim_cache: _Cache,
                 except ValueError as exc:
                     self._send_json({"error": str(exc)}, 400)
                 return
+            if path == "/api/v1/runs":
+                self._send_json({"api_version": api.API_VERSION,
+                                 "run": training_runs.latest(),
+                                 "energy_method": training_runs.power_method()})
+                return
             if path in _SHELVES:
                 _, _, many, listed = _SHELVES[path]
                 try:
@@ -740,7 +779,9 @@ def make_handler(days: int, job: Job, cache: _Cache, sim_cache: _Cache,
             is_site_profile = path == "/api/v1/site-profile"
             is_saved = (path.removesuffix("/delete") in _SHELVES
                         or path == "/api/v1/devices/estimate")
+            is_link = path == "/api/v1/datasets/link"
             is_control = path in control.CHANGES
+            is_run = path in ("/api/v1/runs", "/api/v1/runs/stop")
             if path == "/api/v1/datasets/measure":
                 self._measure_dataset(request.query)
                 return
@@ -748,12 +789,12 @@ def make_handler(days: int, job: Job, cache: _Cache, sim_cache: _Cache,
                     and not is_score and not is_evidence
                     and not is_evidence_probe and not is_inventory_refresh
                     and not is_site_profile and not is_control
-                    and not is_saved):
+                    and not is_saved and not is_run and not is_link):
                 self.send_error(404, "Not found")
                 return
-            if is_control and not control.same_site(
+            if (is_control or is_run or is_link) and not control.same_site(
                     self.headers.get("Host"), self.headers.get("Origin")):
-                # These can stop real jobs, so another website open in the
+                # These can start and stop real jobs or fetch a file, so another website open in the
                 # same browser must not be able to send them.
                 self._send_json({"error": "request refused"}, 403)
                 return
@@ -774,6 +815,26 @@ def make_handler(days: int, job: Job, cache: _Cache, sim_cache: _Cache,
                     if not isinstance(payload, dict):
                         raise ValueError("the request must be an object")
                     self._send_json(control.CHANGES[path](payload), 201)
+                    return
+                if is_run:
+                    if not isinstance(payload, dict):
+                        raise ValueError("the request must be an object")
+                    if path.endswith("/stop"):
+                        reply = training_runs.stop(payload.get("id"))
+                    else:
+                        reply = _start_run(payload, get_context(
+                            *self._market_location(
+                                {key: [str(payload[key])] for key in
+                                 ("market", "location") if key in payload}),
+                            planning=True, span=2))
+                    self._send_json({"api_version": api.API_VERSION,
+                                     "run": reply}, 201)
+                    return
+                if is_link:
+                    if not isinstance(payload, dict):
+                        raise ValueError("the request must be an object")
+                    self._send_json({"api_version": api.API_VERSION,
+                                     **dataset_link.measure(payload.get("url"))})
                     return
                 if is_saved:
                     self._send_json(*_change_saved(path, payload))

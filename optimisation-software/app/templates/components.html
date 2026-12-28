@@ -10,7 +10,7 @@ __THEME_BOOTSTRAP__
 .controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px}
 .ctl{display:flex;flex-direction:column;gap:6px;min-width:0}
 .saved{margin:0 0 14px}.saved-row{display:grid;grid-template-columns:minmax(120px,1fr) minmax(0,3fr) 88px;gap:2px 18px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--sep);font-size:14px}.saved-row b{font-weight:500}.saved-row>span{color:var(--text-2)}.saved-row>span:last-child{text-align:right;white-space:nowrap}.saved-row .link{border:0;background:none;margin-left:14px;color:var(--text-2);cursor:pointer}.saved-row .link:hover{color:var(--text);text-decoration:underline;text-underline-offset:3px}.saved-form{margin-top:18px}.saved-form h3{font-size:14px;font-weight:500;margin:0 0 10px}.device-buttons{display:flex;gap:10px;margin-top:12px}#deviceStatus:empty,#deviceNote:empty,#setupStatus:empty,#dataStatus:empty,#fileStatus:empty,#dataTotal:empty{display:none}.saved-form input{width:100%}@media(max-width:600px){.saved-row{grid-template-columns:1fr auto}.saved-row>span:nth-child(2){grid-column:1/-1;grid-row:2}}
-.file{max-width:560px}.file input{padding:9px 12px;height:auto}.file input::file-selector-button{font:inherit;color:var(--text);background:transparent;border:1px solid var(--sep);border-radius:6px;padding:5px 11px;margin-right:12px;cursor:pointer}
+.file{max-width:560px}.link-row{display:flex;gap:10px}.link-row input{flex:1;min-width:0}.link-row button{flex:none}.file input{padding:9px 12px;height:auto}.file input::file-selector-button{font:inherit;color:var(--text);background:transparent;border:1px solid var(--sep);border-radius:6px;padding:5px 11px;margin-right:12px;cursor:pointer}
 fieldset{border:0;margin:0 0 16px;padding:0;min-width:0}legend{padding:0;margin-bottom:6px;font-size:13px;color:var(--text-2)}
 #sColumns{display:flex;flex-wrap:wrap;gap:6px 22px;font-size:14px}#sColumns label{display:flex;align-items:center;gap:7px;overflow-wrap:anywhere}#sColumns input{width:auto;min-height:0;flex:none}
 __THEME_CSS__
@@ -22,12 +22,14 @@ __THEME_CSS__
 
 <section class="card" id="datasets">
   <h2>Your data</h2>
-  <p class="note">Add a dataset file and its size is counted for you. The file stays on this computer and is not copied into the program.</p>
+  <p class="note">Add a link or a file and its size is counted for you. Only the size is kept, not the data.</p>
   <div class="saved" id="dataList"></div>
   <button type="button" class="ch-btn" id="newData">Add a dataset</button>
   <form id="dataForm" class="saved-form hide">
     <h3 id="dataFormTitle">Add a dataset</h3>
-    <div class="ctl file"><label for="sFile">Dataset file</label><input id="sFile" type="file" multiple accept=".csv,.tsv,.jsonl,.ndjson,.json,.txt,.parquet"></div>
+    <div class="ctl file"><label for="sLink">Link to a dataset</label><div class="link-row"><input id="sLink" type="url" autocomplete="off" placeholder="huggingface.co/datasets/…"><button type="button" class="ch-btn" id="countLink">Count it</button></div></div>
+    <p class="note">A public Hugging Face dataset, or one file on GitHub. Training reads the text from Hugging Face a little at a time, so the data is never saved to this computer. A GitHub file is only counted.</p>
+    <div class="ctl file"><label for="sFile">Or a file on this computer</label><input id="sFile" type="file" multiple accept=".csv,.tsv,.jsonl,.ndjson,.json,.txt,.parquet"></div>
     <p class="note">CSV, TSV, JSONL, JSON, TXT or Parquet. Choose several if the dataset is split up. Without the file, type the size below.</p>
     <p class="note" id="fileStatus" role="status"></p>
     <fieldset id="sColumnBox" class="hide"><legend>Columns the model will read</legend><div id="sColumns"></div></fieldset>
@@ -153,12 +155,12 @@ function shelf(o){
       sequence_length:Number(el("mLength").value),precision:el("mPrec").value,accelerators:el("mUsed").value===""?null:Number(el("mUsed").value),goal:el("mGoal").value}}});
 })();
 (function(){
-  var file=el("sFile"),save=el("dataForm").querySelector("[type=submit]"),found=null,used="",turn=0,sending=null;
+  var file=el("sFile"),save=el("dataForm").querySelector("[type=submit]"),found=null,used="",linked=null,turn=0,sending=null;
   function amount(tokens){return tokens>=1e9?nf(tokens/1e9)+" billion":tokens>=1e6?nf(tokens/1e6)+" million":nf(tokens)}
   function total(){var examples=Number(el("sExamples").value),tokens=examples*Number(el("sTokens").value);
     el("dataTotal").textContent=tokens>0?"One pass is about "+amount(tokens)+" tokens.":""}
   function stop(){turn++;if(sending)sending.abort();sending=null;save.disabled=false}
-  function clear(){stop();found=null;file.value="";el("sColumns").replaceChildren();el("sColumnBox").classList.add("hide")}
+  function clear(){stop();found=linked=null;file.value="";el("sLink").value="";el("sColumns").replaceChildren();el("sColumnBox").classList.add("hide")}
   function choose(){ // the ticked columns are what the model reads
     var tokens=found.columns.reduce(function(sum,c){return sum+(c.use?c.tokens:0)},0);el("sExamples").value=found.examples;
     el("sTokens").value=tokens?Math.max(1,Number((tokens/found.examples).toFixed(1))):"";total()}
@@ -173,7 +175,7 @@ function shelf(o){
       if(r.status===200)resolve(reply);else reject(new Error(f.name+": "+(reply.error||"that did not work")))};r.send(f)})}
   file.addEventListener("change",async function(){var files=Array.from(file.files);stop();if(!files.length)return;
     var mine=turn,size=files.reduce(function(sum,f){return sum+f.size},0),done=0,sum={examples:0,columns:[]};save.disabled=true;
-    found=null;used="";el("sExamples").value=el("sTokens").value="";el("sColumnBox").classList.add("hide");total();
+    found=linked=null;used="";el("sExamples").value=el("sTokens").value="";el("sColumnBox").classList.add("hide");total();
     function say(loaded){if(mine===turn)el("fileStatus").textContent="Counting… "+Math.floor(100*Math.min(1,(done+loaded)/(size||1)))+"%"}
     try{for(var i=0;i<files.length;i++){say(0);var part=await send(files[i],say);if(mine!==turn)return;done+=files[i].size;sum.examples+=part.examples;
         part.columns.forEach(function(c){var same=sum.columns.filter(function(x){return x.name===c.name})[0];
@@ -183,12 +185,19 @@ function shelf(o){
       if(!el("sName").value)el("sName").value=files[0].name.replace(/\.[^.]+$/,"").slice(0,80);show()}
     catch(error){if(mine!==turn)return;el("fileStatus").textContent=error.message}
     if(mine===turn){sending=null;save.disabled=false}});
+  async function count(){var url=el("sLink").value.trim();stop();if(!url)return;var mine=turn;save.disabled=true;found=linked=null;used="";file.value="";
+    el("sExamples").value=el("sTokens").value="";el("sColumnBox").classList.add("hide");total();el("fileStatus").textContent="Reading the size…";
+    try{var response=await fetch("/api/v1/datasets/link",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:url})}),reply=await response.json();if(mine!==turn)return;
+      if(!response.ok)throw new Error(reply.error.charAt(0).toUpperCase()+reply.error.slice(1)+".");found=reply;linked=reply.link||null;used=reply.source;
+      el("fileStatus").textContent=nf(reply.examples)+" examples in "+used+".";if(!el("sName").value)el("sName").value=reply.name;show()}
+    catch(error){if(mine!==turn)return;el("fileStatus").textContent=error.message}save.disabled=false}
+  el("countLink").addEventListener("click",count);el("sLink").addEventListener("keydown",function(e){if(e.key==="Enter"){e.preventDefault();count()}});
   ["sExamples","sTokens"].forEach(function(id){el(id).addEventListener("input",total)});
   el("cancelData").addEventListener("click",stop);
   shelf({form:"dataForm",status:"dataStatus",list:"dataList",title:"dataFormTitle",add:"newData",cancel:"cancelData",path:"/api/v1/datasets",many:"datasets",one:"dataset",noun:"dataset",
-    fill:function(d,saved){clear();used=saved?d.file:"";el("fileStatus").textContent=used?"Counted from "+used+". Choose a file to count again.":"";
+    fill:function(d,saved){clear();used=saved?d.file:"";linked=saved&&d.link||null;el("fileStatus").textContent=used?"Counted from "+used+". Add a link or file to count again.":"";
       el("sName").value=saved?d.name:"";el("sExamples").value=d?d.examples:"";el("sTokens").value=d?d.tokens_each:"";
       el("sTest").value=d?Number((d.test_share*100).toPrecision(6)):5;el("sNote").value=saved?d.note:"";total()},
-    read:function(){return{name:el("sName").value,examples:Number(el("sExamples").value),tokens_each:Number(el("sTokens").value),test_share:Number(el("sTest").value)/100,note:el("sNote").value,file:used}}});
+    read:function(){return{name:el("sName").value,examples:Number(el("sExamples").value),tokens_each:Number(el("sTokens").value),test_share:Number(el("sTest").value)/100,note:el("sNote").value,file:used,link:linked&&{dataset:linked.dataset,config:linked.config,split:linked.split,columns:found?found.columns.filter(function(c){return c.use}).map(function(c){return c.name}):linked.columns}}}});
 })();
 </script></body></html>

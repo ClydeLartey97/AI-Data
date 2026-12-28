@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import threading
 import uuid
 from dataclasses import dataclass, replace
@@ -165,6 +166,8 @@ class Dataset:
     note: str = ""
     #: The file it was counted from, if there was one.
     file: str = ""
+    #: Where training can read it on Hugging Face, and which columns to read.
+    link: dict | None = None
     source: str = "saved"
 
     @property
@@ -175,7 +178,7 @@ class Dataset:
     def stored(self) -> dict:
         return {key: getattr(self, key) for key in (
             "id", "name", "examples", "tokens_each", "test_share", "note",
-            "file")}
+            "file", "link")}
 
     def public(self) -> dict:
         return {**self.stored(), "source": self.source,
@@ -249,6 +252,23 @@ def parse_setup(raw: dict, setup_id: str) -> ModelSetup:
         precision, used, _text(raw, "goal", "what it should learn"))
 
 
+def _link(raw) -> dict | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise DeviceError("the dataset link could not be read")
+    found = {key: raw.get(key) for key in ("dataset", "config", "split")}
+    columns = raw.get("columns")
+    if (not all(isinstance(value, str) and 0 < len(value) <= 200
+                for value in found.values())
+            or not re.fullmatch(r"[\w.-]+(/[\w.-]+)?", found["dataset"])
+            or not isinstance(columns, list) or not 1 <= len(columns) <= 50
+            or not all(isinstance(name, str) and 0 < len(name) <= 200
+                       for name in columns)):
+        raise DeviceError("choose at least one column for the model to read")
+    return {**found, "columns": list(columns)}
+
+
 def parse_dataset(raw: dict, dataset_id: str) -> Dataset:
     if not isinstance(raw, dict):
         raise DeviceError("a dataset must be an object")
@@ -267,7 +287,8 @@ def parse_dataset(raw: dict, dataset_id: str) -> Dataset:
         _whole(raw, "examples", "the number of examples", 0, 10**12),
         number("tokens_each", "the average length", 1, 1e7),
         number("test_share", "the share held back", 0, 0.5, 0.05),
-        _text(raw, "note", "the note"), _text(raw, "file", "the file name"))
+        _text(raw, "note", "the note"), _text(raw, "file", "the file name"),
+        _link(raw.get("link")))
 
 
 def parse(raw: dict, device_id: str) -> SavedDevice:
@@ -503,3 +524,29 @@ def pairings(device: SavedDevice, devices: list[SavedDevice],
 
     return {"setups": [run.id for run in setups if fits(device, run)],
             "devices": [on.id for on in devices if fits(on, setup)]}
+
+
+def changes(device: SavedDevice, devices: list[SavedDevice],
+            setup: ModelSetup, setups: list[ModelSetup],
+            data: Dataset, datasets: list[Dataset]) -> dict:
+    """What the job would take with one part swapped for another that fits,
+    quickest first. Used to suggest a way out when a job cannot run."""
+    def hours(items, current, job) -> list[dict]:
+        found = []
+        for item in items:
+            if item.id == current.id:
+                continue
+            try:
+                result = estimate(*job(item))
+            except DeviceError:
+                continue
+            if result["fits"]:
+                found.append({"id": item.id, "name": item.name,
+                              "hours": result["runtime_hours"]})
+        return sorted(found, key=lambda row: row["hours"])
+
+    return {
+        "device_id": hours(devices, device, lambda item: (item, setup, data)),
+        "setup_id": hours(setups, setup, lambda item: (device, item, data)),
+        "dataset_id": hours(datasets, data, lambda item: (device, setup, item)),
+    }

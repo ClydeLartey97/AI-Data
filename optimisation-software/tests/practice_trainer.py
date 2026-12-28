@@ -1,0 +1,49 @@
+"""A trainer that only pretends, for testing runs without a model or a Mac."""
+from __future__ import annotations
+
+import os
+import time
+
+
+class Trainer:
+    train_steps, test_steps, tokens = 20, 4, 1234
+
+    def __init__(self, run, folder) -> None:
+        self.events, self.loaded = [], False
+        self.pace = float(os.environ.get("PRACTICE_STEP", "0"))
+        self.fail = os.environ.get("PRACTICE_FAIL")
+
+    def load(self) -> None:
+        self.loaded = True
+        self.events.append("load")
+
+    def train(self, number, index):
+        assert self.loaded
+        if self.fail:
+            raise RuntimeError(self.fail)
+        time.sleep(self.pace)
+        self.events.append(("train", number, index))
+        return 3.0 / (number + index / self.train_steps), 10
+
+    def test(self, number, index):
+        assert self.loaded
+        time.sleep(self.pace)
+        self.events.append(("test", number, index))
+        return 3.0 / number, 10
+
+    def sample(self):
+        return {"prompt": "Music: piano\nDescription:", "text": "A calm piano tune."}
+
+    def peak_memory_gb(self) -> float:
+        return 2.5
+
+    def save(self) -> None:
+        self.events.append("save")
+
+    def unload(self) -> None:
+        self.loaded = False
+        self.events.append("unload")
+
+    def resume(self) -> None:
+        self.loaded = True
+        self.events.append("resume")

@@ -1,0 +1,276 @@
+"""Starts training runs and says how they are going.
+
+Each run has a folder. `run.json` holds the plan and never changes. The worker
+(`training/worker.py`) is a separate program, so it carries on if the server is
+restarted. It writes `state.json`, and stops when a file called `stop` appears.
+"""
+from __future__ import annotations
+
+try:
+    import fcntl
+except ImportError:  # Windows, where runs cannot be started
+    fcntl = None
+import importlib.util
+import json
+import math
+import os
+import platform
+import subprocess
+import sys
+import threading
+import time
+import uuid
+from datetime import datetime
+from pathlib import Path
+
+import psutil
+
+from core import models
+from hardware import mac_power
+from hardware.saved import MOST_ROUNDS, Dataset, ModelSetup, SavedDevice
+from training import files, stream
+
+PROJECT = Path(__file__).resolve().parents[1]
+ACTIVE = ("starting", "waiting", "running", "paused")
+_LOCK = threading.Lock()
+
+
+class RunError(ValueError):
+    """The run could not start. The message is shown to the user."""
+
+
+def root() -> Path:
+    return Path(os.environ.get("TRAINING_RUNS") or PROJECT / "data" / "runs")
+
+
+def _practice() -> bool:
+    """Tests swap in a trainer that needs no model, files or Mac."""
+    return bool(os.environ.get("TRAINING_TRAINER"))
+
+
+def problem(device: SavedDevice, setup: ModelSetup, data: Dataset,
+            fits: bool = True) -> str | None:
+    """Why this job cannot run here, or None if it can."""
+    if device.source != "detected":
+        return "Only jobs on this computer can be started from here."
+    if not fits:
+        return "This setup does not fit this computer."
+    if setup.method not in ("lora", "fine_tuning"):
+        return "Only fine-tuning can be started from here so far."
+    if setup.passes > MOST_ROUNDS:
+        return f"Up to {MOST_ROUNDS} passes can be run from here."
+    if setup.model not in files.MODELS:
+        names = ", ".join(source["name"] for source in files.MODELS.values())
+        return (f"{models.CATALOGUE[setup.model].name} cannot be trained from "
+                f"here yet. Available: {names}.")
+    if data.id not in files.DATASETS and not data.link:
+        return ("To train from here, add the data from a Hugging Face link. The "
+                "MusicCaps example works too.")
+    if data.link and setup.batch_size > stream.MOST_ROWS:
+        return f"Data from a link needs batches of {stream.MOST_ROWS} or fewer."
+    if _practice():
+        return None
+    if platform.system() != "Darwin" or platform.machine() != "arm64":
+        return "Training from here needs a Mac with an Apple chip."
+    if not importlib.util.find_spec("mlx") or not importlib.util.find_spec("mlx_lm"):
+        return ('The training library is not installed. Run: '
+                'pip install -e ".[apple]"')
+    todo = files.missing(files.MODELS[setup.model],
+                         *([] if data.link else [files.DATASETS[data.id]]))
+    if todo:
+        size = sum(row[2] for row in todo) / 1e6
+        return (f"The model and data need downloading first ({size:,.0f} MB). "
+                "Run: python -m training.files")
+    return None
+
+
+def _write(path: Path, body: dict) -> None:
+    draft = path.with_suffix(".tmp")
+    draft.write_text(json.dumps(body), encoding="utf-8")
+    os.replace(draft, path)
+
+
+def _sections(rows, now: float) -> list[dict]:
+    """The planned sections, each with the share of the job done by its end."""
+    if not isinstance(rows, list) or not 1 <= len(rows) <= 2000:
+        raise RunError("the plan has no sections to run")
+    found, total = [], 0.0
+    for row in rows:
+        try:
+            start = datetime.fromisoformat(row["start"])
+            hours = float(row["hours"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise RunError("the plan's sections could not be read") from exc
+        if start.tzinfo is None or not math.isfinite(hours) or hours <= 0:
+            raise RunError("the plan's sections could not be read")
+        begins = start.timestamp()
+        if found and begins < found[-1]["start"]:
+            raise RunError("the plan's sections are out of order")
+        if begins > now + 8 * 86400:
+            raise RunError("the plan starts too far ahead")
+        total += hours
+        found.append({"start": begins, "until": total})
+    for section in found:
+        section["until"] /= total
+    found[-1]["until"] = 1.0
+    return found
+
+
+def _stages(estimate: dict) -> list[dict]:
+    """Estimated seconds and joules for each stage of the job."""
+    rows = estimate["section_profile"]
+    weight = sum(row["share"] * row["coefficient"] for row in rows)
+    seconds = estimate["runtime_hours"] * 3600
+    joules = seconds * estimate["it_power_kw"] * 1000
+    return [{"label": row["label"], "share": row["share"],
+             "seconds": seconds * row["share"],
+             "joules": joules * row["share"] * row["coefficient"] / weight}
+            for row in rows]
+
+
+def start(job_id: str, device: SavedDevice, setup: ModelSetup, data: Dataset,
+          estimate: dict, sections, prices: list, currency: str,
+          pue: float = 1.0) -> dict:
+    """Start a run and return its summary. `sections` is None to start now."""
+    reason = problem(device, setup, data, estimate["fits"])
+    if reason:
+        raise RunError(reason)
+    if not _practice():
+        model = files.MODELS[setup.model]
+        longest = setup.sequence_length
+        if not data.link:
+            longest = min(longest, files.DATASETS[data.id]["longest"])
+        needed = 1.15 * (model["memory_gb"] + model["memory_gb_per_thousand"]
+                         * setup.batch_size * longest / 1000)
+        free = psutil.virtual_memory().available / 1e9
+        if free < needed:
+            raise RunError(f"This needs about {needed:.1f} GB of free memory and "
+                           f"this Mac has {free:.1f} GB. Close some apps first.")
+    now = time.time()
+    planned = (_sections(sections, now) if sections is not None
+               else [{"start": now, "until": 1.0}])
+    with _LOCK:
+        if any(run["status"] in ACTIVE for run in _all()):
+            raise RunError("Another run is still going. Stop it first.")
+        run_id = time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6]
+        folder = root() / run_id
+        folder.mkdir(parents=True)
+        _write(folder / "run.json", {
+            "id": run_id, "job_id": str(job_id)[:120], "created": now,
+            "setup": setup.stored(), "data": data.stored(),
+            "device": device.description, "sections": planned,
+            "stages": _stages(estimate), "tokens": estimate["tokens"],
+            "memory_gb": estimate["memory_required_gb"],
+            "prices": prices, "currency": currency, "pue": pue,
+        })
+        with (folder / "log.txt").open("wb") as log:
+            process = subprocess.Popen(
+                [sys.executable, "-m", "training.worker", str(folder)],
+                cwd=PROJECT, stdin=subprocess.DEVNULL, stdout=log,
+                stderr=subprocess.STDOUT, start_new_session=True)
+        # Collects the finished worker, so it does not linger.
+        threading.Thread(target=process.wait, daemon=True).start()
+    return summary(folder)
+
+
+def stop(run_id) -> dict:
+    folder = root() / str(run_id)
+    if folder.parent != root() or not (folder / "run.json").is_file():
+        raise RunError("that run was not found")
+    (folder / "stop").touch()
+    return summary(folder)
+
+
+def _alive(folder: Path) -> bool:
+    """The worker holds a lock for as long as it is running."""
+    try:
+        with (folder / "lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return False
+    except BlockingIOError:
+        return True
+
+
+def _price_at(prices: list, when: float) -> float | None:
+    found = None
+    for begins, price in prices:
+        if begins > when:
+            break
+        found = price
+    return found
+
+
+def _money(run: dict, segments: list) -> dict | None:
+    """What the energy cost when it was used, and what it would have cost at
+    the price when the run was started."""
+    before = _price_at(run["prices"], run["created"])
+    if before is None or not segments:
+        return None
+    cost = energy = 0.0
+    for begins, _, joules in segments:
+        price = _price_at(run["prices"], begins)
+        if price is None:
+            return None
+        megawatt_hours = joules * run["pue"] / 3.6e9
+        cost, energy = cost + megawatt_hours * price, energy + megawatt_hours
+    if not energy:
+        return None
+    return {"currency": run["currency"], "cost": cost,
+            "cost_at_start_price": energy * before,
+            "average_price": cost / energy, "start_price": before}
+
+
+def summary(folder: Path) -> dict:
+    run = json.loads((folder / "run.json").read_text(encoding="utf-8"))
+    path = folder / "state.json"
+    state = (json.loads(path.read_text(encoding="utf-8")) if path.is_file()
+             else {"status": "starting"})
+    if state["status"] in ACTIVE and time.time() - run["created"] > 20 \
+            and not _alive(folder):
+        # The state may have been written just before the worker ended.
+        if path.is_file():
+            state = json.loads(path.read_text(encoding="utf-8"))
+        if state["status"] in ACTIVE:
+            state = {**state, "status": "failed", "message":
+                     "It ended unexpectedly, for example because the Mac restarted."}
+    used = state.get("stages", {})
+    stages = [{
+        "label": stage["label"],
+        "estimated_seconds": stage["seconds"], "estimated_joules": stage["joules"],
+        "seconds": used.get(stage["label"], {}).get("seconds"),
+        "joules": used.get(stage["label"], {}).get("joules"),
+    } for stage in run["stages"]]
+    return {
+        "id": run["id"], "job_id": run["job_id"], "status": state["status"],
+        "created": run["created"], "message": state.get("message"),
+        "progress": state.get("progress", 0.0), "stage": state.get("stage"),
+        "next_start": state.get("next_start", run["sections"][0]["start"]),
+        "sections": len(run["sections"]), "pauses": state.get("pauses", 0),
+        "goal": run["setup"]["goal"], "model": run["setup"]["model"],
+        "stages": stages, "loss": state.get("loss"),
+        "test_losses": state.get("test_losses", []),
+        "restart_seconds": used.get("restarting", {}).get("seconds", 0.0),
+        "estimated_tokens": run["tokens"], "tokens": state.get("tokens"),
+        "samples": state.get("samples", {}),
+        "estimated_memory_gb": run.get("memory_gb"),
+        "memory_gb": state.get("memory_gb"),
+        "money": _money(run, state.get("segments", [])),
+        "finished": state.get("finished"), "folder": str(folder),
+    }
+
+
+def _all() -> list[dict]:
+    if not root().is_dir():
+        return []
+    return [summary(path.parent) for path in
+            sorted(root().glob("*/run.json"), reverse=True)[:20]]
+
+
+def latest() -> dict | None:
+    found = _all()
+    return found[0] if found else None
+
+
+def power_method() -> str | None:
+    return ("GPU of the whole Mac and CPU of the training program"
+            if mac_power.available() else None)

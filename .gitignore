@@ -23,7 +23,10 @@ env/
 **/data/discovery.json
 # local cluster settings (docs/controller.md)
 **/data/control.json
-# devices, model setups and datasets saved on the Hardware page
+# training files and runs
+**/data/training/
+**/data/runs/
+# devices, model setups and datasets saved on the Components page
 **/data/devices.json
 **/data/model-setups.json
 **/data/datasets.json

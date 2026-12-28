@@ -883,3 +883,56 @@ def test_a_dataset_file_is_counted_as_it_arrives(local_server):
     assert status == 422 and "line 1" in reply["error"]
     assert send(b"x", "song.mp3")[0] == 422
     assert send(line, "notes.jsonl", Origin="https://example.com")[0] == 403
+
+
+def test_runs_are_started_only_from_this_app(local_server, monkeypatch, tmp_path):
+    monkeypatch.setenv("TRAINING_RUNS", str(tmp_path / "runs"))
+    assert _json(local_server + "/api/v1/runs")[1]["run"] is None
+
+    def send(path, body, **headers):
+        request = urllib.request.Request(
+            local_server + path, data=json.dumps(body).encode(),
+            headers={"Content-Type": "application/json", **headers})
+        with pytest.raises(urllib.error.HTTPError) as error:
+            urllib.request.urlopen(request, timeout=20)
+        return error.value.code, json.loads(error.value.read())["error"]
+
+    job = {"device_id": "example", "setup_id": "example-small",
+           "dataset_id": "example-music", "now": True}
+    assert send("/api/v1/runs", job, Origin="https://example.com")[0] == 403
+    assert send("/api/v1/runs/stop", {"id": "x"}, Origin="https://example.com")[0] == 403
+    assert "this computer" in send("/api/v1/runs", job)[1]
+    assert "no longer saved" in send("/api/v1/runs", {**job, "setup_id": "gone"})[1]
+    assert "not found" in send("/api/v1/runs/stop", {"id": "x"})[1]
+
+
+def test_a_job_can_use_part_of_a_dataset(local_server):
+    def estimate(**extra):
+        request = urllib.request.Request(
+            local_server + "/api/v1/devices/estimate", headers={
+                "Content-Type": "application/json"},
+            data=json.dumps({"device_id": "example", "setup_id": "example-small",
+                             "dataset_id": "example-music", **extra}).encode())
+        with urllib.request.urlopen(request, timeout=20) as reply:
+            return json.loads(reply.read())
+
+    whole, part = estimate(), estimate(most_examples=100)
+    assert part["estimate"]["data"]["examples"] == 100
+    assert part["estimate"]["runtime_hours"] < whole["estimate"]["runtime_hours"]
+    assert estimate(most_examples=10**9)["estimate"] == whole["estimate"]
+    assert set(whole["changes"]) == {"device_id", "setup_id", "dataset_id"}
+    for wrong in (0, 1.5, "ten", True):
+        with pytest.raises(urllib.error.HTTPError):
+            estimate(most_examples=wrong)
+
+
+def test_links_are_opened_only_for_this_app(local_server):
+    for body, origin, code in (({"url": "http://127.0.0.1/a.csv"}, None, 400),
+                               ({"url": "x"}, "https://example.com", 403)):
+        request = urllib.request.Request(
+            local_server + "/api/v1/datasets/link", data=json.dumps(body).encode(),
+            headers={"Content-Type": "application/json",
+                     **({"Origin": origin} if origin else {})})
+        with pytest.raises(urllib.error.HTTPError) as error:
+            urllib.request.urlopen(request, timeout=20)
+        assert error.value.code == code

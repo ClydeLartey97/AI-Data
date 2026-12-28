@@ -406,6 +406,7 @@ saved on the Components page and kept in `data/devices.json`,
 | `POST` to any of these | Saves one. With `id` it changes that one |
 | `POST` to any of these with `/delete` added | Deletes the one with this `id` |
 | `POST /api/v1/datasets/measure?name=` | Counts a dataset file sent as the request body |
+| `POST /api/v1/datasets/link` | Counts the dataset at a `url`, from Hugging Face or GitHub |
 | `POST /api/v1/devices/estimate` | Gives the runtime, power, memory and stages of a job, from `device_id`, `setup_id` and `dataset_id` |
 
 A device has a `name`, an `accelerator` (a catalogue key), a `count`, and
@@ -420,7 +421,8 @@ does not change the figures.
 
 A dataset has a `name`, the number of `examples`, the average `tokens_each`,
 and optionally `test_share` (0 to 0.5, held back for testing), a `note` and the
-name of the `file` it was counted from.
+name of the `file` it was counted from. A Hugging Face dataset also has a `link`,
+with its `dataset`, `config`, `split` and the `columns` to train on.
 
 `datasets/measure` reads CSV, TSV, JSONL, JSON, TXT and Parquet, and gives the
 number of `examples` and the estimated `tokens` in each column. `use` marks the
@@ -428,6 +430,11 @@ columns that look like text. Tokens are estimated at four bytes each. The true
 number depends on the model's tokenizer. The file is counted by the program on
 this computer and is not kept. Parquet needs `pyarrow`
 (`pip install -e ".[parquet]"`).
+
+`datasets/link` gives the same figures without a file. For a public Hugging Face
+dataset they come from the size and text lengths it publishes, so nothing is
+downloaded. A single GitHub file is read as it arrives and not kept. No other
+sites are opened.
 
 ### How a job is worked out
 
@@ -444,5 +451,45 @@ this computer and is not kept. Parquet needs `pyarrow`
 - A separate CPU is added at 30% of its working range, which is an assumption.
   It adds power but does not change the runtime.
 
+`run` is null unless the device is this computer. Otherwise `ok` says whether the
+job can be trained here, and `reason` says why not.
+
+`changes` lists what the job would take with a different `device_id`, `setup_id`
+or `dataset_id`, quickest first and only where it fits. Send `most_examples` to
+use only the first part of a dataset.
+
 `fits` lists the setups that fit this device and the devices that fit this
 setup. If the job cannot run, `estimate` is null and `problem` says why.
+
+## Training runs
+
+A fine-tuning job on this Mac can be started from Overview, on its schedule or
+straight away. So far this covers Qwen2.5 0.5B, on the MusicCaps example or on any
+text dataset added from a Hugging Face link.
+
+Linked data is read a hundred rows at a time as it is needed, held in memory and
+never saved. This needs a network connection for the whole run. If Hugging Face
+is busy or the connection drops, it tries again for up to two minutes.
+
+It needs the training library and the files, which are about 1 GB:
+
+```
+pip install -e ".[apple]"
+python -m training.files
+```
+
+| Request | What it does |
+|---|---|
+| `GET /api/v1/runs` | The latest run: its status, progress, and time and energy for each stage |
+| `POST /api/v1/runs` | Starts one, from `device_id`, `setup_id`, `dataset_id`, `job_id`, `pue` and the plan's `sections` (`start` and `hours`), or `now` |
+| `POST /api/v1/runs/stop` | Stops the run with this `id` |
+
+A separate program does the training, so it carries on if the page or the
+server is closed. It saves and pauses when a section is done, and drops the
+model from memory if the gap is over five minutes. It keeps the Mac awake, but a
+Mac on battery with its lid closed still sleeps. One run can go at a time, and a
+stopped run cannot be carried on. Runs are kept in `data/runs/`.
+
+Energy comes from the chip's own counters and needs no password. It covers the
+GPU of the whole Mac and the CPU of the training program. Memory, storage and
+the power supply are left out. The two text samples are not counted.

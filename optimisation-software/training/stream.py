@@ -1,0 +1,72 @@
+"""Reads a Hugging Face dataset a few rows at a time while a model trains.
+
+Only the rows about to be used are held, in memory. Nothing is written to disk.
+"""
+from __future__ import annotations
+
+import time
+from concurrent.futures import Future, ThreadPoolExecutor
+
+import requests
+
+from hardware.dataset_file import words
+
+ROWS = "https://datasets-server.huggingface.co/rows"
+#: The most rows Hugging Face gives in one reply.
+MOST_ROWS = 100
+#: Waits between tries, in seconds, when Hugging Face is busy or the network drops.
+WAITS = (1, 3, 10, 30, 60)
+
+
+class StreamError(RuntimeError):
+    """The data could not be read. The message is shown to the user."""
+
+
+def fetch(link: dict, start: int, count: int, sleep=time.sleep) -> tuple[list[str], int]:
+    """The text of `count` rows from `start`, and how many rows can be read."""
+    query = {"dataset": link["dataset"], "config": link["config"],
+             "split": link["split"], "offset": start, "length": count}
+    for wait in (*WAITS, None):
+        try:
+            reply = requests.get(ROWS, params=query, timeout=30, allow_redirects=False)
+            if reply.status_code == 200:
+                body = reply.json()
+                return ["\n\n".join(filter(None, (
+                    words(item["row"].get(name)) for name in link["columns"])))
+                    for item in body["rows"]], body["num_rows_total"]
+            if reply.status_code != 429 and reply.status_code < 500:
+                raise StreamError(f"Hugging Face would not give rows of "
+                                  f"{link['dataset']} ({reply.status_code})")
+        except (requests.RequestException, ValueError):
+            pass
+        if wait is not None:
+            sleep(wait)
+    raise StreamError("Hugging Face could not be reached for the training data")
+
+
+class Stream:
+    """Blocks of rows, with the next one fetched while this one is used."""
+
+    def __init__(self, link: dict, block: int) -> None:
+        self.link, self.block = link, block
+        self._held: dict[tuple[int, int], Future] = {}
+        self._pool = ThreadPoolExecutor(1)
+
+    def _ask(self, start: int, count: int) -> Future:
+        if (start, count) not in self._held:
+            self._held[start, count] = self._pool.submit(
+                fetch, self.link, start, count)
+        return self._held[start, count]
+
+    def rows(self, start: int, count: int, after: tuple[int, int] | None = None
+             ) -> list[str]:
+        """`count` rows from `start`. `after` is the block wanted next."""
+        wanted = self._ask(start, count)
+        if after:
+            self._ask(*after)
+        keep = {(start, count), after}
+        self._held = {key: value for key, value in self._held.items() if key in keep}
+        found, _ = wanted.result()
+        if len(found) != count:
+            raise StreamError("Hugging Face gave fewer rows than it said it had")
+        return found
