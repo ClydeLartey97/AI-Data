@@ -104,9 +104,20 @@ def _signals(context: MarketContext, current, cheapest, cleanest) -> str:
 def render(context: MarketContext) -> str:
     common = {
         "model_version": "scenario-1", "memory_available": 8.0,
-        "pue": 1.0, "deadline": 12,
+        "pue": 1.0, "deadline": 24,
     }
     templates = {
+        "training": [
+            {**common, "id": "training-run", "workflow_id": "training-run",
+             "stage_name": "Train a model, from loading data to evaluation",
+             "depends_on": [], "label": "Model training",
+             "run_mode": "training", "model_id": "example-training-model",
+             "precision": "bf16", "compute_unit": "gpu",
+             "hardware": "50 kW of accelerators",
+             "amount": 20000, "unit": "optimizer_steps", "runtime": 10.0,
+             "power": 50.0, "quality": 0.92, "memory_required": 320.0,
+             "memory_available": 640.0, "minimum": 0.90, "utility": 10},
+        ],
         "generation": [
             {**common, "id": "train-prepare", "workflow_id": "generation-aware-training",
              "stage_name": "Prepare and validate training shard", "depends_on": [],
@@ -205,7 +216,7 @@ def render(context: MarketContext) -> str:
              "memory_required": 0.4, "minimum": 0.80, "utility": 2},
         ],
     }
-    defaults = templates["generation"]
+    defaults = templates["training"]
     cards = "".join(_job_card(job, index) for index, job in enumerate(defaults))
     template_cards = "".join(
         f'<template id="template-{key}">'
@@ -229,7 +240,7 @@ def render(context: MarketContext) -> str:
         "energy": f"/grid?{shared}",
     })
     source_defaults = (
-        ("solar", "Solar", 120, 0.90, 0, 0, "dedicated_wire", True, True, False),
+        ("solar", "Solar", 40, 0.90, 0, 0, "dedicated_wire", True, True, False),
         ("wind", "Wind", 10, 0.85, 0, 0, "dedicated_wire", True, True, False),
         ("hydro", "Hydro", 0, 0.95, 5, 0, "dedicated_wire", True, True, True),
         ("nuclear", "Nuclear", 0, 0.98, 10, 0, "dedicated_wire", False, True, False),

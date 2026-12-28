@@ -409,7 +409,7 @@ def summarise_market(context: MarketContext, window_hours: float = 4.0
         "price_cheap": price_best,
         "carbon_now": carbon_now,
         "carbon_clean": carbon_best,
-        "from": series[0].timestamp.strftime("%d %b") if series else "",
+        "from": series[0].timestamp.strftime("%d %b %Y") if series else "",
         "to": series[-1].timestamp.strftime("%d %b %Y") if series else "",
         "market_key": context.market_key,
         "market_name": context.market_name,

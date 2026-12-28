@@ -854,7 +854,7 @@
     var p = view.pts[i], r = view.raw[i];
     q("[data-val]").textContent = S.pctChange ? num(p.m) : withUnit(num(p.m));
     q("[data-when]").textContent = (r.n > 1 ? "Average of " + r.n + " readings from " : "") + when(r.ta, true);
-    q("[data-ohlc]").innerHTML = st("Open", num(p.o)) + st("High", num(p.h)) + st("Low", num(p.l)) + st("Close", num(p.c)) +
+    q("[data-ohlc]").innerHTML = p.h === p.l ? "" : st("Open", num(p.o)) + st("High", num(p.h)) + st("Low", num(p.l)) + st("Close", num(p.c)) +
       (view.prev ? st("Previous period", prevAt(p.t)) : "");
     changeText(r.m);
   }

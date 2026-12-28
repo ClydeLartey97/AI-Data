@@ -176,6 +176,26 @@ of measured hardware is labelled ESTIMATED for the same reason. The curves are
 in `core/power_modes.py`, and the Plan work page receives its factors from
 there.
 
+## The cost of waiting
+
+Waiting for cheap power leaves accelerators idle. When an accelerator hour is
+given a value, the plan is ranked on electricity plus that value for every hour
+until the job finishes. It is 0 unless set, which ranks on electricity alone.
+
+It matters a great deal. For a 4-hour job that may wait up to 24 hours, over
+18,988 half-hours of GB prices at 1.53 kW per accelerator:
+
+| Value of an accelerator hour | Net saving from waiting |
+|---:|---:|
+| £0 | 28.8% |
+| £0.05 | 3.7% |
+| £0.10 | 0.8% |
+| £0.25 | under 0.1% |
+| £1 or more | 0% |
+
+Run it with `python -m core.cluster_replay --idle`. So moving jobs to cheap
+hours only pays when the accelerators would be idle anyway.
+
 ## Current limits before production use
 
 - Forward prices reach only as far as each market has published. There is no
@@ -195,8 +215,9 @@ there.
 - The effect of a power limit is estimated, not measured on the hardware.
 - The current carbon calculation covers operational electricity emissions, not
   embodied hardware emissions or lifecycle accounting.
-- No workload launcher, admission controller, retry policy, authentication,
-  tenancy, production audit store, metering reconciliation or billing
+- The planner itself starts nothing. The separate [controller](controller.md)
+  can, but has not been run on a real cluster.
+- No authentication, tenancy, production audit store, metering reconciliation or billing
   integration exists yet. A durable local decision journal is built.
 - The market-agnostic backtest engine separates forecast-time decisions from
   realised scoring, immediate baselines and perfect-hindsight regret. Decision

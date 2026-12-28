@@ -78,6 +78,9 @@ MAX_RELATIVE_SPREAD = 0.05
 MIN_FREE_MEMORY_GB = 3.0
 MAX_ACTIVE_SWAP_MB = 1024.0
 MAX_BUSY_PERCENT = 25.0
+#: How long to wait for a busy CPU to settle, and the gap between looks.
+MAX_WAIT_MINUTES = 20.0
+WAIT_STEP_SECONDS = 20.0
 
 VENV_MARKER = "AI_ENERGY_BENCH_VENV"
 
@@ -220,6 +223,36 @@ def validate_conditions(conditions: dict, host: dict | None = None) -> dict:
             "maximum_relative_spread": MAX_RELATIVE_SPREAD,
         },
     }
+
+
+def wait_until_quiet(host: dict, max_minutes: float = MAX_WAIT_MINUTES) -> tuple[dict, dict]:
+    """Read the starting conditions, waiting if a busy CPU is the only problem.
+
+    macOS is often busy for a while after a restart, and unpacking the
+    libraries makes it busy too. Both pass. Anything else, such as swap or low
+    power mode, needs the user, so it is reported at once. The limits are the
+    same as without waiting, and after a wait two looks in a row must pass.
+    """
+    deadline = time.monotonic() + max_minutes * 60
+    waited = False
+    passes = 0
+    while True:
+        conditions = host_conditions()
+        preflight = validate_conditions(conditions, host)
+        others = validate_conditions({**conditions, "cpu_percent": None}, host)
+        if preflight["accepted"]:
+            passes += 1
+            if not waited or passes >= 2:
+                return conditions, preflight
+        else:
+            passes = 0
+            if not others["accepted"] or time.monotonic() >= deadline:
+                return conditions, preflight
+            if not waited:
+                print(f"The Mac is {conditions['cpu_percent']:.0f}% busy. Waiting up to "
+                      f"{max_minutes:g} minutes for it to settle...", flush=True)
+                waited = True
+        time.sleep(WAIT_STEP_SECONDS)
 
 
 # --------------------------------------------------------------------------
@@ -974,8 +1007,7 @@ def main(argv: list[str] | None = None) -> int:
         return status
 
     host = describe_host()
-    conditions = host_conditions()
-    preflight = validate_conditions(conditions, host)
+    conditions, preflight = wait_until_quiet(host)
     label = re.sub(r"[^a-z0-9]+", "-", (host.get("chip") or "apple").lower()).strip("-")
     if not preflight["accepted"]:
         destination = _save(_rejected_payload(host, conditions, preflight),

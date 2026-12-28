@@ -183,6 +183,12 @@ _DEVICES = [
        "LPDDR5X", "Consumer", "community benchmarks", prov=Provenance.ESTIMATED),
     _d("m4-max", "M4 Max", _APPLE, "SoC", 18.4, 128, 546, 90, 5, UNI, 0.23,
        "LPDDR5X", "Workstation", "community benchmarks", prov=Provenance.ESTIMATED),
+    _d("m5", "M5", _APPLE, "SoC", 18.4, 32, 153, 25.9, 2, UNI, 0.22,
+       "LPDDR5X", "Consumer", "Apple M5 announcement (memory and bandwidth)",
+       "Apple gives GPU compute only as over four times the M4, so the peak is "
+       "four times the M4 figure here. The 25.9 W is measured at full load for "
+       "the chip alone, without memory. Idle power is an estimate.",
+       Provenance.ESTIMATED),
 
     # ---- CPUs -------------------------------------------------------------
     # Much slower for this work, but they have plenty of memory.

@@ -307,8 +307,8 @@ def render(series: list[GridDataPoint], job: Job, market: str, currency: str,
                         "gCO₂/kWh · " + html.escape(carbon_label), accent="--carbon")
     price_tile = _tile("Price", f"{symbol}{current.price:,.2f}" if current.price is not None else "—",
                        "per MWh · " + html.escape(price_label), accent="--price")
-    cleanest_tile = _tile("Cleanest in range", f"{min(live_c):,.0f}", f"gCO₂/kWh · {_spread(live_c)}")
-    cheapest_tile = _tile("Cheapest in range", f"{symbol}{min(live_p):,.2f}", f"per MWh · {_spread(live_p)}")
+    cleanest_tile = _tile("Cleanest in range", f"{min(live_c):,.0f}", f"gCO₂/kWh, highest {max(live_c):,.0f}")
+    cheapest_tile = _tile("Cheapest in range", f"{symbol}{min(live_p):,.2f}", f"per MWh, highest {symbol}{max(live_p):,.2f}")
     disagreement = "" if not disagree else f'''
 <section class="card">
   <h2>Cheapest is not cleanest</h2>
@@ -345,8 +345,8 @@ def render(series: list[GridDataPoint], job: Job, market: str, currency: str,
         "__THEME_CSS__": THEME_CSS,
         "__THEME_CONTROL__": THEME_CONTROL,
         "__LOCATION_NAME__": html.escape(location_name),
-        "__RANGE_START__": html.escape(range_start.strftime('%a %d %b')),
-        "__RANGE_END__": html.escape(series[-1].timestamp.strftime('%a %d %b %Y')),
+        "__RANGE_START__": html.escape(range_start.strftime('%d %b %Y')),
+        "__RANGE_END__": html.escape(series[-1].timestamp.strftime('%d %b %Y')),
         "__NAVIGATION__": navigation,
         "__MARKET_CONTROLS__": _market_controls(context),
         "__SIGNAL_MODE__": html.escape(signal_mode),

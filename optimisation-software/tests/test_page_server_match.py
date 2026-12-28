@@ -50,7 +50,7 @@ console.log(JSON.stringify(%s.map(function(state){Object.assign(S,base,state);
 var estimates={};Object.keys(D).forEach(function(k){estimates[k]=estimate(k)});
 var out=enumerate().options,x=out[0];
 return {estimates:estimates,count:out.length,selected:x&&{key:x.e.key,start:x.start,
-hours:x.e.hours,finish:x.delay+x.e.hours,cost:x.cost,
+hours:x.e.hours,finish:x.delay+x.e.hours,cost:x.cost,total:x.total,
 first:Math.min.apply(null,out.map(o=>o.delay+o.e.hours))}}})));
 """ % json.dumps(states)
     done = subprocess.run([NODE, "-"], input=source, capture_output=True,
@@ -111,6 +111,40 @@ def test_every_button_gives_the_server_plan(task, carbon):
         assert server["feasible_count"] == page["count"], case
         if preset == "speed":
             assert chosen["finish"] == chosen["first"], case
+
+
+@needs_node
+@pytest.mark.parametrize("rate", [0.02, 0.5, 3])
+@pytest.mark.parametrize("task", ["training", "inference"])
+def test_a_priced_accelerator_hour_gives_the_server_plan(task, rate):
+    context, presets = _grid(), ["balanced", "cost"]
+    pages = _run_page(context, [
+        _state(task, preset, gpuhour=rate) for preset in presets])
+    for preset, page in zip(presets, pages):
+        cost, carbon, delay = PRESETS[preset]
+        server = plan_response({
+            "workload": _workload(task),
+            "planning": {"deadline_hours": 24, "cost_weight": cost,
+                         "carbon_weight": carbon, "delay_weight": delay},
+            "accelerator_hour_cost": rate,
+        }, context)["selected"]
+        chosen = page["selected"]
+        assert re.sub(r":[^@]*", "", server["candidate_key"]) == chosen["key"]
+        assert server["delay_hours"] == chosen["start"] / 2
+        assert server["total_cost"] == pytest.approx(chosen["total"])
+        assert server["total_cost"] == pytest.approx(
+            server["cost"] + server["hardware_time_cost"])
+
+
+def test_a_dear_accelerator_hour_stops_the_plan_waiting():
+    def delay(rate):
+        return plan_response({
+            "workload": _workload("training"),
+            "planning": {"deadline_hours": 24, "cost_weight": 100,
+                         "carbon_weight": 0, "delay_weight": 0},
+            "accelerator_hour_cost": rate}, _grid())["selected"]["delay_hours"]
+    assert delay(0) > 0
+    assert delay(3) == 0
 
 
 def _candidate(key, runtime, power, prices=(50,) * 8):

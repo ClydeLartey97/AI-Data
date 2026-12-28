@@ -54,6 +54,7 @@ PROVENANCE_RANK = {
 CATALOGUE_REFERENCE_CORES = {
     "m1": 8, "m1-pro": 16, "m1-max": 32, "m1-ultra": 64,
     "m2": 10, "m2-pro": 19, "m2-max": 38, "m2-ultra": 76,
+    "m5": 10,
 }
 
 #: Interconnect derate per crossing. A rough figure; not measured.
@@ -571,7 +572,24 @@ MEASURED_M1_ULTRA = Measurement(
     bandwidth_trusted=False,
 )
 
+#: The M5 measurement: a 10-core, 16 GB MacBook Pro, three accepted runs on
+#: 24 Dec 2026 (MLX 0.32.2, macOS 27.3), 0.2% spread between runs on fp16
+#: GEMM. It held 13,284 GFLOP/s over 15 minutes at full load, drawing 25.9 W
+#: by Apple's own estimate for the CPU, GPU and Neural Engine. That leaves out
+#: memory and everything else in the laptop.
+#:
+#: No ``spec_peak_gflops``: Apple does not publish one.
+MEASURED_M5 = Measurement(
+    chip_key="m5",
+    gpu_cores=10,
+    gemm_fp16_gflops=13250.5,
+    memory_bandwidth_gbs=110.8,
+    spec_bandwidth_gbs=153.0,
+    runs=3,
+)
+
 #: Every part measured here, by catalogue key.
 MEASURED_ANCHORS: dict[str, Measurement] = {
-    anchor.chip_key: anchor for anchor in (MEASURED_M2, MEASURED_M1_ULTRA)
+    anchor.chip_key: anchor for anchor in (MEASURED_M2, MEASURED_M1_ULTRA,
+                                             MEASURED_M5)
 }

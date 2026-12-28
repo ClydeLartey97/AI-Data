@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Site Declaration · Optimisation Software</title>__THEME_BOOTSTRAP__
+<title>Site setup · Optimisation Software</title>__THEME_BOOTSTRAP__
 <style>
 :root{color-scheme:light dark;--bg:#f5f5f7;--card:#fff;--text:#111114;--muted:#65656b;
 --line:#dedee3;--blue:#0066d6;--green:#187a38;--amber:#9a5b00;--red:#c53030;
@@ -62,7 +62,7 @@ __THEME_CSS__
 <label>Market<select id="market"><option value="GB">GB</option><option value="CAISO">CAISO</option><option value="NYISO">NYISO</option><option value="MISO">MISO</option><option value="ERCOT">ERCOT</option></select></label>
 <label>Price / carbon location<input id="location" value="national"></label>
 </div>
-<details class="more"><summary>ID, meter, time zone and author</summary><div class="fields">
+<details class="more"><summary>More settings</summary><div class="fields">
 <label>Site ID<input id="siteId" value="dc-1"></label>
 <label>Meter or connection ID<input id="siteMeter" placeholder="optional"></label>
 <label>Time zone<input id="siteTz" value="Europe/London"></label>
@@ -76,7 +76,7 @@ __THEME_CSS__
 <label>Daytime PUE<input id="pue" type="number" min="1" max="5" step="0.01" value="1.24"></label>
 <label>Max grid import · kW<input id="maxImport" type="number" min="0" step="1" value="4000"></label>
 </div>
-<details class="more"><summary>Night PUE, electrical limit, source and priority</summary><div class="fields">
+<details class="more"><summary>More settings</summary><div class="fields">
 <label>Night PUE<input id="nightPue" type="number" min="1" max="5" step="0.01" value="1.16"></label>
 <label>Electrical limit · kW<input id="electricalLimit" type="number" min="0" step="1" placeholder="derived if blank"></label>
 <label>How is this known<select id="facilityEvidence"><option value="estimated">Estimated</option><option value="nameplate">Nameplate</option><option value="contracted">Contracted</option><option value="metered">Metered</option></select></label>

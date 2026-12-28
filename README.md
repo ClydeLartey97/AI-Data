@@ -4,7 +4,7 @@ Work on the energy cost and carbon intensity of AI compute.
 
 ## Optimisation software
 
-[`optimisation-software/`](optimisation-software/) decides which hardware runs which job, where, and when. It uses three inputs:
+[`optimisation-software/`](optimisation-software/) cuts the electricity bill of AI work. It splits each job into sections and chooses how much power each one gets and when it runs, so heavy sections use cheap hours and light ones fill the dear hours. It uses three inputs:
 
 1. Hardware efficiency. Accelerators have different power-to-throughput curves, so each job goes to the unit that suits it.
 2. Grid price and carbon. Flexible work moves into cheaper, lower-carbon half-hours and regions. Work with a hard deadline runs anyway.
@@ -17,10 +17,18 @@ The scheduling code does not contain anything market-specific. Each electricity 
 - Market adapters for GB (national price, 18 regional carbon zones), CAISO (nodal LMP), NYISO (11 zones), MISO (8 hubs) and ERCOT (hubs and load zones). All use official public sources and none needs an API key. US carbon comes from EIA-930 and is labelled at balancing-area level.
 - A placement engine that checks every feasible hardware, location and start time against memory, deadline, capacity, cost and carbon limits, applies PUE, and marks the cost/carbon Pareto frontier. It does not use a solver, so every decision can be traced.
 - A multi-job scheduler with stage dependencies, checkpoint splitting and facility power limits.
-- A local web app (six pages and a versioned JSON API) that only listens on localhost. Saved decisions keep the price and carbon data used at the time and can be scored later against what actually happened.
+- A controller for Slurm and Kubernetes that keeps a cluster under a power limit by choosing which jobs run and how fast, with watch, approve and automatic modes. It has not been run on a real cluster yet.
+- A local web app (seven pages and a versioned JSON API) that only listens on localhost. Saved decisions keep the price and carbon data used at the time and can be scored later against what actually happened.
 - Read-only hardware discovery: single-host detection, plus Redfish inventory of endpoints the operator lists. Discovery records identity, memory and a power reading. Throughput is only recorded from repeated benchmark runs.
 
 ### Results
+
+From 415 days of real GB prices, an 8-hour training job with 24 hours to finish cost 24.7% less when power and time were chosen for each section, against 16.3% for only moving the whole job. Prices were known in advance, and the section and slowdown figures are estimates. See [`optimisation-software/README.md`](optimisation-software/README.md#results).
+
+From a replay of real job arrivals on 256 accelerators under a power limit:
+
+- At 70% of full power it did 9.9% more work than running at full power, and 2.4% more than the best fixed power limit. Jobs finished in 7.4 hours on average, against 25.5 and 11.5. How much a power limit slows a job is estimated from published studies.
+- Waiting for cheap power only pays if idle accelerators are nearly free. Once an accelerator hour is worth £0.25, almost nothing is saved.
 
 From live GB market data:
 
@@ -31,14 +39,14 @@ From live GB market data:
 
 From Microsoft's Philly DNN training trace (CC BY 4.0; Jeon et al., USENIX ATC 2019):
 
-- 83,152 of the 117,325 jobs have usable timestamps and GPU counts. 2,896 of them (3.5%) ran for more than 24 hours and used 90.9% of the 2,484,862 GPU-hours (`gpu_hour_concentration` in `core/trace_replay.py`). A job longer than its deadline cannot be moved, so time-shifting saves single-digit percentages on real training work. Placement and location matter more.
+- 83,152 of the 117,325 jobs have usable timestamps and GPU counts. 2,896 of them (3.5%) ran for more than 24 hours and used 85.5% of the 1,093,399 GPU-hours (`gpu_hour_concentration` in `core/trace_replay.py`). A job longer than its deadline cannot be moved, so time-shifting saves single-digit percentages on real training work. Placement and location matter more.
 
 ### Limitations and prior art
 
-- Similar systems already exist. [Compute Gardener](https://github.com/elevated-systems/compute-gardener-scheduler) is a Kubernetes scheduler that combines carbon/price-aware time-shifting with hardware-aware placement, and Eco-Orchestrator/CARL shows the same combination on a 64-GPU testbed. Zeus and Perseus cover GPU energy optimisation, and Google's carbon-intelligent computing covers time and location shifting.
+- Similar systems already exist. [Compute Gardener](https://github.com/elevated-systems/compute-gardener-scheduler) is a Kubernetes scheduler that combines carbon/price-aware time-shifting with hardware-aware placement, Emerald AI has cut the power of a 256-GPU cluster by 25% for three hours in a field trial ([paper](https://arxiv.org/html/2507.00909v1)), and Eco-Orchestrator/CARL shows the same combination on a 64-GPU testbed. Zeus and Perseus cover GPU energy optimisation, and Google's carbon-intelligent computing covers time and location shifting.
 - It does not generate carbon credits. It lowers energy cost and can improve hourly carbon matching.
 - It is not production-ready. It runs locally with no authentication, multi-tenancy or deployment hardening. Generation profiles in the dispatch scenarios are standard estimated shapes, not plant telemetry, and are labelled that way in the app.
-- Hardware throughput is measured on one machine so far: an Apple M2, three runs, 2,583 GFLOP/s fp16 GEMM and 75.7 GB/s streaming read, 0.3% spread. The raw runs are in `optimisation-software/benchmarks/data/m2_baseline_runs.json`. No real workload has been profiled yet.
+- Hardware throughput is measured on three machines so far. An Apple M2, three runs, 2,583 GFLOP/s fp16 GEMM and 75.7 GB/s streaming read, 0.3% spread. An M1 Ultra, three runs, 11,292 GFLOP/s. An M5, three runs, 13,251 GFLOP/s and 110.8 GB/s, 0.2% spread, 25.9 W for the chip at full load. The M2 and M5 runs are in `optimisation-software/benchmarks/data/`. No real workload has been profiled yet.
 
 ### Running it
 

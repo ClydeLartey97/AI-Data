@@ -52,6 +52,9 @@ class TraceJob:
     started: datetime
     runtime_hours: float
     gpus: int
+    #: GPU-hours held, added up attempt by attempt. A retried job holds its
+    #: GPUs once per attempt, not all of them for its whole life.
+    held_gpu_hours: float | None = None
 
     @property
     def observed_delay_hours(self) -> float:
@@ -60,6 +63,8 @@ class TraceJob:
 
     @property
     def gpu_hours(self) -> float:
+        if self.held_gpu_hours is not None:
+            return self.held_gpu_hours
         return self.runtime_hours * self.gpus
 
 
@@ -101,9 +106,15 @@ def load_jobs(path: Path | None = None, *, limit: int | None = None
         started, finished = min(starts), max(ends)
         if finished <= started or started < submitted:
             continue
-        gpus = sum(len(detail.get("gpus") or [])
-                   for attempt in attempts
-                   for detail in (attempt.get("detail") or []))
+        held, gpus = 0.0, 0
+        for attempt in attempts:
+            count = sum(len(detail.get("gpus") or [])
+                        for detail in (attempt.get("detail") or []))
+            gpus = max(gpus, count)
+            began, ended = (_time(attempt.get("start_time")),
+                            _time(attempt.get("end_time")))
+            if began and ended and ended > began:
+                held += count * (ended - began).total_seconds() / 3600
         if gpus <= 0:
             continue
         jobs.append(TraceJob(
@@ -112,6 +123,7 @@ def load_jobs(path: Path | None = None, *, limit: int | None = None
             started=started.replace(tzinfo=timezone.utc),
             runtime_hours=(finished - started).total_seconds() / 3600,
             gpus=gpus,
+            held_gpu_hours=held,
         ))
         if limit and len(jobs) >= limit:
             break

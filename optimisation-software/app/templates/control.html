@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Control · Optimisation Software</title>
+__THEME_BOOTSTRAP__
+<style>
+*{box-sizing:border-box}body{margin:0;color:var(--text)}
+table{width:100%;border-collapse:collapse;text-align:left}
+__THEME_CSS__
+:root{--g1:#257de0;--g2:#f47230;--g3:#00b894;--g4:#f2a600;--g5:#d9d7d0}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--g1:#338ced;--g2:#e76624;--g3:#00a888;--g4:#d28e05;--g5:#3b3a36}}
+:root[data-theme="dark"]{--g1:#338ced;--g2:#e76624;--g3:#00a888;--g4:#d28e05;--g5:#3b3a36}
+[hidden]{display:none!important}
+.lede{font-size:21px;line-height:1.42;letter-spacing:-.015em;max-width:44em;margin:0 0 26px}
+.lede b{font-weight:700}
+.row{display:flex;flex-wrap:wrap;gap:12px 14px;align-items:flex-end}
+.row label{display:flex;flex-direction:column;gap:5px}
+.row select,.row input{min-width:112px}
+.plot{position:relative;margin-top:22px}
+.plot svg{display:block;width:100%;height:340px;overflow:visible}
+.plot text{fill:var(--text-2);font-size:12px}
+.plot .grid{stroke:var(--sep)}
+.plot .area{stroke:var(--bg);stroke-width:1}
+.plot .single{fill-opacity:.16;stroke:var(--g1);stroke-width:1.5}
+.plot .limit{fill:none;stroke:var(--text);stroke-width:2}
+.plot .limit-name{fill:var(--text);font-weight:700}
+.plot .cut{fill:var(--text);opacity:.055}
+.plot .cursor{stroke:var(--text-2);stroke-width:1}
+.key{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:12.5px;color:var(--text-2)}
+.key i,.tip i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:7px}
+.tip{position:absolute;top:0;pointer-events:none;background:var(--bg);border:1px solid var(--sep);border-radius:8px;padding:10px 12px;
+font-size:12.5px;min-width:196px;box-shadow:0 6px 24px rgba(0,0,0,.12)}
+.tip strong{display:block;margin-bottom:5px}.tip div{display:flex;justify-content:space-between;gap:18px;line-height:1.65}
+.tip div span:last-child{font-variant-numeric:tabular-nums}
+.tip .sum{border-top:1px solid var(--sep);margin-top:5px;padding-top:4px;font-weight:700}
+.head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px 32px;flex-wrap:wrap}
+.log td:first-child,.log th:first-child{width:76px;font-variant-numeric:tabular-nums;color:var(--text-2)}
+.log td:last-child{color:var(--text-2)}
+.log-more{margin-top:16px}
+td.num,th.num{text-align:right}
+.sub{color:var(--text-2)}
+.ask{border:1px solid var(--text);border-radius:8px;padding:20px 22px;margin:0 0 30px}
+.ask .head{align-items:center}.ask h2{font-size:17px;margin:0}
+.ask table{margin-top:10px}.ask tr:last-child td{border-bottom:0}
+.steps{list-style:none;margin:22px 0 0;padding:0;max-width:860px}
+.steps li{padding:18px 0;border-top:1px solid var(--sep)}
+.steps b{display:block;margin-bottom:3px}.steps p{margin:0 0 10px;color:var(--text-2)}
+pre{margin:0;padding:12px 14px;border-radius:6px;background:var(--card);overflow-x:auto;font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace}
+.scroll{overflow-x:auto}
+@media(max-width:650px){.lede{font-size:18px}.plot svg{height:260px}.log td:last-child,.log th:last-child{display:none}}
+</style></head><body>__THEME_CONTROL__
+<header class="top-bar"><span class="top-bar-name">Optimisation Software</span>__PRODUCT_NAV__</header>
+<main>
+<header class="page-head"><div><h1>Control</h1>
+<p id="intro">Keeps a cluster under its power limit by choosing what runs and how fast.</p></div>
+<div class="seg" role="group" aria-label="What to show"><button type="button" data-view="example" aria-pressed="false">Example day</button><button type="button" data-view="cluster" aria-pressed="false">Your cluster</button></div></header>
+
+<div id="example" hidden>
+<section class="card">
+<p class="lede" id="lede">Working out the example day…</p>
+<div class="head"><div class="row">
+<label for="cut">Power cut<select id="cut"><option value="0">None</option><option value="15">15%</option><option value="30" selected>30%</option><option value="45">45%</option><option value="60">60%</option></select></label>
+<label for="from">Starts<select id="from"></select></label>
+<label for="hours">Lasts<select id="hours"><option value="1">1 hour</option><option value="2">2 hours</option><option value="3" selected>3 hours</option><option value="6">6 hours</option></select></label>
+</div><div class="key" id="exampleKey"></div></div>
+<div class="plot" id="examplePlot"></div>
+<div class="tiles" id="exampleTiles"></div>
+</section>
+<section class="card"><h2 id="logTitle">What it did</h2><p class="note" id="logNote"></p>
+<div class="scroll"><table class="log"><thead><tr><th>Time</th><th>Job</th><th>Change</th><th>Why</th></tr></thead><tbody id="exampleLog"></tbody></table></div>
+<button type="button" class="log-more" id="exampleMore" hidden>Show all</button>
+</section>
+<p class="foot">A made-up cluster of 64 accelerators with a 72 kW limit. It runs the same controller as a real one. How much a power limit slows a job is estimated from published studies.</p>
+</div>
+
+<div id="cluster" hidden>
+<section class="card" id="setup" hidden><h2>Connect a cluster</h2>
+<p class="note">Run the controller on a machine that can already use Slurm or kubectl. It starts in watch mode, which changes nothing.</p>
+<ol class="steps">
+<li><b>Write the settings</b><p>Then set your power limit and what one accelerator draws.</p><pre>python -m control.run --example-config &gt; data/control.json</pre></li>
+<li><b>Choose which jobs it may control</b><p>Jobs without this are counted but never touched.</p><pre>sbatch --begin=now+10minutes --requeue --comment="optimise,checkpoint,deadline=24h" train.sh</pre></li>
+<li><b>Start it</b><p>This page fills in within a minute.</p><pre>python -m control.run</pre></li>
+</ol></section>
+<div id="live" hidden>
+<div class="warn" id="problem" hidden></div>
+<div class="ask" id="ask" hidden><div class="head"><h2 id="askTitle"></h2><div class="row"><button type="button" id="refuse">Refuse</button><button type="button" class="primary" id="approve">Approve all</button></div></div>
+<table class="log"><tbody id="askRows"></tbody></table></div>
+<section class="card"><p class="lede" id="liveLede"></p><div class="tiles" id="liveTiles"></div><div class="plot" id="livePlot"></div></section>
+<section class="card"><h2>Lower the power limit</h2><p class="note" id="limitNote"></p>
+<form class="row" id="limitForm"><label for="limitKw">New limit, kW<input id="limitKw" type="number" min="0" step="any" required></label>
+<label for="limitHours">For<select id="limitHours"><option value="1">1 hour</option><option value="2">2 hours</option><option value="4">4 hours</option><option value="12">12 hours</option><option value="24">24 hours</option></select></label>
+<button type="submit">Lower the limit</button><span class="sub" id="limitStatus" role="status"></span></form>
+<table id="limitTable" hidden><tbody id="limitRows"></tbody></table></section>
+<nav class="tabs" aria-label="Details"><button type="button" class="on" data-tab="jobsPanel">Jobs</button><button type="button" data-tab="logPanel">Changes</button></nav>
+<div class="tab-panel on" id="jobsPanel"><section class="card"><div class="scroll"><table><thead><tr><th>Job</th><th>State</th><th class="num">Accelerators</th><th class="num">Power</th><th>Note</th></tr></thead><tbody id="jobRows"></tbody></table></div></section></div>
+<div class="tab-panel" id="logPanel"><section class="card"><div class="scroll"><table class="log"><thead><tr><th>Time</th><th>Job</th><th>Change</th><th>Why</th></tr></thead><tbody id="liveLog"></tbody></table></div></section></div>
+</div></div>
+</main>
+<script>
+var el=function(id){return document.getElementById(id)},COLORS=["--g4","--g3","--g2","--g1","--g5"];
+function esc(v){return String(v==null?"":v).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function nf(v,d){return Number(v).toLocaleString("en-GB",{minimumFractionDigits:d||0,maximumFractionDigits:d||0})}
+function clock(h){h=((h%24)+24)%24;var m=Math.round(h*60);return String(Math.floor(m/60)%24).padStart(2,"0")+":"+String(m%60).padStart(2,"0")}
+function count(n,one,many){return n+" "+(n===1?one:many||one+"s")}
+function tile(label,value,note){return '<div class="tile"><label>'+esc(label)+'</label><strong>'+esc(value)+'</strong><small>'+esc(note||"")+'</small></div>'}
+function change(row){var pct=row.cap==null?"":Math.round(row.cap*100)+"% power";
+return {pause:"Paused",hold:"Held",start:"Started",slow:"Slowed to "+pct,speed:"Raised to "+pct}[row.kind]||row.kind}
+function proposal(row){return change(row).replace(/^(Pause|Slowe|Raise|Start|Hel)(d|ed)\b/,function(m){return {Paused:"Pause",Slowed:"Slow",Raised:"Raise",Started:"Start",Held:"Hold"}[m]})}
+function why(row){var text={"site power limit":row.kind==="pause"?"Over the power limit":"No room under the power limit"}[row.reason]||row.reason||"";return text.charAt(0).toUpperCase()+text.slice(1)}
+function niceStep(span){var raw=span/4,p=Math.pow(10,Math.floor(Math.log10(raw))),f=raw/p;return (f<=1?1:f<=2?2:f<=2.5?2.5:f<=5?5:10)*p}
+
+/* Stacked power against the limit. points: {x, label, layers:[{name,value}], limit}. */
+function draw(box,points,options){
+if(!points.length){box.innerHTML='<p class="note">No readings yet.</p>';return}
+var W=Math.max(320,box.clientWidth),H=W<560?260:340,L=44,R=4,T=22,B=28,x0=points[0].x,x1=Math.max(options.x1||points[points.length-1].x,x0+.01);
+var totals=points.map(function(p){return p.layers.reduce(function(s,l){return s+l.value},0)});
+var top=Math.max.apply(null,totals.concat(points.map(function(p){return p.limit||0})))||1,step=niceStep(top*1.04),max=Math.ceil(top*1.04/step)*step;
+function X(v){return L+(W-L-R)*(v-x0)/(x1-x0)}function Y(v){return T+(H-T-B)*(1-v/max)}
+var out='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+esc(options.title)+'">';
+if(options.cut)out+='<rect class="cut" x="'+X(options.cut[0])+'" width="'+(X(Math.min(x1,options.cut[1]))-X(options.cut[0]))+'" y="'+T+'" height="'+(H-T-B)+'"/>';
+for(var v=0;v<=max+1e-9;v+=step)out+='<line class="grid" x1="'+L+'" x2="'+(W-R)+'" y1="'+Y(v)+'" y2="'+Y(v)+'"/><text x="'+(L-9)+'" y="'+(Y(v)+4)+'" text-anchor="end">'+nf(v,step<1?1:0)+'</text>';
+out+='<text x="0" y="11">kW</text>';
+var base=points.map(function(){return 0});
+points[0].layers.forEach(function(layer,k){var upper=points.map(function(p,i){return base[i]+p.layers[k].value}),up="",down="";
+points.forEach(function(p,i){var next=i+1<points.length?points[i+1].x:x1>p.x?Math.min(x1,p.x+(options.width||0)):p.x,a=X(p.x).toFixed(1),b=X(next).toFixed(1);
+up+=(i?"L":"M")+a+" "+Y(upper[i]).toFixed(1)+"L"+b+" "+Y(upper[i]).toFixed(1);down="L"+b+" "+Y(base[i]).toFixed(1)+"L"+a+" "+Y(base[i]).toFixed(1)+down});
+out+='<path class="'+(points[0].layers.length>1?"area":"single")+'" d="'+up+down+'Z" fill="var('+(options.colors||COLORS)[k]+')"/>';base=upper});
+var line="",last=null;points.forEach(function(p,i){if(p.limit==null){last=null;return}
+var next=i+1<points.length?points[i+1].x:Math.min(x1,p.x+(options.width||0));
+line+=(last==null?"M":"L")+X(p.x).toFixed(1)+" "+Y(p.limit).toFixed(1)+"L"+X(next).toFixed(1)+" "+Y(p.limit).toFixed(1);last=p.limit});
+if(line){out+='<path class="limit" d="'+line+'"/>';var first=points.filter(function(p){return p.limit!=null})[0];
+out+='<text class="limit-name" x="'+(X(first.x)+2)+'" y="'+(Y(first.limit)-8)+'">Power limit '+nf(first.limit)+' kW</text>'}
+options.ticks.forEach(function(t){if(t.x<x0-1e-9||t.x>x1+1e-9)return;var px=X(t.x);out+='<text x="'+px+'" y="'+(H-8)+'" text-anchor="'+(px<L+10?"start":px>W-24?"end":"middle")+'">'+t.label+'</text>'});
+out+='<line class="cursor" y1="'+T+'" y2="'+(H-B)+'" hidden/></svg><div class="tip" hidden></div>';box.innerHTML=out;
+var svg=box.querySelector("svg"),cursor=box.querySelector(".cursor"),tip=box.querySelector(".tip"),at=-1;svg.tabIndex=0;
+function show(i){at=Math.max(0,Math.min(points.length-1,i));var p=points[at],px=X(p.x);cursor.removeAttribute("hidden");cursor.setAttribute("x1",px);cursor.setAttribute("x2",px);
+tip.innerHTML="<strong>"+esc(p.label)+"</strong>"+p.layers.map(function(l,k){return '<div><span><i style="background:var('+(options.colors||COLORS)[k]+')"></i>'+esc(l.name)+'</span><span>'+nf(l.value,1)+'</span></div>'}).reverse().join("")+
+(p.layers.length>1?'<div class="sum"><span>Total</span><span>'+nf(totals[at],1)+' kW</span></div>':"")+(p.limit!=null?'<div><span>Limit</span><span>'+nf(p.limit,1)+' kW</span></div>':"")+(p.extra||[]).map(function(e){return '<div class="sub"><span>'+esc(e[0])+'</span><span>'+esc(e[1])+'</span></div>'}).join("");
+tip.hidden=false;var width=tip.offsetWidth;tip.style.left=(px+14+width>W?Math.max(0,px-width-14):px+14)+"px";tip.style.top=T+"px"}
+function hide(){tip.hidden=true;cursor.setAttribute("hidden","")}
+svg.addEventListener("pointermove",function(e){var r=svg.getBoundingClientRect(),v=x0+((e.clientX-r.left)*W/r.width-L)/(W-L-R)*(x1-x0),lo=0;
+while(lo+1<points.length&&points[lo+1].x<=v)lo++;show(lo)});
+svg.addEventListener("pointerleave",hide);svg.addEventListener("blur",hide);
+svg.addEventListener("keydown",function(e){var d=e.key==="ArrowRight"?1:e.key==="ArrowLeft"?-1:0;if(d){e.preventDefault();show(at<0?0:at+d*(e.shiftKey?12:1))}else if(e.key==="Escape")hide()})}
+
+var day=null,showAll=false,request=0;
+for(var h=0;h<=23;h++)el("from").insertAdjacentHTML("beforeend",'<option value="'+h+'"'+(h===16?" selected":"")+">"+clock(h)+"</option>");
+async function loadExample(){var mine=++request;
+try{var response=await fetch("/api/v1/control/example?cut="+el("cut").value+"&from="+el("from").value+"&hours="+el("hours").value),data=await response.json();
+if(mine!==request)return;if(!response.ok)throw new Error(data.error);day=data;showAll=false;renderExample()}
+catch(error){if(mine===request)el("lede").textContent="The example could not be worked out: "+error.message}}
+function renderExample(){var d=day,cut=d.cut,has=cut.percent>0,end=Math.min(24,cut.from+cut.hours),s=d.summary;
+var inside=d.log.filter(function(r){return has&&r.hour>=cut.from-1e-6&&r.hour<cut.from+.05}),paused=inside.filter(function(r){return r.kind==="pause"}).length,slowed=inside.filter(function(r){return r.kind==="slow"}).length;
+var before=d.points.filter(function(p){return p.hour<cut.from-1e-6}).pop(),cutLimit=d.limit_kw*(1-cut.percent/100);
+var acted=[paused&&count(paused,"job")+" paused",slowed&&slowed+" slowed down"].filter(Boolean).join(" and ");
+el("lede").innerHTML=!has?"With no power cut, the site stays under <b>"+nf(d.limit_kw)+" kW</b> all day and finishes <b>"+count(s.jobs_finished,"job")+"</b>.":
+"At "+clock(cut.from)+" the grid asks for "+nf(cut.percent)+"% less power. "+(s.steps_over_limit?"The site cannot get all the way under the new limit, because some running jobs cannot be stopped.":"The site stays under <b>"+nf(cutLimit,1)+" kW</b> until "+clock(end)+".")+" "+
+(acted?acted.charAt(0).toUpperCase()+acted.slice(1)+". Paused jobs start again from their last checkpoint.":"There was already enough room, so nothing had to stop.");
+var names=Object.keys(d.points[0].groups);
+el("exampleKey").innerHTML=names.map(function(n,i){return '<span><i style="background:var('+COLORS[i]+')"></i>'+esc(n)+'</span>'}).join("");
+draw(el("examplePlot"),d.points.map(function(p){return {x:p.hour,label:clock(p.hour),limit:p.limit_kw,layers:names.map(function(n){return {name:n,value:p.groups[n]}}),
+extra:[["Running",p.running],["Slowed",p.slowed],["Waiting",p.waiting]]}}),{x1:24,width:1/12,title:"Site power by type of job through the day, against the power limit",
+cut:has?[cut.from,end]:null,ticks:[0,4,8,12,16,20,24].map(function(t){return {x:t,label:t===24?"24:00":clock(t)}})});
+el("exampleTiles").innerHTML=tile("Jobs finished",s.jobs_finished,"of "+s.jobs_sent+" sent in")+tile("Work done",nf(s.work_gpu_hours)+" h","accelerator hours at full speed")+
+tile("Highest power",nf(s.peak_kw,1)+" kW","limit "+nf(d.limit_kw)+" kW")+(has?tile("Highest in the cut",nf(s.peak_kw_in_cut,1)+" kW","limit "+nf(cutLimit,1)+" kW"):"")+
+tile("Time over the limit",s.steps_over_limit?nf(s.steps_over_limit*5)+" min":"None",s.steps_over_limit?"nothing left that could stop":"in 24 hours");
+var rows=has&&!showAll?d.log.filter(function(r){return r.hour>=cut.from-1e-6&&r.hour<=end+.5}):d.log,limit=showAll?rows.length:12;
+el("logTitle").textContent=has&&!showAll?"What it did in the cut":"What it did";el("logNote").textContent="Every change the controller made, with its reason.";
+el("exampleLog").innerHTML=rows.slice(0,limit).map(function(r){return "<tr><td>"+clock(r.hour)+"</td><td>"+esc(r.job)+"</td><td>"+esc(change(r))+"</td><td>"+esc(why(r))+"</td></tr>"}).join("")||'<tr><td colspan="4" class="sub">No changes were needed.</td></tr>';
+el("exampleMore").hidden=showAll||d.log.length<=Math.min(rows.length,limit);el("exampleMore").textContent="Show all "+d.log.length+" changes"}
+["cut","from","hours"].forEach(function(id){el(id).addEventListener("change",loadExample)});
+el("exampleMore").addEventListener("click",function(){showAll=true;renderExample()});
+
+var live=null,timer=null;
+function time(text){return new Date(text).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"})}
+function jobLabel(id,names){return esc(names[id]||id)+(names[id]&&names[id]!==id?' <span class="sub">'+esc(id)+"</span>":"")}
+async function loadCluster(){try{var response=await fetch("/api/v1/control");live=await response.json();if(!response.ok)throw new Error(live.error);renderCluster()}
+catch(error){el("problem").hidden=false;el("live").hidden=false;el("problem").textContent="The page could not be updated: "+error.message}}
+function renderCluster(){el("setup").hidden=live.connected;el("live").hidden=!live.connected;if(!live.connected)return;
+var s=live.status,names={},jobs=s.jobs||[],money=s.currency==="GBP"?"£":"$";jobs.forEach(function(j){names[j.job_id]=j.name});
+var problems=[!live.running&&"The controller last reported at "+time(s.updated)+" and is not running now.",s.error,s.shortfall_kw>0&&nf(s.shortfall_kw,1)+" kW over the limit, and nothing left that it may stop."].concat(s.notes||[]).filter(Boolean);
+el("problem").hidden=!problems.length;el("problem").innerHTML=problems.map(esc).join("<br>");
+var mode={watch:"Watching only. It records what it would do and changes nothing.",approve:"Changes wait for your approval.",auto:"Acting on its own."}[s.mode]||"";
+var running=jobs.filter(function(j){return j.running}).length,total=s.job_count||jobs.length;
+el("liveLede").innerHTML="<b>"+esc(s.cluster)+"</b> is using <b>"+nf(s.power_kw,1)+" kW</b>"+(s.limit_kw!=null?" of its "+nf(s.limit_kw,1)+" kW limit":"")+". "+mode;
+el("liveTiles").innerHTML=tile("Power",nf(s.power_kw,1)+" kW",s.power_metered?"from the meter":"estimated from running jobs")+tile("Accelerators busy",s.gpus_busy+" of "+s.gpus,"")+
+tile("Jobs",running+" running",(total-running)+" waiting")+(s.price!=null?tile("Price now",money+nf(s.price,2),"per MWh"):"")+tile("Updated",time(s.updated),"");
+var day0=Date.parse(live.now)-864e5,points=(live.samples||[]).map(function(p){return {x:(Date.parse(p.at)-day0)/36e5,label:time(p.at),limit:p.limit_kw,layers:[{name:"Power",value:p.power_kw}],extra:[["Running",p.running],["Waiting",p.waiting]]}});
+var ticks=[],first=new Date(day0);first.setMinutes(0,0,0);for(var i=0;i<=25;i++){var t=new Date(+first+i*36e5);if(t.getHours()%4===0)ticks.push({x:(+t-day0)/36e5,label:time(t)})}
+if(points.length>1&&points[points.length-1].x-points[0].x<4){ticks=[points[0],points[points.length-1]].map(function(p){return {x:p.x,label:p.label}})}
+draw(el("livePlot"),points,{colors:["--g1"],title:"Site power against the limit over the last day",ticks:ticks,width:.02});
+var ask=live.waiting||[];el("ask").hidden=!ask.length;el("askTitle").textContent=count(ask.length,"change")+" waiting for you";
+el("askRows").innerHTML=ask.slice(0,20).map(function(r){return "<tr><td>"+time(r.at)+"</td><td>"+jobLabel(r.job_id,names)+"</td><td>"+esc(proposal(r))+"</td><td>"+esc(why(r))+"</td></tr>"}).join("");
+el("limitNote").textContent=s.usual_limit_kw!=null?"The usual limit is "+nf(s.usual_limit_kw,1)+" kW. A lower one takes effect on the next pass and ends by itself.":"There is no usual limit in the settings. One set here ends by itself.";
+el("limitTable").hidden=!live.limits.length;el("limitRows").innerHTML=live.limits.map(function(r){return "<tr><td>"+nf(r.limit_kw,1)+" kW</td><td>"+(r.active?"Now, until ":"From "+time(r.starts)+" until ")+time(r.ends)+'</td><td class="sub">'+esc(r.reason)+'</td><td class="num"><button type="button" data-cancel="'+r.id+'">End now</button></td></tr>'}).join("");
+el("jobRows").innerHTML=jobs.map(function(j){return "<tr><td>"+jobLabel(j.job_id,names)+"</td><td>"+(j.running?"Running"+(j.cap<1?" at "+Math.round(j.cap*100)+"% power":""):"Waiting")+'</td><td class="num">'+j.gpus+'</td><td class="num">'+(j.running?nf(j.power_kw,1)+" kW":"")+'</td><td class="sub">'+esc(j.managed?why({kind:j.running?"pause":"hold",reason:j.reason}):"Not controlled")+"</td></tr>"}).join("")||'<tr><td colspan="5" class="sub">No jobs using accelerators.</td></tr>';
+var note={would:"Not done, watching only: ",failed:"Failed: ",refused:"Refused: ","out of date":"No longer needed: "};
+el("liveLog").innerHTML=live.log.map(function(r){var text=change(r);return "<tr><td>"+time(r.at)+"</td><td>"+jobLabel(r.job_id,names)+"</td><td>"+esc(note[r.status]?note[r.status]+text.toLowerCase():text)+"</td><td>"+esc(r.error||why(r))+"</td></tr>"}).join("")||'<tr><td colspan="4" class="sub">Nothing yet.</td></tr>'}
+async function send(path,body){var response=await fetch("/api/v1/control/"+path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}),data=await response.json();if(!response.ok)throw new Error(data.error);await loadCluster();return data}
+function reply(yes){var ids=live.waiting.map(function(r){return r.id});send("answer",{ids:ids,approve:yes}).catch(function(e){el("problem").hidden=false;el("problem").textContent=e.message})}
+el("approve").addEventListener("click",function(){reply(true)});el("refuse").addEventListener("click",function(){reply(false)});
+el("limitForm").addEventListener("submit",function(e){e.preventDefault();var kw=+el("limitKw").value,hours=+el("limitHours").value,note=el("limitStatus");
+send("limit",{limit_kw:kw,hours:hours}).then(function(){note.textContent="Set. It takes effect on the next pass.";el("limitKw").value=""},function(error){note.textContent="Not set: "+error.message})});
+el("limitRows").addEventListener("click",function(e){var id=e.target.dataset.cancel;if(id)send("limit/cancel",{id:+id}).catch(function(error){el("limitStatus").textContent=error.message})});
+
+function view(name){document.querySelectorAll("[data-view]").forEach(function(b){var on=b.dataset.view===name;b.classList.toggle("on",on);b.setAttribute("aria-pressed",String(on))});
+el("example").hidden=name!=="example";el("cluster").hidden=name!=="cluster";history.replaceState(null,"","?view="+name);clearInterval(timer);
+if(name==="example"){if(day)renderExample();else loadExample()}else{loadCluster();timer=setInterval(function(){if(!document.hidden)loadCluster()},15000)}}
+document.querySelectorAll("[data-view]").forEach(function(b){b.addEventListener("click",function(){view(b.dataset.view)})});
+var resizing;addEventListener("resize",function(){clearTimeout(resizing);resizing=setTimeout(function(){if(!el("example").hidden&&day)renderExample();else if(live&&live.connected&&!el("cluster").hidden)renderCluster()},120)});
+var asked=new URLSearchParams(location.search).get("view");
+if(asked==="example"||asked==="cluster")view(asked);else fetch("/api/v1/control").then(function(r){return r.json()}).then(function(d){view(d.connected?"cluster":"example")},function(){view("example")});
+</script></body></html>

@@ -116,10 +116,10 @@ def test_planner_javascript_parses():
     for i, block in enumerate(SCRIPT_RE.findall(html)):
         ok, err = _check_js(block)
         assert ok, f"planner script block {i} invalid:\n{err}"
-    for token in ("Save audited decision", "Copy review link", "Plan JSON",
+    for token in ("Save to History", "Copy review link", "Plan JSON",
                   "Alternatives CSV", "placement-plan-v1", "placement-plan.json",
-                  'fetch("/api/v1/plan?market="', "Hard cost cap",
-                  "Hard carbon cap", "Latest start delay"):
+                  'fetch("/api/v1/plan?market="', "Cost cap",
+                  "Carbon cap", "Latest start"):
         assert token in html
 
 
@@ -144,15 +144,15 @@ def test_workload_queue_javascript_parses():
         assert ok, f"workload queue script block {i} invalid:\n{err}"
     for token in (
         "<title>Overview", "<h2>Jobs</h2>",
-        "Build schedule", "/api/v1/portfolio?market=",
-        "Total facility capacity", "Operator utility", "Minimum quality",
+        "Plan again", "/api/v1/portfolio?market=",
+        "Total facility capacity", "Value", "Minimum quality",
         "Estimated scenario", "Plan JSON", "Schedule CSV", "Plan work",
         "Generation-aware AI training", "Available power",
         "Solar", "Wind", "Hydro", "Nuclear", "Geothermal", "Biomass",
         "Gas", "Coal", "Oil", "Battery capacity", "Renewable match",
         "data-inspector", "Open it for totals", "Exact physical facility",
         "Origin latitude", "Origin longitude", "Delivery loss", "Connection ID",
-        "Governed evidence profile", "Compare every compatible governed profile",
+        "Measured profile", "Compare every matching profile",
         "/api/v1/evidence/profiles", "Cost cap", "See hardware",
     ):
         assert token in html
@@ -216,7 +216,7 @@ def test_dashboard_renders_without_regional_data():
     """The page must survive the regional API being unreachable."""
     from app.dashboard import render
     html = render(_fake_series(), Job("t", 6.5, 8, 48), "GB", "GBP")
-    assert "<title>" in html and "Grid Signal" in html
+    assert "<title>Energy" in html
 
 
 def test_pages_are_linked_and_compact_panels_are_expandable():
@@ -318,9 +318,9 @@ def test_us_dashboard_uses_us_currency_and_truthful_carbon_scope():
 def test_simulator_exposes_facility_and_memory_controls():
     from app.simulator import device_specs, model_specs, render
     page = render(device_specs(), model_specs(), {"ok": False}, {})
-    for token in ("Facility PUE", "Measured system efficiency", "Context length",
+    for token in ("Facility PUE", "System efficiency", "Context length",
                   "Concurrent sequences", "FSDP / ZeRO-3", "function kvGB",
-                  "Training state bytes / parameter", "KV cache precision",
+                  "Bytes per parameter", "KV cache precision",
                   'fetch("/api/v1/sites")', "Loading site forecasts"):
         assert token in page
 
@@ -427,28 +427,29 @@ def test_site_declaration_page_renders_with_no_leftover_tokens():
     assert "facility-energy-v1" in page
     assert 'id="plants"' in page
     for token in ('id="hardware"', "Connected hardware", "Measured workload profiles",
-                  "/api/v1/scan", "/api/v1/evidence/probe", "Immutable observations",
-                  "Runner ready", "Verify local MLX"):
+                  "/api/v1/scan", "/api/v1/evidence/probe", "Runs recorded",
+                  "Runner ready", "Test this Mac"):
         assert token in page
     assert "__FLEET" not in page
 
 
 def test_every_page_reserves_space_for_the_appearance_control():
-    """The fixed Light/Dark toggle sits over the right end of the top bar.
+    """The fixed appearance button sits over the right end of the top bar.
 
-    The shared top bar keeps 190px clear on the right so the last nav links
-    are never hidden under the toggle.
+    The shared top bar keeps 84px clear on the right so the last nav links
+    are never hidden under it.
     """
     from app import decisions, site
     from app.theme import THEME_CSS
-    assert "padding:0 max(190px," in THEME_CSS
+    assert "padding:0 84px 0 max(32px," in THEME_CSS
     for page in (decisions.render(), site.render()):
         assert '<header class="top-bar">' in page
 
 
 def test_every_page_template_uses_the_shared_top_bar():
     from app import template
-    for name in ("dashboard", "planner", "simulator", "workloads", "site", "decisions"):
+    for name in ("dashboard", "planner", "simulator", "workloads", "site", "decisions",
+                 "control"):
         page = template.load(f"{name}.html")
         assert page.count('<header class="top-bar">') == 1, name
         assert "product-name" not in page, name

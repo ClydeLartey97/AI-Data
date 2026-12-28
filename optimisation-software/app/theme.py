@@ -19,6 +19,7 @@ THEME_CONTROL = template.load("theme_control.html")
 
 _NAVIGATION = (
     ("overview", "Overview", "/"),
+    ("control", "Control", "/control"),
     ("plan", "Plan work", "/planner"),
     ("hardware", "Hardware", "/simulator"),
     ("energy", "Energy", "/grid"),
@@ -32,7 +33,7 @@ def product_nav(active: str, hrefs: dict[str, str] | None = None) -> str:
     hrefs = hrefs or {}
     links = []
     for index, (key, label, default_href) in enumerate(_NAVIGATION):
-        if index == 4:
+        if index == 5:
             links.append('<span class="nav-divider" aria-hidden="true"></span>')
         current = ' class="on" aria-current="page"' if key == active else ""
         href = html.escape(hrefs.get(key, default_href), quote=True)

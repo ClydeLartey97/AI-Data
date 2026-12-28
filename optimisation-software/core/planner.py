@@ -48,8 +48,14 @@ class PlanningCandidate:
     hardware_provenance: str = "SPEC"
     grid_provenance: str = "MEASURED"
     notes: tuple[str, ...] = ()
+    #: What an hour of this job's hardware is worth, for all its accelerators
+    #: together. Zero ranks on electricity alone.
+    hardware_cost_per_hour: float = 0.0
 
     def __post_init__(self) -> None:
+        if (self.hardware_cost_per_hour < 0
+                or not math.isfinite(self.hardware_cost_per_hour)):
+            raise ValueError("hardware_cost_per_hour must be finite and non-negative")
         if self.runtime_hours <= 0 or not math.isfinite(self.runtime_hours):
             raise ValueError("runtime_hours must be finite and positive")
         if self.it_power_kw < 0 or not math.isfinite(self.it_power_kw):
@@ -147,6 +153,18 @@ class PlanOption:
     def finish_delay_hours(self) -> float:
         """Hours from the first interval until the job finishes."""
         return self.delay_hours + self.candidate.runtime_hours
+
+    @property
+    def hardware_time_cost(self) -> float:
+        """Value of the hardware from now until the job finishes. Waiting
+        counts, because hardware reserved for this job earns nothing while it
+        waits for a cheaper hour."""
+        return self.candidate.hardware_cost_per_hour * self.finish_delay_hours
+
+    @property
+    def total_cost(self) -> float | None:
+        """Electricity plus hardware time. This is what plans rank on."""
+        return None if self.cost is None else self.cost + self.hardware_time_cost
 
 
 @dataclass
@@ -277,17 +295,17 @@ def _mark_pareto(options: list[PlanOption]) -> None:
     be non-dominated. A later group must beat the best carbon already seen at
     a lower cost, not merely equal it.
     """
-    comparable = [o for o in options if o.cost is not None and o.carbon_kg is not None]
+    comparable = [o for o in options if o.total_cost is not None and o.carbon_kg is not None]
     for option in options:
         option.pareto = False
 
-    ordered = sorted(comparable, key=lambda o: (o.cost, o.carbon_kg))
+    ordered = sorted(comparable, key=lambda o: (o.total_cost, o.carbon_kg))
     best_carbon = math.inf
     index = 0
     while index < len(ordered):
         end = index + 1
-        cost = ordered[index].cost
-        while end < len(ordered) and ordered[end].cost == cost:
+        cost = ordered[index].total_cost
+        while end < len(ordered) and ordered[end].total_cost == cost:
             end += 1
         group = ordered[index:end]
         group_min = min(o.carbon_kg for o in group)
@@ -311,7 +329,7 @@ def optimise(candidates: list[PlanningCandidate], request: PlanningRequest) -> P
         detail = "; ".join(f"{k}: {v}" for k, v in rejected.items())
         raise ValueError(f"no feasible plan{': ' + detail if detail else ''}")
 
-    costs = [o.cost for o in options if o.cost is not None]
+    costs = [o.total_cost for o in options if o.total_cost is not None]
     carbons = [o.carbon_kg for o in options if o.carbon_kg is not None]
     delays = [o.finish_delay_hours for o in options]
     c_lo, c_hi = (min(costs), max(costs)) if costs else (0.0, 0.0)
@@ -321,7 +339,7 @@ def optimise(candidates: list[PlanningCandidate], request: PlanningRequest) -> P
     total_weight = cost_weight + carbon_weight + delay_weight
 
     for option in options:
-        cost_term = _normalise(option.cost or 0.0, c_lo, c_hi)
+        cost_term = _normalise(option.total_cost or 0.0, c_lo, c_hi)
         carbon_term = _normalise(option.carbon_kg or 0.0, g_lo, g_hi)
         delay_term = _normalise(option.finish_delay_hours, d_lo, d_hi)
         option.score = (
@@ -338,7 +356,7 @@ def optimise(candidates: list[PlanningCandidate], request: PlanningRequest) -> P
         _mark_pareto(options)
     options.sort(key=lambda o: (
         o.score,
-        o.cost if o.cost is not None else math.inf,
+        o.total_cost if o.total_cost is not None else math.inf,
         (o.carbon_kg if o.carbon_kg is not None and not request.price_only
          else math.inf),
         o.finish_time,

@@ -480,9 +480,10 @@ def plan_response(payload: dict[str, Any], context: MarketContext,
         currency=context.currency,
         provenance=context.provenance,
     )
+    hour_cost = _number(payload, "accelerator_hour_cost", default=0.0, minimum=0)
     result = plan_workload(
         workload, [location], request, device_keys, calibrations,
-        power_caps=list(power_caps),
+        power_caps=list(power_caps), accelerator_hour_cost=hour_cost,
     )
     modes = [power_modes.power_mode(
         cap, power_modes.profile_for_task(workload.task)) for cap in power_caps]
@@ -496,6 +497,8 @@ def plan_response(payload: dict[str, Any], context: MarketContext,
 
     def plan_option(option: PlanOption) -> dict[str, Any]:
         return {**_option(option),
+                "hardware_time_cost": option.hardware_time_cost,
+                "total_cost": option.total_cost,
                 "power_limit": power_limit(option.candidate.key)}
 
     candidate_snapshot = {}
@@ -514,6 +517,7 @@ def plan_response(payload: dict[str, Any], context: MarketContext,
             "hardware_provenance": candidate.hardware_provenance,
             "grid_provenance": candidate.grid_provenance,
             "notes": list(candidate.notes),
+            "hardware_cost_per_hour": candidate.hardware_cost_per_hour,
         })
     return _price_only_response({
         "api_version": API_VERSION,
@@ -533,6 +537,7 @@ def plan_response(payload: dict[str, Any], context: MarketContext,
         "workload": asdict(workload),
         "planning": asdict(request),
         "power_caps": list(power_caps),
+        "accelerator_hour_cost": hour_cost,
         "selected": plan_option(result.selected),
         "alternatives": [
             plan_option(option) for option in result.alternatives[:MAX_ALTERNATIVES]
@@ -702,6 +707,13 @@ def _split_settings(job_raw: dict[str, Any], run_mode: str
     restart_hours = _number(
         job_raw, "restart_hours", default=0, minimum=0, maximum=24,
     )
+    count = job_raw.get("section_count")
+    if count == "max":
+        count = section_planner.MOST_COUNTED
+    elif count is not None and (isinstance(count, bool)
+                                or not isinstance(count, int) or count < 1):
+        raise ValueError('section_count must be "max" or a whole number of '
+                         'at least 1')
     phases = None
     profile_raw = job_raw.get("section_profile")
     if profile_raw is not None:
@@ -714,30 +726,65 @@ def _split_settings(job_raw: dict[str, Any], run_mode: str
             label = row.get("label", f"phase {index + 1}")
             if not isinstance(label, str) or not label.strip():
                 raise ValueError(f"section_profile[{index}].label must be text")
+            curve = row.get("power_profile")
+            if curve is not None and (not isinstance(curve, str)
+                                      or curve not in power_modes.CURVES):
+                raise ValueError(
+                    f"section_profile[{index}].power_profile must be one of "
+                    f"{sorted(power_modes.CURVES)}")
             phases.append(section_planner.Phase(
                 label,
                 _number(row, "share", minimum=0.000001),
                 _number(row, "coefficient", minimum=0.000001),
+                curve,
             ))
     return section_planner.settings_for(
         workload_type, flexibility, section_hours=section_hours,
-        phases=phases, restart_hours=restart_hours,
+        phases=phases, restart_hours=restart_hours, section_count=count,
     )
 
 
 def _sections_response(jobs: list[PortfolioJob],
                        settings: dict[str, section_planner.SplitSettings],
                        objective: str, context: MarketContext,
-                       policy: PortfolioPolicy) -> dict[str, Any]:
-    """Place each job's sections in their own windows, for the split option."""
+                       policy: PortfolioPolicy,
+                       job_metadata: dict[str, dict[str, Any]],
+                       variant_metadata: dict[tuple[str, str], dict[str, Any]],
+                       whole_schedule: list[tuple[str, str, datetime]],
+                       power_levels: tuple[float, ...] = (),
+                       ) -> dict[str, Any]:
+    """Place each job's sections in their own windows, for the split option.
+    With `power_levels`, choose each section's power as well."""
     try:
         result = section_planner.plan_sections(
             [section_planner.SectionedJob(job, settings[job.job_id])
              for job in jobs],
-            policy, objective,
+            policy, objective, whole_schedule=whole_schedule,
+            power_levels=power_levels,
         )
     except ValueError as exc:
         return {"error": str(exc)}
+
+    energy_by_job = {
+        job_id: totals
+        for dispatch in result.energy_dispatches
+        for job_id, totals in dispatch.jobs.items()
+    }
+
+    def energy_row(job_id: str) -> dict[str, Any]:
+        """The job's share of on-site, battery and grid power."""
+        energy = energy_by_job.get(job_id)
+        if energy is None:
+            return {}
+        return {
+            "facility_energy_kwh": energy.energy_kwh,
+            "cost": energy.cost,
+            "carbon_kg": energy.carbon_kg,
+            "renewable_match_pct": energy.renewable_match_pct,
+            "carbon_free_match_pct": energy.carbon_free_match_pct,
+            "grid_kwh": energy.grid_kwh,
+            "battery_kwh": energy.battery_kwh,
+        }
 
     def section_row(placed: section_planner.PlacedSection) -> dict[str, Any]:
         section = placed.section
@@ -749,6 +796,8 @@ def _sections_response(jobs: list[PortfolioJob],
             "coefficient": section.coefficient,
             "energy_rank": section.rank,
             "it_power_kw": section.it_power_kw,
+            "power_level": section.power_level,
+            "power_profile": section.power_profile,
             "start": placed.start_time.isoformat(),
             "finish": placed.finish_time.isoformat(),
             "resumed": placed.resumed,
@@ -763,8 +812,9 @@ def _sections_response(jobs: list[PortfolioJob],
         "objective": objective,
         "price_source": f"{context.price_label} ({context.signal_mode})",
         "figures": (
-            "Cost and carbon are at grid price and grid carbon. On-site "
-            "supply is in energy_dispatch when a site profile is given."
+            "Total cost and carbon include on-site generation and battery "
+            "when a site profile is given. Section figures leave the battery "
+            "out."
         ),
         "split_used": result.split_used,
         "exact": result.exact,
@@ -776,6 +826,11 @@ def _sections_response(jobs: list[PortfolioJob],
         "whole_total_cost": result.whole_total_cost,
         "whole_total_carbon_kg": result.whole_total_carbon_kg,
         "cost_saved_vs_whole": result.whole_total_cost - result.total_cost,
+        "power_levels": list(result.power_levels),
+        "power_provenance": "ESTIMATED" if result.power_levels else None,
+        "timing_total_energy_kwh": result.timing_total_energy_kwh,
+        "timing_total_cost": result.timing_total_cost,
+        "timing_total_carbon_kg": result.timing_total_carbon_kg,
         "unscheduled_job_ids": result.unscheduled_job_ids,
         "rejected": result.rejected,
         "energy_dispatch": (
@@ -785,10 +840,17 @@ def _sections_response(jobs: list[PortfolioJob],
         "jobs": [
             {
                 "job_id": plan.job.job_id,
+                **job_metadata[plan.job.job_id],
+                **variant_metadata[(plan.job.job_id, plan.candidate.key)],
                 "candidate_key": plan.candidate.key,
+                "hardware": plan.candidate.hardware,
                 "workload_type": plan.settings.workload_type.value,
                 "split_mode": plan.settings.mode.value,
                 "mode_used": plan.mode_used.value,
+                "section_limit": section_planner.section_limit(
+                    plan.candidate.runtime_hours, plan.settings),
+                "power_steps": section_planner.power_steps(
+                    plan.candidate.runtime_hours, plan.settings),
                 "method": plan.method,
                 "profile_source": plan.settings.profile_source,
                 "profile_provenance": plan.settings.profile_provenance,
@@ -799,6 +861,7 @@ def _sections_response(jobs: list[PortfolioJob],
                 "facility_energy_kwh": plan.facility_energy_kwh,
                 "cost": plan.cost,
                 "carbon_kg": plan.carbon_kg,
+                **energy_row(plan.job.job_id),
                 "sections": [section_row(item) for item in plan.sections],
             }
             for plan in result.plans
@@ -826,6 +889,16 @@ def portfolio_response(payload: dict[str, Any], context: MarketContext,
         raise ValueError(
             f"split_objective must be one of {sorted(section_planner.OBJECTIVES)}"
         )
+    power_levels = power_modes.normalise_caps(payload.get("section_power_levels"))
+    if power_levels:
+        if not split:
+            raise ValueError("section_power_levels needs split set to true")
+        if payload.get("power_caps") or any(
+                isinstance(raw, dict) and raw.get("power_caps")
+                for raw in jobs_raw):
+            raise ValueError(
+                "use section_power_levels or power_caps, not both: each one "
+                "slows the accelerators, so together they would count twice")
     if split:
         # Sections replace checkpoint chunks, so the two cannot be mixed.
         for raw in jobs_raw:
@@ -1533,6 +1606,10 @@ def portfolio_response(payload: dict[str, Any], context: MarketContext,
                     price_only=price_only,
                     **policy_values,
                 ),
+                job_metadata, variant_metadata,
+                [(item.job.job_id, item.option.candidate.key,
+                  item.option.start_time) for item in result.assignments],
+                power_levels,
             )
             if split else None
         ),
@@ -1600,6 +1677,9 @@ def score_response(decision: dict[str, Any], payload: dict[str, Any]
                     hardware_provenance=str(row["hardware_provenance"]),
                     grid_provenance=str(row["grid_provenance"]),
                     notes=tuple(str(note) for note in row.get("notes", [])),
+                    # Decisions saved before 24 Dec 2026 have no such field.
+                    hardware_cost_per_hour=float(
+                        row.get("hardware_cost_per_hour", 0.0)),
                 ))
             except (KeyError, TypeError, ValueError) as exc:
                 raise ValueError(f"stored candidate snapshot is invalid: {exc}") from exc

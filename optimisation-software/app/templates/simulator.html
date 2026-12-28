@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Model Simulator — Optimisation Software</title>
+<title>Hardware · Optimisation Software</title>
 __THEME_BOOTSTRAP__
 <style>
 :root {
@@ -142,7 +142,7 @@ __THEME_CONTROL__
     <div class="ctl"><label for="model">Model</label><select id="model">__MODEL_OPTIONS__</select></div>
     <div class="ctl custom-only hide"><label for="cparams">Parameters (B)</label>
       <input id="cparams" type="number" min="0.01" step="0.1" value="7"></div>
-    <div class="ctl custom-only hide"><label for="cactive">Active (B) — 0 if dense</label>
+    <div class="ctl custom-only hide"><label for="cactive">Active (B), 0 if dense</label>
       <input id="cactive" type="number" min="0" step="0.1" value="0"></div>
     <div class="ctl"><label for="device">Hardware</label><select id="device">__DEVICE_OPTIONS__</select></div>
     <div class="ctl"><label for="count">Accelerators</label><select id="count">__COUNT_OPTIONS__</select></div>
@@ -155,7 +155,7 @@ __THEME_CONTROL__
       <button type="button" data-t="training" class="on">Training</button>
       <button type="button" data-t="inference">Inference</button></span></div>
   </div>
-  <details class="more"><summary>Market, precision, memory and efficiency</summary><div class="controls">
+  <details class="more"><summary>More settings</summary><div class="controls">
     __GRID_CONTROLS__
     __CUSTOM_NODE__
     <div class="ctl"><label for="prec">Weight precision</label><select id="prec">__PRECISION_OPTIONS__</select></div>
@@ -163,11 +163,11 @@ __THEME_CONTROL__
       <option value="zero3">FSDP / ZeRO-3 sharded</option>
       <option value="replicated">Replicated data parallel</option>
     </select></div>
-    <div class="ctl training-only task-only"><label for="statebytes">Training state bytes / parameter</label><select id="statebytes">
+    <div class="ctl training-only task-only"><label for="statebytes">Bytes per parameter</label><select id="statebytes">
       <option value="16">16 · mixed-precision Adam</option>
       <option value="8">8 · reduced-state optimiser</option>
     </select></div>
-    <div class="ctl training-only task-only"><label for="headroom">Activation and buffer reserve</label><select id="headroom">
+    <div class="ctl training-only task-only"><label for="headroom">Memory kept spare</label><select id="headroom">
       <option value="10">10%</option><option value="20">20%</option>
       <option value="30">30%</option><option value="50">50%</option>
     </select></div>
@@ -188,7 +188,7 @@ __THEME_CONTROL__
       <option value="1.2">1.20</option><option value="1.3">1.30</option>
       <option value="1.4">1.40</option><option value="1.5">1.50</option>
     </select></div>
-    <div class="ctl"><label for="system">Measured system efficiency</label><select id="system">
+    <div class="ctl"><label for="system">System efficiency</label><select id="system">
       <option value="100">100% · idealised</option><option value="90">90%</option>
       <option value="85">85%</option><option value="80">80%</option><option value="70">70%</option>
     </select></div>
@@ -307,6 +307,7 @@ function dur(h){
   if(h<8760) return nf(h/24,1)+" days";
   return nf(h/8760,1)+" years";
 }
+function kwText(kw){ return kw<1 ? nf(kw*1000,0)+" W" : nf(kw,1)+" kW"; }
 function tile(l,v,s){ return '<div class="tile"><div class="tile-label">'+l+
   '</div><div class="tile-value">'+v+'</div><div class="tile-sub">'+(s||"")+"</div></div>"; }
 
@@ -376,7 +377,7 @@ function render(){
   var m=modelOf(), dev=D[S.device], r=est(S.device,S.count);
   var c=money(r.kwh), g=co2(r.kwh);
   document.getElementById("tiles").innerHTML =
-    tile("Runtime",dur(r.hours),nf(r.kw,1)+" kW facility · "+nf(r.itkw,1)+" kW IT") +
+    tile("Runtime",dur(r.hours),kwText(r.kw)+" facility · "+kwText(r.itkw)+" IT") +
     tile("Facility energy",nf(r.kwh,0)+" kWh","PUE "+nf(S.pue,2)+" · whole run") +
     tile("Cost",c===null?"—":SYMBOL+nf(c,2),"cheapest window") +
     tile("Carbon",g===null?"Not available":nf(g,1)+" kg",g===null?"no carbon forecast":"cleanest window") +

@@ -1,0 +1,1560 @@
+{
+ "used": {
+  "device": "Apple M5",
+  "captured_at": "2026-12-24T18:47:37.875197+00:00",
+  "collector_version": "3.0",
+  "host": {
+   "chip": "Apple M5",
+   "model": "MacBook Pro",
+   "memory": "16 GB",
+   "cpu_cores": "10 (4 Super and 6 Efficiency)",
+   "gpu_cores": 10,
+   "platform": "macOS-27.3-arm64-arm-64bit"
+  },
+  "runs": [
+   {
+    "captured_at": "2026-12-24T18:30:13.394415+00:00",
+    "stack": "mlx-0.32.2_macos-27.3",
+    "status": "accepted",
+    "conditions": {
+     "load_average_1m": 1.8955078125,
+     "cpu_percent": 2.3,
+     "approx_free_memory_gb": 6.62,
+     "swap_used_mb": 0.0,
+     "storage_free_gb": 564.72,
+     "power_source": "ac",
+     "low_power_mode": false,
+     "thermal_warning": false,
+     "captured_at": "2026-12-24T18:27:17.202193+00:00"
+    },
+    "summary": {
+     "gemm_fp16_gflops": 13255.492838865588,
+     "gemm_fp16_gflops_spread": 0.0014017840511410962,
+     "gemm_fp32_gflops": 9559.052147317243,
+     "gemm_fp32_gflops_spread": 0.010538102368278736,
+     "memory_bandwidth_gbs": 110.99553054855191,
+     "memory_bandwidth_gbs_spread": 0.0018420107023406692,
+     "gemm_size": 2048
+    },
+    "measurements": [
+     {
+      "name": "gemm",
+      "dtype": "float16",
+      "size": 2048,
+      "rate": 13255.492838865588,
+      "unit": "GFLOP/s"
+     },
+     {
+      "name": "gemm",
+      "dtype": "float32",
+      "size": 2048,
+      "rate": 9559.052147317243,
+      "unit": "GFLOP/s"
+     },
+     {
+      "name": "memory_bandwidth",
+      "dtype": "float32",
+      "size": 33554432,
+      "rate": 110.99553054855191,
+      "unit": "GB/s read"
+     },
+     {
+      "name": "prefill",
+      "dtype": "4bit",
+      "size": 128,
+      "rate": 1478.79,
+      "unit": "tokens/s"
+     },
+     {
+      "name": "decode",
+      "dtype": "4bit",
+      "size": 128,
+      "rate": 119.66,
+      "unit": "tokens/s"
+     },
+     {
+      "name": "prefill",
+      "dtype": "4bit",
+      "size": 512,
+      "rate": 3912.57,
+      "unit": "tokens/s"
+     },
+     {
+      "name": "decode",
+      "dtype": "4bit",
+      "size": 128,
+      "rate": 115.84,
+      "unit": "tokens/s"
+     },
+     {
+      "name": "prefill",
+      "dtype": "4bit",
+      "size": 2048,
+      "rate": 4227.1,
+      "unit": "tokens/s"
+     },
+     {
+      "name": "decode",
+      "dtype": "4bit",
+      "size": 128,
+      "rate": 100.07,
+      "unit": "tokens/s"
+     }
+    ],
+    "model": {
+     "available": true,
+     "model_id": "Qwen/Qwen3-1.7B-MLX-4bit",
+     "precision": "4bit",
+     "runs": [
+      {
+       "prompt_tokens": 128,
+       "generation_tokens": 128,
+       "prefill_tps": 1478.79,
+       "decode_tps": 119.66,
+       "peak_memory_gb": 1.169,
+       "wall_seconds": 1.214
+      },
+      {
+       "prompt_tokens": 512,
+       "generation_tokens": 128,
+       "prefill_tps": 3912.57,
+       "decode_tps": 115.84,
+       "peak_memory_gb": 1.558,
+       "wall_seconds": 1.287
+      },
+      {
+       "prompt_tokens": 2048,
+       "generation_tokens": 128,
+       "prefill_tps": 4227.1,
+       "decode_tps": 100.07,
+       "peak_memory_gb": 1.846,
+       "wall_seconds": 1.817
+      }
+     ]
+    }
+   },
+   {
+    "captured_at": "2026-12-24T18:31:25.272364+00:00",
+    "stack": "mlx-0.32.2_macos-27.3",
+    "status": "accepted",
+    "conditions": {
+     "load_average_1m": 1.61181640625,
+     "cpu_percent": 3.0,
+     "approx_free_memory_gb": 7.86,
+     "swap_used_mb": 0.0,
+     "storage_free_gb": 563.78,
+     "power_source": "ac",
+     "low_power_mode": false,
+     "thermal_warning": false,
+     "captured_at": "2026-12-24T18:30:59.876632+00:00"
+    },
+    "summary": {
+     "gemm_fp16_gflops": 13229.896891547898,
+     "gemm_fp16_gflops_spread": 0.001396345817146862,
+     "gemm_fp32_gflops": 9535.341762404249,
+     "gemm_fp32_gflops_spread": 0.0012907798228242455,
+     "memory_bandwidth_gbs": 110.80452844772371,
+     "memory_bandwidth_gbs_spread": 0.006870475042168901,
+     "gemm_size": 2048
+    },
+    "measurements": [
+     {
+      "name": "gemm",
+      "dtype": "float16",
+      "size": 2048,
+      "rate": 13229.896891547898,
+      "unit": "GFLOP/s"
+     },
+     {
+      "name": "gemm",
+      "dtype": "float32",
+      "size": 2048,
+      "rate": 9535.341762404249,
+      "unit": "GFLOP/s"
+     },
+     {
+      "name": "memory_bandwidth",
+      "dtype": "float32",
+      "size": 33554432,
+      "rate": 110.80452844772371,
+      "unit": "GB/s read"
+     },
+     {
+      "name": "prefill",
+      "dtype": "4bit",
+      "size": 128,
+      "rate": 1294.53,
+      "unit": "tokens/s"
+     },
+     {
+      "name": "decode",
+      "dtype": "4bit",
+      "size": 128,
+      "rate": 120.47,
+      "unit": "tokens/s"
+     },
+     {
+      "name": "prefill",
+      "dtype": "4bit",
+      "size": 512,
+      "rate": 3909.12,
+      "unit": "tokens/s"
+     },
+     {
+      "name": "decode",
+      "dtype": "4bit",
+      "size": 128,
+      "rate": 115.91,
+      "unit": "tokens/s"
+     },
+     {
+      "name": "prefill",
+      "dtype": "4bit",
+      "size": 2048,
+      "rate": 4260.09,
+      "unit": "tokens/s"
+     },
+     {
+      "name": "decode",
+      "dtype": "4bit",
+      "size": 128,
+      "rate": 101.1,
+      "unit": "tokens/s"
+     }
+    ],
+    "model": {
+     "available": true,
+     "model_id": "Qwen/Qwen3-1.7B-MLX-4bit",
+     "precision": "4bit",
+     "runs": [
+      {
+       "prompt_tokens": 128,
+       "generation_tokens": 128,
+       "prefill_tps": 1294.53,
+       "decode_tps": 120.47,
+       "peak_memory_gb": 1.169,
+       "wall_seconds": 1.213
+      },
+      {
+       "prompt_tokens": 512,
+       "generation_tokens": 128,
+       "prefill_tps": 3909.12,
+       "decode_tps": 115.91,
+       "peak_memory_gb": 1.559,
+       "wall_seconds": 1.287
+      },
+      {
+       "prompt_tokens": 2048,
+       "generation_tokens": 128,
+       "prefill_tps": 4260.09,
+       "decode_tps": 101.1,
+       "peak_memory_gb": 1.846,
+       "wall_seconds": 1.802
+      }
+     ]
+    }
+   },
+   {
+    "captured_at": "2026-12-24T18:32:37.806285+00:00",
+    "stack": "mlx-0.32.2_macos-27.3",
+    "status": "accepted",
+    "conditions": {
+     "load_average_1m": 1.87109375,
+     "cpu_percent": 15.5,
+     "approx_free_memory_gb": 7.57,
+     "swap_used_mb": 0.0,
+     "storage_free_gb": 563.77,
+     "power_source": "ac",
+     "low_power_mode": false,
+     "thermal_warning": false,
+     "captured_at": "2026-12-24T18:32:11.656381+00:00"
+    },
+    "summary": {
+     "gemm_fp16_gflops": 13250.522930180727,
+     "gemm_fp16_gflops_spread": 0.015199544558597544,
+     "gemm_fp32_gflops": 9607.57868546984,
+     "gemm_fp32_gflops_spread": 0.0011373019092080416,
+     "memory_bandwidth_gbs": 110.4125037407015,
+     "memory_bandwidth_gbs_spread": 0.006210494854061926,
+     "gemm_size": 2048
+    },
+    "measurements": [
+     {
+      "name": "gemm",
+      "dtype": "float16",
+      "size": 2048,
+      "rate": 13250.522930180727,
+      "unit": "GFLOP/s"
+     },
+     {
+      "name": "gemm",
+      "dtype": "float32",
+      "size": 2048,
+      "rate": 9607.57868546984,
+      "unit": "GFLOP/s"
+     },
+     {
+      "name": "memory_bandwidth",
+      "dtype": "float32",
+      "size": 33554432,
+      "rate": 110.4125037407015,
+      "unit": "GB/s read"
+     },
+     {
+      "name": "prefill",
+      "dtype": "4bit",
+      "size": 128,
+      "rate": 1535.4,
+      "unit": "tokens/s"
+     },
+     {
+      "name": "decode",
+      "dtype": "4bit",
+      "size": 128,
+      "rate": 118.39,
+      "unit": "tokens/s"
+     },
+     {
+      "name": "prefill",
+      "dtype": "4bit",
+      "size": 512,
+      "rate": 3887.83,
+      "unit": "tokens/s"
+     },
+     {
+      "name": "decode",
+      "dtype": "4bit",
+      "size": 128,
+      "rate": 113.82,
+      "unit": "tokens/s"
+     },
+     {
+      "name": "prefill",
+      "dtype": "4bit",
+      "size": 2048,
+      "rate": 4172.82,
+      "unit": "tokens/s"
+     },
+     {
+      "name": "decode",
+      "dtype": "4bit",
+      "size": 128,
+      "rate": 98.71,
+      "unit": "tokens/s"
+     }
+    ],
+    "model": {
+     "available": true,
+     "model_id": "Qwen/Qwen3-1.7B-MLX-4bit",
+     "precision": "4bit",
+     "runs": [
+      {
+       "prompt_tokens": 128,
+       "generation_tokens": 128,
+       "prefill_tps": 1535.4,
+       "decode_tps": 118.39,
+       "peak_memory_gb": 1.169,
+       "wall_seconds": 1.217
+      },
+      {
+       "prompt_tokens": 512,
+       "generation_tokens": 128,
+       "prefill_tps": 3887.83,
+       "decode_tps": 113.82,
+       "peak_memory_gb": 1.559,
+       "wall_seconds": 1.309
+      },
+      {
+       "prompt_tokens": 2048,
+       "generation_tokens": 128,
+       "prefill_tps": 4172.82,
+       "decode_tps": 98.71,
+       "peak_memory_gb": 1.846,
+       "wall_seconds": 1.844
+      }
+     ]
+    }
+   }
+  ],
+  "sustained": {
+   "operation": "gemm",
+   "dtype": "float16",
+   "size": 2048,
+   "duration_seconds": 890.1,
+   "peak_gflops": 13449.9,
+   "steady_gflops": 13283.6,
+   "retention_percent": 98.8,
+   "time_to_90_percent_seconds": null,
+   "samples": [
+    {
+     "elapsed_seconds": 10.0,
+     "gflops": 13357.2
+    },
+    {
+     "elapsed_seconds": 20.0,
+     "gflops": 13290.4
+    },
+    {
+     "elapsed_seconds": 30.0,
+     "gflops": 13222.7
+    },
+    {
+     "elapsed_seconds": 40.0,
+     "gflops": 13096.9
+    },
+    {
+     "elapsed_seconds": 50.0,
+     "gflops": 13096.1
+    },
+    {
+     "elapsed_seconds": 60.0,
+     "gflops": 13148.3
+    },
+    {
+     "elapsed_seconds": 70.0,
+     "gflops": 12993.3
+    },
+    {
+     "elapsed_seconds": 80.0,
+     "gflops": 13178.2
+    },
+    {
+     "elapsed_seconds": 90.0,
+     "gflops": 13232.2
+    },
+    {
+     "elapsed_seconds": 100.0,
+     "gflops": 13188.4
+    },
+    {
+     "elapsed_seconds": 110.0,
+     "gflops": 13326.0
+    },
+    {
+     "elapsed_seconds": 120.0,
+     "gflops": 13313.0
+    },
+    {
+     "elapsed_seconds": 130.0,
+     "gflops": 13328.0
+    },
+    {
+     "elapsed_seconds": 140.0,
+     "gflops": 13257.2
+    },
+    {
+     "elapsed_seconds": 150.0,
+     "gflops": 13268.1
+    },
+    {
+     "elapsed_seconds": 160.0,
+     "gflops": 13265.5
+    },
+    {
+     "elapsed_seconds": 170.0,
+     "gflops": 13287.7
+    },
+    {
+     "elapsed_seconds": 180.0,
+     "gflops": 13289.1
+    },
+    {
+     "elapsed_seconds": 190.0,
+     "gflops": 13325.8
+    },
+    {
+     "elapsed_seconds": 200.0,
+     "gflops": 13299.0
+    },
+    {
+     "elapsed_seconds": 210.0,
+     "gflops": 13242.4
+    },
+    {
+     "elapsed_seconds": 220.0,
+     "gflops": 13267.1
+    },
+    {
+     "elapsed_seconds": 230.0,
+     "gflops": 13256.2
+    },
+    {
+     "elapsed_seconds": 240.0,
+     "gflops": 13277.7
+    },
+    {
+     "elapsed_seconds": 250.0,
+     "gflops": 13233.2
+    },
+    {
+     "elapsed_seconds": 260.0,
+     "gflops": 13229.8
+    },
+    {
+     "elapsed_seconds": 270.0,
+     "gflops": 13088.8
+    },
+    {
+     "elapsed_seconds": 280.0,
+     "gflops": 13216.8
+    },
+    {
+     "elapsed_seconds": 290.0,
+     "gflops": 13382.8
+    },
+    {
+     "elapsed_seconds": 300.0,
+     "gflops": 13439.8
+    },
+    {
+     "elapsed_seconds": 310.0,
+     "gflops": 13449.9
+    },
+    {
+     "elapsed_seconds": 320.0,
+     "gflops": 13433.5
+    },
+    {
+     "elapsed_seconds": 330.0,
+     "gflops": 13402.7
+    },
+    {
+     "elapsed_seconds": 340.0,
+     "gflops": 13340.1
+    },
+    {
+     "elapsed_seconds": 350.0,
+     "gflops": 13296.5
+    },
+    {
+     "elapsed_seconds": 360.0,
+     "gflops": 13334.8
+    },
+    {
+     "elapsed_seconds": 370.0,
+     "gflops": 13313.1
+    },
+    {
+     "elapsed_seconds": 380.0,
+     "gflops": 13310.2
+    },
+    {
+     "elapsed_seconds": 390.0,
+     "gflops": 13312.6
+    },
+    {
+     "elapsed_seconds": 400.0,
+     "gflops": 13277.4
+    },
+    {
+     "elapsed_seconds": 410.0,
+     "gflops": 13377.9
+    },
+    {
+     "elapsed_seconds": 420.0,
+     "gflops": 13359.7
+    },
+    {
+     "elapsed_seconds": 430.0,
+     "gflops": 13358.6
+    },
+    {
+     "elapsed_seconds": 440.0,
+     "gflops": 13344.7
+    },
+    {
+     "elapsed_seconds": 450.0,
+     "gflops": 13044.7
+    },
+    {
+     "elapsed_seconds": 460.0,
+     "gflops": 13269.8
+    },
+    {
+     "elapsed_seconds": 470.0,
+     "gflops": 13342.5
+    },
+    {
+     "elapsed_seconds": 480.0,
+     "gflops": 13377.1
+    },
+    {
+     "elapsed_seconds": 490.0,
+     "gflops": 13357.6
+    },
+    {
+     "elapsed_seconds": 500.0,
+     "gflops": 13187.3
+    },
+    {
+     "elapsed_seconds": 510.0,
+     "gflops": 13295.7
+    },
+    {
+     "elapsed_seconds": 520.0,
+     "gflops": 13402.0
+    },
+    {
+     "elapsed_seconds": 530.0,
+     "gflops": 13399.5
+    },
+    {
+     "elapsed_seconds": 540.0,
+     "gflops": 13254.9
+    },
+    {
+     "elapsed_seconds": 550.0,
+     "gflops": 13245.6
+    },
+    {
+     "elapsed_seconds": 560.0,
+     "gflops": 13272.6
+    },
+    {
+     "elapsed_seconds": 570.0,
+     "gflops": 13258.9
+    },
+    {
+     "elapsed_seconds": 580.0,
+     "gflops": 13253.7
+    },
+    {
+     "elapsed_seconds": 590.0,
+     "gflops": 13221.8
+    },
+    {
+     "elapsed_seconds": 600.0,
+     "gflops": 13254.1
+    },
+    {
+     "elapsed_seconds": 610.0,
+     "gflops": 13283.6
+    },
+    {
+     "elapsed_seconds": 620.0,
+     "gflops": 13378.2
+    },
+    {
+     "elapsed_seconds": 630.0,
+     "gflops": 13352.0
+    },
+    {
+     "elapsed_seconds": 640.0,
+     "gflops": 13278.2
+    },
+    {
+     "elapsed_seconds": 650.0,
+     "gflops": 13279.3
+    },
+    {
+     "elapsed_seconds": 660.0,
+     "gflops": 13264.0
+    },
+    {
+     "elapsed_seconds": 670.0,
+     "gflops": 13323.4
+    },
+    {
+     "elapsed_seconds": 680.0,
+     "gflops": 13312.3
+    },
+    {
+     "elapsed_seconds": 690.0,
+     "gflops": 13317.7
+    },
+    {
+     "elapsed_seconds": 700.0,
+     "gflops": 13241.7
+    },
+    {
+     "elapsed_seconds": 710.0,
+     "gflops": 13286.3
+    },
+    {
+     "elapsed_seconds": 720.0,
+     "gflops": 13206.4
+    },
+    {
+     "elapsed_seconds": 730.0,
+     "gflops": 12773.4
+    },
+    {
+     "elapsed_seconds": 740.0,
+     "gflops": 12808.5
+    },
+    {
+     "elapsed_seconds": 750.0,
+     "gflops": 12761.5
+    },
+    {
+     "elapsed_seconds": 760.1,
+     "gflops": 12968.5
+    },
+    {
+     "elapsed_seconds": 770.1,
+     "gflops": 13274.6
+    },
+    {
+     "elapsed_seconds": 780.1,
+     "gflops": 13346.6
+    },
+    {
+     "elapsed_seconds": 790.1,
+     "gflops": 13290.2
+    },
+    {
+     "elapsed_seconds": 800.1,
+     "gflops": 13293.7
+    },
+    {
+     "elapsed_seconds": 810.1,
+     "gflops": 13236.3
+    },
+    {
+     "elapsed_seconds": 820.1,
+     "gflops": 13123.0
+    },
+    {
+     "elapsed_seconds": 830.1,
+     "gflops": 13330.5
+    },
+    {
+     "elapsed_seconds": 840.1,
+     "gflops": 13323.7
+    },
+    {
+     "elapsed_seconds": 850.1,
+     "gflops": 13325.5
+    },
+    {
+     "elapsed_seconds": 860.1,
+     "gflops": 13118.7
+    },
+    {
+     "elapsed_seconds": 870.1,
+     "gflops": 13345.5
+    },
+    {
+     "elapsed_seconds": 880.1,
+     "gflops": 13299.6
+    },
+    {
+     "elapsed_seconds": 890.1,
+     "gflops": 13144.7
+    }
+   ]
+  },
+  "power": {
+   "method": "apple_powermetrics",
+   "scope": "CPU, GPU and Neural Engine estimate; excludes memory, storage, display, fans and power-supply losses",
+   "samples": 1230,
+   "phases": [
+    {
+     "phase": "speed",
+     "samples": 19,
+     "cpu_watts": 1.31,
+     "gpu_watts": 13.77,
+     "ane_watts": 0.0,
+     "combined_watts": 15.08
+    },
+    {
+     "phase": "model",
+     "samples": 155,
+     "cpu_watts": 0.3,
+     "gpu_watts": 0.27,
+     "ane_watts": 0.0,
+     "combined_watts": 0.56
+    },
+    {
+     "phase": "speed",
+     "samples": 20,
+     "cpu_watts": 1.26,
+     "gpu_watts": 13.29,
+     "ane_watts": 0.0,
+     "combined_watts": 14.55
+    },
+    {
+     "phase": "model",
+     "samples": 6,
+     "cpu_watts": 2.86,
+     "gpu_watts": 6.71,
+     "ane_watts": 0.0,
+     "combined_watts": 9.57
+    },
+    {
+     "phase": "speed",
+     "samples": 20,
+     "cpu_watts": 2.4,
+     "gpu_watts": 13.38,
+     "ane_watts": 0.0,
+     "combined_watts": 16.02
+    },
+    {
+     "phase": "model",
+     "samples": 5,
+     "cpu_watts": 4.88,
+     "gpu_watts": 7.31,
+     "ane_watts": 0.0,
+     "combined_watts": 12.19
+    },
+    {
+     "phase": "sustained",
+     "samples": 893,
+     "cpu_watts": 2.02,
+     "gpu_watts": 23.69,
+     "ane_watts": 0.16,
+     "combined_watts": 25.88
+    }
+   ],
+   "sustained_gflops_per_watt": 513.3
+  }
+ },
+ "earlier": {
+  "note": "Taken the same morning with a stuck macOS process using most of a CPU core. Speeds are 2 to 11% lower. Kept for the record, not used.",
+  "device": "Apple M5",
+  "captured_at": "2026-12-24T05:41:34.286782+00:00",
+  "collector_version": "3.0",
+  "host": {
+   "chip": "Apple M5",
+   "model": "MacBook Pro",
+   "memory": "16 GB",
+   "cpu_cores": "10 (4 Super and 6 Efficiency)",
+   "gpu_cores": 10,
+   "platform": "macOS-27.3-arm64-arm-64bit"
+  },
+  "runs": [
+   {
+    "captured_at": "2026-12-24T05:24:10.019227+00:00",
+    "stack": "mlx-0.32.2_macos-27.3",
+    "status": "accepted",
+    "conditions": {
+     "load_average_1m": 2.88037109375,
+     "cpu_percent": 20.9,
+     "approx_free_memory_gb": 6.77,
+     "swap_used_mb": 838.5,
+     "storage_free_gb": 559.13,
+     "power_source": "ac",
+     "low_power_mode": false,
+     "thermal_warning": false,
+     "captured_at": "2026-12-24T05:21:10.370270+00:00"
+    },
+    "summary": {
+     "gemm_fp16_gflops": 12493.856749711225,
+     "gemm_fp16_gflops_spread": 0.04864507911019084,
+     "gemm_fp32_gflops": 9265.238799550661,
+     "gemm_fp32_gflops_spread": 0.024953144681441226,
+     "memory_bandwidth_gbs": 107.91076869408116,
+     "memory_bandwidth_gbs_spread": 0.03281901388613349,
+     "gemm_size": 2048
+    },
+    "measurements": [
+     {
+      "name": "gemm",
+      "dtype": "float16",
+      "size": 2048,
+      "rate": 12493.856749711225,
+      "unit": "GFLOP/s"
+     },
+     {
+      "name": "gemm",
+      "dtype": "float32",
+      "size": 2048,
+      "rate": 9265.238799550661,
+      "unit": "GFLOP/s"
+     },
+     {
+      "name": "memory_bandwidth",
+      "dtype": "float32",
+      "size": 33554432,
+      "rate": 107.91076869408116,
+      "unit": "GB/s read"
+     },
+     {
+      "name": "prefill",
+      "dtype": "4bit",
+      "size": 128,
+      "rate": 784.91,
+      "unit": "tokens/s"
+     },
+     {
+      "name": "decode",
+      "dtype": "4bit",
+      "size": 128,
+      "rate": 116.26,
+      "unit": "tokens/s"
+     },
+     {
+      "name": "prefill",
+      "dtype": "4bit",
+      "size": 512,
+      "rate": 3620.69,
+      "unit": "tokens/s"
+     },
+     {
+      "name": "decode",
+      "dtype": "4bit",
+      "size": 128,
+      "rate": 111.46,
+      "unit": "tokens/s"
+     },
+     {
+      "name": "prefill",
+      "dtype": "4bit",
+      "size": 2048,
+      "rate": 4140.05,
+      "unit": "tokens/s"
+     },
+     {
+      "name": "decode",
+      "dtype": "4bit",
+      "size": 128,
+      "rate": 96.73,
+      "unit": "tokens/s"
+     }
+    ],
+    "model": {
+     "available": true,
+     "model_id": "Qwen/Qwen3-1.7B-MLX-4bit",
+     "precision": "4bit",
+     "runs": [
+      {
+       "prompt_tokens": 128,
+       "generation_tokens": 128,
+       "prefill_tps": 784.91,
+       "decode_tps": 116.26,
+       "peak_memory_gb": 1.169,
+       "wall_seconds": 1.321
+      },
+      {
+       "prompt_tokens": 512,
+       "generation_tokens": 128,
+       "prefill_tps": 3620.69,
+       "decode_tps": 111.46,
+       "peak_memory_gb": 1.559,
+       "wall_seconds": 1.348
+      },
+      {
+       "prompt_tokens": 2048,
+       "generation_tokens": 128,
+       "prefill_tps": 4140.05,
+       "decode_tps": 96.73,
+       "peak_memory_gb": 1.846,
+       "wall_seconds": 1.88
+      }
+     ]
+    }
+   },
+   {
+    "captured_at": "2026-12-24T05:25:22.257977+00:00",
+    "stack": "mlx-0.32.2_macos-27.3",
+    "status": "accepted",
+    "conditions": {
+     "load_average_1m": 2.43212890625,
+     "cpu_percent": 10.2,
+     "approx_free_memory_gb": 7.69,
+     "swap_used_mb": 830.1,
+     "storage_free_gb": 558.19,
+     "power_source": "ac",
+     "low_power_mode": false,
+     "thermal_warning": false,
+     "captured_at": "2026-12-24T05:24:56.411485+00:00"
+    },
+    "summary": {
+     "gemm_fp16_gflops": 12635.123506472319,
+     "gemm_fp16_gflops_spread": 0.04887041364302912,
+     "gemm_fp32_gflops": 9341.089552479374,
+     "gemm_fp32_gflops_spread": 0.02882404443400868,
+     "memory_bandwidth_gbs": 108.57838769336188,
+     "memory_bandwidth_gbs_spread": 0.0029116559768600173,
+     "gemm_size": 2048
+    },
+    "measurements": [
+     {
+      "name": "gemm",
+      "dtype": "float16",
+      "size": 2048,
+      "rate": 12635.123506472319,
+      "unit": "GFLOP/s"
+     },
+     {
+      "name": "gemm",
+      "dtype": "float32",
+      "size": 2048,
+      "rate": 9341.089552479374,
+      "unit": "GFLOP/s"
+     },
+     {
+      "name": "memory_bandwidth",
+      "dtype": "float32",
+      "size": 33554432,
+      "rate": 108.57838769336188,
+      "unit": "GB/s read"
+     },
+     {
+      "name": "prefill",
+      "dtype": "4bit",
+      "size": 128,
+      "rate": 1370.35,
+      "unit": "tokens/s"
+     },
+     {
+      "name": "decode",
+      "dtype": "4bit",
+      "size": 128,
+      "rate": 116.88,
+      "unit": "tokens/s"
+     },
+     {
+      "name": "prefill",
+      "dtype": "4bit",
+      "size": 512,
+      "rate": 3522.51,
+      "unit": "tokens/s"
+     },
+     {
+      "name": "decode",
+      "dtype": "4bit",
+      "size": 128,
+      "rate": 112.35,
+      "unit": "tokens/s"
+     },
+     {
+      "name": "prefill",
+      "dtype": "4bit",
+      "size": 2048,
+      "rate": 3889.44,
+      "unit": "tokens/s"
+     },
+     {
+      "name": "decode",
+      "dtype": "4bit",
+      "size": 128,
+      "rate": 97.38,
+      "unit": "tokens/s"
+     }
+    ],
+    "model": {
+     "available": true,
+     "model_id": "Qwen/Qwen3-1.7B-MLX-4bit",
+     "precision": "4bit",
+     "runs": [
+      {
+       "prompt_tokens": 128,
+       "generation_tokens": 128,
+       "prefill_tps": 1370.35,
+       "decode_tps": 116.88,
+       "peak_memory_gb": 1.169,
+       "wall_seconds": 1.244
+      },
+      {
+       "prompt_tokens": 512,
+       "generation_tokens": 128,
+       "prefill_tps": 3522.51,
+       "decode_tps": 112.35,
+       "peak_memory_gb": 1.559,
+       "wall_seconds": 1.342
+      },
+      {
+       "prompt_tokens": 2048,
+       "generation_tokens": 128,
+       "prefill_tps": 3889.44,
+       "decode_tps": 97.38,
+       "peak_memory_gb": 1.846,
+       "wall_seconds": 1.902
+      }
+     ]
+    }
+   },
+   {
+    "captured_at": "2026-12-24T05:26:34.221693+00:00",
+    "stack": "mlx-0.32.2_macos-27.3",
+    "status": "accepted",
+    "conditions": {
+     "load_average_1m": 2.22265625,
+     "cpu_percent": 9.2,
+     "approx_free_memory_gb": 7.49,
+     "swap_used_mb": 830.1,
+     "storage_free_gb": 558.18,
+     "power_source": "ac",
+     "low_power_mode": false,
+     "thermal_warning": false,
+     "captured_at": "2026-12-24T05:26:08.700378+00:00"
+    },
+    "summary": {
+     "gemm_fp16_gflops": 12458.701616487213,
+     "gemm_fp16_gflops_spread": 0.049502423184771396,
+     "gemm_fp32_gflops": 9250.53192638572,
+     "gemm_fp32_gflops_spread": 0.023966427079467563,
+     "memory_bandwidth_gbs": 108.36806652587163,
+     "memory_bandwidth_gbs_spread": 0.003936784312154978,
+     "gemm_size": 2048
+    },
+    "measurements": [
+     {
+      "name": "gemm",
+      "dtype": "float16",
+      "size": 2048,
+      "rate": 12458.701616487213,
+      "unit": "GFLOP/s"
+     },
+     {
+      "name": "gemm",
+      "dtype": "float32",
+      "size": 2048,
+      "rate": 9250.53192638572,
+      "unit": "GFLOP/s"
+     },
+     {
+      "name": "memory_bandwidth",
+      "dtype": "float32",
+      "size": 33554432,
+      "rate": 108.36806652587163,
+      "unit": "GB/s read"
+     },
+     {
+      "name": "prefill",
+      "dtype": "4bit",
+      "size": 128,
+      "rate": 1392.43,
+      "unit": "tokens/s"
+     },
+     {
+      "name": "decode",
+      "dtype": "4bit",
+      "size": 128,
+      "rate": 116.76,
+      "unit": "tokens/s"
+     },
+     {
+      "name": "prefill",
+      "dtype": "4bit",
+      "size": 512,
+      "rate": 3503.93,
+      "unit": "tokens/s"
+     },
+     {
+      "name": "decode",
+      "dtype": "4bit",
+      "size": 128,
+      "rate": 112.0,
+      "unit": "tokens/s"
+     },
+     {
+      "name": "prefill",
+      "dtype": "4bit",
+      "size": 2048,
+      "rate": 3811.33,
+      "unit": "tokens/s"
+     },
+     {
+      "name": "decode",
+      "dtype": "4bit",
+      "size": 128,
+      "rate": 93.7,
+      "unit": "tokens/s"
+     }
+    ],
+    "model": {
+     "available": true,
+     "model_id": "Qwen/Qwen3-1.7B-MLX-4bit",
+     "precision": "4bit",
+     "runs": [
+      {
+       "prompt_tokens": 128,
+       "generation_tokens": 128,
+       "prefill_tps": 1392.43,
+       "decode_tps": 116.76,
+       "peak_memory_gb": 1.169,
+       "wall_seconds": 1.245
+      },
+      {
+       "prompt_tokens": 512,
+       "generation_tokens": 128,
+       "prefill_tps": 3503.93,
+       "decode_tps": 112.0,
+       "peak_memory_gb": 1.559,
+       "wall_seconds": 1.347
+      },
+      {
+       "prompt_tokens": 2048,
+       "generation_tokens": 128,
+       "prefill_tps": 3811.33,
+       "decode_tps": 93.7,
+       "peak_memory_gb": 1.846,
+       "wall_seconds": 1.97
+      }
+     ]
+    }
+   }
+  ],
+  "sustained": {
+   "operation": "gemm",
+   "dtype": "float16",
+   "size": 2048,
+   "duration_seconds": 890.1,
+   "peak_gflops": 11890.2,
+   "steady_gflops": 11877.3,
+   "retention_percent": 99.9,
+   "time_to_90_percent_seconds": null,
+   "samples": [
+    {
+     "elapsed_seconds": 10.0,
+     "gflops": 11791.9
+    },
+    {
+     "elapsed_seconds": 20.0,
+     "gflops": 11553.9
+    },
+    {
+     "elapsed_seconds": 30.0,
+     "gflops": 11219.8
+    },
+    {
+     "elapsed_seconds": 40.0,
+     "gflops": 11136.4
+    },
+    {
+     "elapsed_seconds": 50.0,
+     "gflops": 11067.6
+    },
+    {
+     "elapsed_seconds": 60.0,
+     "gflops": 11216.9
+    },
+    {
+     "elapsed_seconds": 70.0,
+     "gflops": 11319.3
+    },
+    {
+     "elapsed_seconds": 80.0,
+     "gflops": 11604.3
+    },
+    {
+     "elapsed_seconds": 90.0,
+     "gflops": 11642.9
+    },
+    {
+     "elapsed_seconds": 100.0,
+     "gflops": 11646.8
+    },
+    {
+     "elapsed_seconds": 110.0,
+     "gflops": 11688.9
+    },
+    {
+     "elapsed_seconds": 120.0,
+     "gflops": 11719.8
+    },
+    {
+     "elapsed_seconds": 130.0,
+     "gflops": 11750.7
+    },
+    {
+     "elapsed_seconds": 140.0,
+     "gflops": 11566.4
+    },
+    {
+     "elapsed_seconds": 150.0,
+     "gflops": 11641.4
+    },
+    {
+     "elapsed_seconds": 160.0,
+     "gflops": 11814.9
+    },
+    {
+     "elapsed_seconds": 170.0,
+     "gflops": 11822.4
+    },
+    {
+     "elapsed_seconds": 180.0,
+     "gflops": 11832.3
+    },
+    {
+     "elapsed_seconds": 190.0,
+     "gflops": 11831.9
+    },
+    {
+     "elapsed_seconds": 200.0,
+     "gflops": 11844.3
+    },
+    {
+     "elapsed_seconds": 210.0,
+     "gflops": 11846.9
+    },
+    {
+     "elapsed_seconds": 220.0,
+     "gflops": 11850.0
+    },
+    {
+     "elapsed_seconds": 230.0,
+     "gflops": 11859.9
+    },
+    {
+     "elapsed_seconds": 240.0,
+     "gflops": 11851.5
+    },
+    {
+     "elapsed_seconds": 250.0,
+     "gflops": 11855.4
+    },
+    {
+     "elapsed_seconds": 260.0,
+     "gflops": 11856.9
+    },
+    {
+     "elapsed_seconds": 270.0,
+     "gflops": 11591.2
+    },
+    {
+     "elapsed_seconds": 280.0,
+     "gflops": 11804.4
+    },
+    {
+     "elapsed_seconds": 290.0,
+     "gflops": 11527.3
+    },
+    {
+     "elapsed_seconds": 300.0,
+     "gflops": 11837.6
+    },
+    {
+     "elapsed_seconds": 310.0,
+     "gflops": 11859.9
+    },
+    {
+     "elapsed_seconds": 320.0,
+     "gflops": 11863.6
+    },
+    {
+     "elapsed_seconds": 330.0,
+     "gflops": 11866.4
+    },
+    {
+     "elapsed_seconds": 340.0,
+     "gflops": 11874.2
+    },
+    {
+     "elapsed_seconds": 350.0,
+     "gflops": 11872.8
+    },
+    {
+     "elapsed_seconds": 360.0,
+     "gflops": 11873.3
+    },
+    {
+     "elapsed_seconds": 370.0,
+     "gflops": 11873.7
+    },
+    {
+     "elapsed_seconds": 380.0,
+     "gflops": 11871.0
+    },
+    {
+     "elapsed_seconds": 390.0,
+     "gflops": 11860.2
+    },
+    {
+     "elapsed_seconds": 400.0,
+     "gflops": 11870.6
+    },
+    {
+     "elapsed_seconds": 410.0,
+     "gflops": 11871.2
+    },
+    {
+     "elapsed_seconds": 420.0,
+     "gflops": 11866.7
+    },
+    {
+     "elapsed_seconds": 430.0,
+     "gflops": 11862.4
+    },
+    {
+     "elapsed_seconds": 440.0,
+     "gflops": 11866.4
+    },
+    {
+     "elapsed_seconds": 450.0,
+     "gflops": 11867.7
+    },
+    {
+     "elapsed_seconds": 460.0,
+     "gflops": 11866.7
+    },
+    {
+     "elapsed_seconds": 470.0,
+     "gflops": 11865.1
+    },
+    {
+     "elapsed_seconds": 480.0,
+     "gflops": 11865.9
+    },
+    {
+     "elapsed_seconds": 490.0,
+     "gflops": 11864.7
+    },
+    {
+     "elapsed_seconds": 500.0,
+     "gflops": 11868.2
+    },
+    {
+     "elapsed_seconds": 510.0,
+     "gflops": 11877.2
+    },
+    {
+     "elapsed_seconds": 520.0,
+     "gflops": 11870.5
+    },
+    {
+     "elapsed_seconds": 530.0,
+     "gflops": 11877.0
+    },
+    {
+     "elapsed_seconds": 540.0,
+     "gflops": 11871.2
+    },
+    {
+     "elapsed_seconds": 550.0,
+     "gflops": 11868.2
+    },
+    {
+     "elapsed_seconds": 560.0,
+     "gflops": 11875.5
+    },
+    {
+     "elapsed_seconds": 570.0,
+     "gflops": 11869.7
+    },
+    {
+     "elapsed_seconds": 580.0,
+     "gflops": 11839.9
+    },
+    {
+     "elapsed_seconds": 590.0,
+     "gflops": 11863.5
+    },
+    {
+     "elapsed_seconds": 600.0,
+     "gflops": 11867.7
+    },
+    {
+     "elapsed_seconds": 610.0,
+     "gflops": 11871.9
+    },
+    {
+     "elapsed_seconds": 620.0,
+     "gflops": 11877.0
+    },
+    {
+     "elapsed_seconds": 630.0,
+     "gflops": 11879.2
+    },
+    {
+     "elapsed_seconds": 640.0,
+     "gflops": 11878.6
+    },
+    {
+     "elapsed_seconds": 650.0,
+     "gflops": 11880.4
+    },
+    {
+     "elapsed_seconds": 660.0,
+     "gflops": 11877.0
+    },
+    {
+     "elapsed_seconds": 670.1,
+     "gflops": 11878.3
+    },
+    {
+     "elapsed_seconds": 680.1,
+     "gflops": 11878.4
+    },
+    {
+     "elapsed_seconds": 690.1,
+     "gflops": 11877.5
+    },
+    {
+     "elapsed_seconds": 700.1,
+     "gflops": 11874.4
+    },
+    {
+     "elapsed_seconds": 710.1,
+     "gflops": 11876.5
+    },
+    {
+     "elapsed_seconds": 720.1,
+     "gflops": 11880.6
+    },
+    {
+     "elapsed_seconds": 730.1,
+     "gflops": 11872.2
+    },
+    {
+     "elapsed_seconds": 740.1,
+     "gflops": 11877.3
+    },
+    {
+     "elapsed_seconds": 750.1,
+     "gflops": 11881.8
+    },
+    {
+     "elapsed_seconds": 760.1,
+     "gflops": 11883.4
+    },
+    {
+     "elapsed_seconds": 770.1,
+     "gflops": 11879.4
+    },
+    {
+     "elapsed_seconds": 780.1,
+     "gflops": 11869.7
+    },
+    {
+     "elapsed_seconds": 790.1,
+     "gflops": 11867.0
+    },
+    {
+     "elapsed_seconds": 800.1,
+     "gflops": 11878.3
+    },
+    {
+     "elapsed_seconds": 810.1,
+     "gflops": 11876.0
+    },
+    {
+     "elapsed_seconds": 820.1,
+     "gflops": 11875.5
+    },
+    {
+     "elapsed_seconds": 830.1,
+     "gflops": 11870.5
+    },
+    {
+     "elapsed_seconds": 840.1,
+     "gflops": 11873.8
+    },
+    {
+     "elapsed_seconds": 850.1,
+     "gflops": 11887.9
+    },
+    {
+     "elapsed_seconds": 860.1,
+     "gflops": 11890.2
+    },
+    {
+     "elapsed_seconds": 870.1,
+     "gflops": 11880.5
+    },
+    {
+     "elapsed_seconds": 880.1,
+     "gflops": 11828.4
+    },
+    {
+     "elapsed_seconds": 890.1,
+     "gflops": 11832.6
+    }
+   ]
+  },
+  "power": null
+ }
+}

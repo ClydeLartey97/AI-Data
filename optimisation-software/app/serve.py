@@ -29,7 +29,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import urlopen
 
-from app import (api, dashboard, decisions, planner, simulator, site,
+from app import (api, control, dashboard, decisions, planner, simulator, site,
                  workloads)
 from app.markets import load_market, summarise_market
 from core import backfill
@@ -238,8 +238,6 @@ upstream availability, rate-limit, or location-identifier problem.</p>
 </div></body></html>"""
 
 
-#: IBM Plex Sans, served by the app so no page needs an outside font host.
-FONT = Path(__file__).resolve().parent / "static" / "ibm-plex-sans.woff2"
 
 
 def make_handler(days: int, job: Job, cache: _Cache, sim_cache: _Cache,
@@ -518,9 +516,17 @@ def make_handler(days: int, job: Job, cache: _Cache, sim_cache: _Cache,
                         "decision": decision,
                     })
                 return
-            if path == "/assets/ibm-plex-sans.woff2":
-                self._send(FONT.read_bytes(), 200, "font/woff2",
-                           cache="public, max-age=604800")
+            if path == "/control":
+                self._send(control.render().encode("utf-8"), 200,
+                           "text/html; charset=utf-8")
+                return
+            if path in ("/api/v1/control", "/api/v1/control/example"):
+                try:
+                    self._send_json(control.example(query)
+                                    if path.endswith("example")
+                                    else control.status())
+                except ValueError as exc:
+                    self._send_json({"error": str(exc)}, 400)
                 return
             if path not in ("/", "/index.html", "/operations", "/grid",
                             "/simulator", "/planner", "/workloads", "/decisions",
@@ -609,11 +615,18 @@ def make_handler(days: int, job: Job, cache: _Cache, sim_cache: _Cache,
             is_evidence_probe = path == "/api/v1/evidence/probe"
             is_inventory_refresh = path == "/api/v1/inventory/refresh"
             is_site_profile = path == "/api/v1/site-profile"
+            is_control = path in control.CHANGES
             if (path != "/api/v1/plan" and not is_portfolio
                     and not is_score and not is_evidence
                     and not is_evidence_probe and not is_inventory_refresh
-                    and not is_site_profile):
+                    and not is_site_profile and not is_control):
                 self.send_error(404, "Not found")
+                return
+            if is_control and not control.same_site(
+                    self.headers.get("Host"), self.headers.get("Origin")):
+                # These can stop real jobs, so another website open in the
+                # same browser must not be able to send them.
+                self._send_json({"error": "request refused"}, 403)
                 return
             if not self.headers.get("Content-Type", "").lower().startswith("application/json"):
                 self._send_json({"error": "Content-Type must be application/json"}, 415)
@@ -628,6 +641,11 @@ def make_handler(days: int, job: Job, cache: _Cache, sim_cache: _Cache,
                 return
             try:
                 payload = json.loads(self.rfile.read(length).decode("utf-8"))
+                if is_control:
+                    if not isinstance(payload, dict):
+                        raise ValueError("the request must be an object")
+                    self._send_json(control.CHANGES[path](payload), 201)
+                    return
                 if is_inventory_refresh:
                     if not isinstance(payload, dict):
                         raise ValueError("refresh request must be an object")

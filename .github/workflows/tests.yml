@@ -31,7 +31,7 @@ jobs:
 
       - name: Compile every module
         working-directory: optimisation-software
-        run: python -m compileall -q adapters app core hardware
+        run: python -m compileall -q adapters app control core hardware
 
       - name: Tests
         working-directory: optimisation-software

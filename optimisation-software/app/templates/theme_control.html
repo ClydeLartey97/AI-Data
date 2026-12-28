@@ -22,6 +22,8 @@ window.addEventListener("pageshow",function(){notice.hidden=true});})();
 /* Tabs: a button with data-tab shows the panel with that id. A link such as
    /site#hardware opens the tab that holds the target. */
 document.addEventListener("DOMContentLoaded",function(){
+var here=document.querySelector(".product-nav [aria-current=page]");
+if(here)here.parentNode.scrollLeft=here.offsetLeft-here.parentNode.offsetLeft-16;
 document.querySelectorAll(".tabs").forEach(function(bar){
 var tabs=[].slice.call(bar.querySelectorAll("[data-tab]")).filter(function(tab){
 var panel=document.getElementById(tab.dataset.tab);tab.hidden=!panel||!panel.children.length;return !tab.hidden});

@@ -122,7 +122,7 @@ def grid_context(days: int = 2) -> dict:
                 "price_cheap": min(sum(prices[i:i + w]) / w for i in range(len(prices) - w + 1)),
                 "carbon_now": carbon[-1],
                 "carbon_clean": min(sum(carbon[i:i + w]) / w for i in range(len(carbon) - w + 1)),
-                "from": series[0].timestamp.strftime("%d %b"),
+                "from": series[0].timestamp.strftime("%d %b %Y"),
                 "to": series[-1].timestamp.strftime("%d %b %Y")}
     except Exception as exc:
         return {"ok": False, "error": str(exc)}
@@ -219,7 +219,10 @@ def render(devices: dict, models: dict, grid: dict, sites: dict,
         memory = evidence.get("memory_gb")
         detail = f"{memory:g} GB memory measured" if memory is not None else "memory unavailable"
         state = str(evidence.get("performance_provenance", "UNAVAILABLE"))
-        speed = ("speed not measured" if state == "UNAVAILABLE"
+        # The library may hold a measurement of the same chip.
+        known = devices.get(evidence.get("catalog_key")) or {}
+        speed = ("speed measured on this chip" if known.get("prov") == "MEASURED"
+                 else "speed not measured" if state == "UNAVAILABLE"
                  else f"speed {state.lower()}")
         detected_items.append(
             f'{html.escape(str(evidence.get("name", "Accelerator")))}, '
@@ -230,10 +233,13 @@ def render(devices: dict, models: dict, grid: dict, sites: dict,
         + "; ".join(detected_items) + ".</p>"
     )
 
+    period = grid.get("to", "")
+    if grid.get("from") != period:
+        period = f"{grid.get('from', '')} to {period}"
     note = (
         f"Priced against {html.escape(grid.get('market_name', 'GB'))}, "
         f"{html.escape(grid.get('location_name', 'national'))}, "
-        f"{html.escape(grid['from'])} to {html.escape(grid['to'])}. "
+        f"{html.escape(period)}. "
         f"{html.escape(grid.get('signal_mode', '')).rstrip('.')}."
         if grid.get("ok") else "No price data, so energy is shown without cost or carbon."
     )

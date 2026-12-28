@@ -13,6 +13,7 @@ authors = [{ name = "Clyde Lartey" }]
 
 # Everything else (HTTP server, JSON, SQLite) is standard library.
 dependencies = [
+    "numpy>=1.26",
     "pandas>=2.0",
     "requests>=2.31",
     "psutil>=5.9",
@@ -34,10 +35,10 @@ Repository = "https://github.com/ClydeLartey97/AI-Data"
 
 [tool.setuptools]
 packages = ["adapters", "adapters.gb_sources", "adapters.gb_sources.elexon",
-            "app", "core", "hardware"]
+            "app", "control", "core", "hardware"]
 
 [tool.setuptools.package-data]
-app = ["templates/*", "static/*"]
+app = ["templates/*"]
 
 [tool.setuptools.dynamic]
 version = { attr = "app.api.PRODUCT_VERSION" }

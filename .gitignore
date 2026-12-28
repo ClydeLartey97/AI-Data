@@ -21,6 +21,8 @@ env/
 **/data/calibration/profiles.json
 # local discovery endpoints (docs/discovery.md)
 **/data/discovery.json
+# local cluster settings (docs/controller.md)
+**/data/control.json
 # local site profile (docs/site-profile.md); the example in docs/ is the shared one
 **/data/site-profile.json
 *.sqlite

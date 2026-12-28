@@ -6,8 +6,9 @@ What works now, and what is still needed before production use.
 
 The software is ready for a pilot, not for production. It can demonstrate the complete decision path on real GB and
 CAISO data, produce an exact recommendation, preserve the inputs and signal
-snapshot, and score the recommendation later. It must not yet be trusted to
-launch or defer a customer's workload.
+snapshot, and score the recommendation later. The controller can start,
+slow and pause jobs, but it has not been run on a real cluster, so it must not
+yet be trusted with a customer's workload outside watch mode.
 
 | Capability | Current evidence | Stage | Production exit criterion |
 |---|---|---|---|
@@ -17,8 +18,8 @@ launch or defer a customer's workload.
 | Workload estimation | Architecture-aware estimates, executable Apple collector, first pinned MLX language evaluation, append-only evidence registry and automatic governed-profile routing | Prototype | Broader reference workload corpus, integrated external-energy instrumentation, prediction intervals and drift monitoring |
 | Model routing | Quality gate before placement, with measured comparable evaluation scores required | Prototype | Customer-approved evaluation suites and governed model registry |
 | Decision evidence | Immutable request, response and signal snapshot plus realised-score attachment | Pilot | Tenant-scoped append-only store, retention policy and signed exports |
-| Operator product | Six linked pages: Overview, Plan work, Hardware, Energy, Site setup and History | Pilot | Real workload/fleet ingestion, user research, accessibility audit and supported browser matrix |
-| Workload execution | No launcher or admission controller | Not built | Idempotent execution adapter, cancellation, retries and rollback |
+| Operator product | Seven linked pages: Overview, Control, Plan work, Hardware, Energy, Site setup and History | Pilot | Real workload/fleet ingestion, user research, accessibility audit and supported browser matrix |
+| Workload execution | Slurm and Kubernetes controller with watch, approve and automatic modes, a change log and opt-in jobs. Tested against stand-ins only | Prototype | Weeks in watch mode on a real cluster, then approved changes, then a measured power cut |
 | Security | Loopback-only service, body limits and restrictive browser headers | Development | Identity, role policy, tenant isolation, secrets management and security review |
 | Reliability | Unit/integration tests and explicit failures | Development | Service-level objectives, telemetry, alerting, backup/restore and incident runbooks |
 | Deployment | Local Python process | Development | Reproducible signed package, migrations, environment configuration and upgrade path |
@@ -37,6 +38,9 @@ launch or defer a customer's workload.
   signal snapshot.
 - The browser planner is a responsive preview. The persisted server decision
   is authoritative.
+- In a replay of real job arrivals under a power limit, the scheduler did as
+  much or more work than every baseline in all 13 settings tried. The effect of
+  power limits in that replay is an estimate.
 - Historical replay demonstrates technical behaviour. It is not a forecast,
   a tariff quote, a contractual saving or evidence of future performance.
 - Contractual availability is kept separate from physical onsite,
@@ -47,6 +51,8 @@ launch or defer a customer's workload.
 
 - Guaranteed energy or carbon savings.
 - Production safety for customer workloads.
+- That the controller works on a real Slurm or Kubernetes cluster.
+- More work per megawatt on real hardware. The replay uses published curves.
 - Measured power or throughput for catalogue devices that remain labelled
   `SPEC` or `ESTIMATED`.
 - Nodal carbon intensity in CAISO.
@@ -62,8 +68,8 @@ launch or defer a customer's workload.
    for four to eight weeks without controlling workloads.
 3. Agree one customer success metric, such as cost saved subject to a carbon
    ceiling and deadline-completion SLO.
-4. Add one execution integration behind a dry-run and approval gate. Preserve
-   idempotency, cancellation and a complete action log.
+4. Run the controller in watch mode on the customer's cluster, then with
+   approval, and check its power estimate against a meter.
 5. Add identity, tenant isolation, encrypted configuration, observability,
    backup/restore and a deployment package before processing customer data.
 6. Convert shadow evidence into a paid pilot with a defined baseline,

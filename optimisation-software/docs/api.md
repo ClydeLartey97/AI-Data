@@ -2,7 +2,7 @@
 
 The local server exposes a small versioned JSON contract for integrations. It
 binds to `127.0.0.1`, does not enable cross-origin access and does not execute a
-workload. Version 1 is an auditable planning interface over the same canonical
+workload itself. Version 1 is an auditable planning interface over the same canonical
 Python estimator and exact planner used by batch code. The current product
 version is `0.12.0`; the contract remains `v1`.
 
@@ -22,6 +22,11 @@ version is `0.12.0`; the contract remains `v1`.
 | `POST` | `/api/v1/decisions/{id}/score` | Score the fixed decision on realised points |
 | `GET` | `/api/v1/inventory` | Latest facility discovery snapshot, store summary and whether discovery is configured |
 | `POST` | `/api/v1/inventory/refresh` | Walk the declared Redfish endpoints read-only and record one snapshot |
+| `GET` | `/api/v1/control` | What the cluster controller is doing: status, limits, changes waiting and the log |
+| `GET` | `/api/v1/control/example?cut=30&from=16&hours=3` | The example day with a power cut |
+| `POST` | `/api/v1/control/limit` | Lower the power limit: `limit_kw`, `hours` and an optional `reason` |
+| `POST` | `/api/v1/control/limit/cancel` | End a lower limit early: `id` |
+| `POST` | `/api/v1/control/answer` | Approve or refuse waiting changes: `ids`, `approve` |
 | `GET` | `/api/v1/telemetry` | One live host occupancy reading |
 | `GET` | `/api/v1/telemetry/stream?interval=2` | Server-Sent Events; one reading per interval on a single connection |
 
@@ -44,6 +49,11 @@ Discovery endpoints are declared in `data/discovery.json` (schema
 configuration exists, `201` with the recorded snapshot when the walk ran.
 Snapshots are append-only and contain keyed device digests, never raw
 serial numbers, UUIDs or credentials.
+
+The three control changes are refused unless they come from the app's own
+address, because approving one can stop a real job. The server itself never
+touches a cluster. It writes to a local file that the separate controller
+reads. See [`controller.md`](controller.md).
 
 The operator interface at `/decisions` consumes these endpoints. It can be
 opened even when a market-data provider is unavailable because the journal is
@@ -102,6 +112,12 @@ device is then also tried at those fractions of full accelerator power. Full
 power is always tried too. Up to six values from 0.6 to 1 are accepted, and
 leaving the list out changes nothing. See
 [Power limits](planner.md#power-limits).
+
+`accelerator_hour_cost` is an optional top-level number of at least 0, in the
+market's currency. It prices the time accelerators are held until the job
+finishes. Each option then has a `hardware_time_cost`, and a `total_cost` with
+electricity added, which is what the plan is ranked on. `max_cost` still limits
+electricity only.
 
 `calibration_stack` is optional. When it exactly matches a validated local
 profile for device, model, task, precision and accelerator count, the server
@@ -311,13 +327,54 @@ Optional fields on each job:
 | `workload_type` | Type whose split rules and default profile apply. Defaults from `run_mode` |
 | `checkpointable` | Overrides the type's own flag |
 | `section_hours` | Section length, rounded up to whole half-hours |
+| `section_count` | How many sections to cut the job into, or `"max"`. Used instead of `section_hours`, which then only sets the checkpoint spacing. Counts above the job's limit use the limit |
 | `restart_hours` | Time added when an ordered job resumes after a pause |
-| `section_profile` | List of `label`, `share` and `coefficient`, replacing the default profile |
+| `section_profile` | List of `label`, `share` and `coefficient`, replacing the default profile. `power_profile` is optional and names the slowdown curve: `compute_bound`, `memory_bound` or `mixed` |
 
 Training keeps its order and pauses only between sections. Inference,
 rendering and data processing sections can move freely. Other work stays
 whole. Default profiles are ESTIMATED. Several jobs are placed one after
-another, so the result is not proven best across jobs.
+another, so the result is not proven best across jobs. The planner also starts
+from the whole-job schedule and keeps only changes that improve it, so with
+`split_objective` `cost` the split schedule never costs more.
+
+With a site profile, sections are placed by what the power would cost at the
+site: generation left after the base load first, then the grid. The battery is
+counted in the totals but not in each section's cost.
+
+### How many sections
+
+Each job in the response has `section_limit`, the most sections it can
+usefully have, and `power_steps`, the stretches of different power in its
+profile. Every change of power of 1% or more is its own section, down to one
+minute. Steady work is cut to ten minutes at the shortest, because prices
+change every half hour. The limit never passes 288, which only jobs over two
+days reach. A job that cannot be split has a limit of 1. Asking for fewer
+sections than there are changes of power joins the ones that differ least.
+
+An ordered job can change power at any section, but it only pauses at a
+checkpoint or between phases.
+
+### Power for each section
+
+`section_power_levels` at the top level, for example `[0.85, 0.7, 0.6]`, lets
+the planner choose a power limit for every section together with its start.
+Full power is always tried too. It needs `split` and cannot be combined with
+`power_caps`, because both slow the accelerators.
+
+Each section then returns `power_level`, `it_power_kw` and `hours`, with the
+limit's effect included. `coefficient` and `energy_rank` still describe the
+section at full power. `timing_total_cost`,
+`timing_total_energy_kwh` and `timing_total_carbon_kg` give the best schedule
+at full power, so the saving from timing can be told apart from the saving
+from lower power. They are null when the jobs only fit at lower power.
+
+Power is only turned down when that makes the whole schedule better. For one
+ordered job the search covers every level and start. Jobs whose sections can
+move freely, and queues of several jobs, use a search that is not proven best.
+The curves are ESTIMATED. The value of accelerator time is not counted.
+
+Overview asks for this with every schedule and can show either version.
 
 ### Missing carbon
 

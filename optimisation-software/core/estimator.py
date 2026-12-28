@@ -7,7 +7,7 @@ ESTIMATED until a measured hardware profile replaces the catalogue figures.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from adapters.base_adapter import GridDataPoint
@@ -279,10 +279,17 @@ def plan_workload(spec: WorkloadSpec, locations: list[GridLocation],
                   request: PlanningRequest,
                   device_keys: list[str] | None = None,
                   calibrations: list[CalibrationProfile] | None = None,
-                  power_caps: list[float] | None = None) -> PlanResult:
+                  power_caps: list[float] | None = None,
+                  accelerator_hour_cost: float = 0.0) -> PlanResult:
     """Best placement. With `power_caps`, each device is also tried at those
-    power limits (see `core/power_modes.py`)."""
+    power limits (see `core/power_modes.py`). `accelerator_hour_cost` is what
+    one accelerator is worth per hour, in the market's currency. The same
+    figure is used for every device."""
     candidates = planning_candidates(spec, locations, device_keys, calibrations)
+    if accelerator_hour_cost:
+        candidates = [replace(candidate, hardware_cost_per_hour=(
+            accelerator_hour_cost * spec.accelerator_count))
+            for candidate in candidates]
     if power_caps:
         candidates = power_modes.with_power_modes(
             candidates, power_caps, power_modes.profile_for_task(spec.task))

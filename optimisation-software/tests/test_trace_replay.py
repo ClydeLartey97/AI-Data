@@ -103,7 +103,8 @@ def test_a_multi_attempt_job_spans_its_first_start_to_its_last_end(tmp_path):
     job = trace_replay.load_jobs(path)[0]
     assert job.runtime_hours == 3.5          # 01:30 to 05:00
     assert job.observed_delay_hours == 0.5   # submitted 01:00, started 01:30
-    assert job.gpus == 3                     # every GPU the job held
+    assert job.gpus == 2                     # the most it held at once
+    assert job.gpu_hours == 4.5              # 1 GPU for 0.5 h, 2 for 2 h
 
 
 def test_a_missing_trace_says_where_to_get_it(tmp_path):

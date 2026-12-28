@@ -458,3 +458,43 @@ def test_hardware_page_uses_m1_ultra_compute_but_keeps_its_spec_bandwidth():
     assert specs["m1-ultra"]["bw"] == 800
     assert specs["m2"]["prov"] == "MEASURED"
     assert specs["m2"]["bw"] == pytest.approx(75.7)
+
+
+def test_hardware_page_uses_the_measured_m5():
+    from app.simulator import device_specs
+    from hardware.derive import MEASURED_ANCHORS, MEASURED_M5
+    assert MEASURED_ANCHORS["m5"] is MEASURED_M5
+    assert MEASURED_M5.runs == 3
+    m5 = device_specs()["m5"]
+    assert m5["prov"] == "MEASURED"
+    assert m5["bw"] == pytest.approx(110.8)
+
+
+def test_m5_figures_match_the_committed_runs():
+    import json
+    import statistics
+    from pathlib import Path
+    from hardware.catalogue import CATALOGUE
+    from hardware.derive import MEASURED_M5
+    root = Path(__file__).resolve().parents[1]
+    data = json.loads((root / "benchmarks/data/m5_baseline_runs.json").read_text())["used"]
+    runs = data["runs"]
+    assert [run["status"] for run in runs] == ["accepted"] * 3
+    for field, key in (("gemm_fp16_gflops", "gemm_fp16_gflops"),
+                       ("memory_bandwidth_gbs", "memory_bandwidth_gbs")):
+        median = statistics.median(run["summary"][key] for run in runs)
+        assert getattr(MEASURED_M5, field) == pytest.approx(median, abs=0.05)
+    hot = [p for p in data["power"]["phases"] if p["phase"] == "sustained"]
+    assert CATALOGUE["m5"].tdp_watts == pytest.approx(hot[0]["combined_watts"], abs=0.05)
+
+
+def test_detected_chip_says_its_speed_is_measured_when_the_library_has_it():
+    from app.simulator import device_specs, render
+    row = {"name": "Apple chip", "count": 1, "memory_gb": 16,
+           "performance_provenance": "ESTIMATED"}
+    page = render(device_specs(), {}, {"ok": False}, {},
+                  {"devices": [{**row, "catalog_key": "m5"}]})
+    assert "speed measured on this chip" in page
+    page = render(device_specs(), {}, {"ok": False}, {},
+                  {"devices": [{**row, "catalog_key": "m4"}]})
+    assert "speed estimated" in page

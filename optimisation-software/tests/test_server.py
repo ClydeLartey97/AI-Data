@@ -276,7 +276,7 @@ def test_workload_queue_page_is_linked_to_portfolio_api(local_server):
         page = response.read().decode()
     assert response.status == 200
     assert "<title>Overview" in page
-    assert "Build schedule" in page
+    assert "Plan again" in page
     assert "/api/v1/portfolio?market=" in page
     assert 'href="/decisions"' in page
 

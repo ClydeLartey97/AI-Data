@@ -363,3 +363,29 @@ def test_pc_cpu_load_does_not_reject_a_run_inside_the_full_measurement():
     inside = pc.validate_conditions(busy, inside_full_run=True)
     assert inside["accepted"]
     assert any("39%" in note for note in inside["cautions"])
+
+
+def _quiet_check(monkeypatch, readings, **changes):
+    """Run the wait against made-up CPU readings and a made-up clock."""
+    clock = [0.0]
+    looks = iter(readings)
+    monkeypatch.setattr(mac.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(mac.time, "sleep",
+                        lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+    monkeypatch.setattr(mac, "host_conditions", lambda: {
+        **MAC_HEALTHY, **changes, "cpu_percent": next(looks)})
+    _, preflight = mac.wait_until_quiet({"chip": "Apple M5", "gpu_cores": 10}, 2)
+    return preflight["accepted"], clock[0]
+
+
+def test_mac_waits_for_a_busy_cpu_and_needs_two_quiet_looks(monkeypatch):
+    assert _quiet_check(monkeypatch, [4.0]) == (True, 0.0)
+    assert _quiet_check(monkeypatch, [33.0, 10.0, 40.0, 10.0, 9.0]) == (True, 80.0)
+
+
+def test_mac_still_refuses_when_the_cpu_never_settles(monkeypatch):
+    assert _quiet_check(monkeypatch, [33.0] * 50) == (False, 120.0)
+
+
+def test_mac_does_not_wait_for_a_problem_only_the_user_can_fix(monkeypatch):
+    assert _quiet_check(monkeypatch, [33.0] * 5, low_power_mode=True) == (False, 0.0)
