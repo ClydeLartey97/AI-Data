@@ -36,6 +36,7 @@ from core import backfill
 from core import (audit_store, energy, evidence_store, objectives,
                   pilot_report, site_profile, workload_types)
 from core.grid import Job
+from hardware import saved as saved_devices
 from hardware.providers import LocalDetector, RedfishFleetProvider
 from hardware.calibration import load_profiles
 from hardware import apple_benchmark, inventory_store, scan as hardware_scan, telemetry
@@ -54,6 +55,30 @@ DISCOVERY_CONFIG_PATH = Path(__file__).resolve().parents[1] / "data" / "discover
 def _discovery_config_path() -> Path:
     override = os.environ.get("DISCOVERY_CONFIG")
     return Path(override) if override else DISCOVERY_CONFIG_PATH
+
+
+def _devices() -> list[saved_devices.SavedDevice]:
+    return saved_devices.available(
+        LocalDetector().detect().public_dict().get("devices", []))
+
+
+def _change_device(path: str, payload) -> tuple[dict, int]:
+    """Save, delete or try a device. Returns the reply and its status."""
+    if not isinstance(payload, dict):
+        raise ValueError("the request must be an object")
+    if path.endswith("/delete"):
+        saved_devices.delete(payload.get("id"))
+        return {"api_version": api.API_VERSION, "deleted": True}, 200
+    if path.endswith("/estimate"):
+        device = next((item for item in _devices()
+                       if item.id == payload.get("device_id")), None)
+        if device is None:
+            raise ValueError("that device is no longer saved")
+        return {"api_version": api.API_VERSION, "estimate": saved_devices.estimate(
+            device, payload.get("model_key"), payload.get("task"),
+            payload.get("tokens"), payload.get("precision", "bf16"))}, 200
+    device = saved_devices.save(payload)
+    return {"api_version": api.API_VERSION, "device": device.public()}, 201
 
 
 def _site_profile_path() -> Path:
@@ -425,6 +450,15 @@ def make_handler(days: int, job: Job, cache: _Cache, sim_cache: _Cache,
                 except ValueError as exc:
                     self._send_json({"error": str(exc)}, 400)
                 return
+            if path == "/api/v1/devices":
+                try:
+                    self._send_json({
+                        "api_version": api.API_VERSION,
+                        "devices": [device.public() for device in _devices()],
+                    })
+                except saved_devices.DeviceError as exc:
+                    self._send_json({"error": str(exc)}, 422)
+                return
             if path == "/api/v1/site-profile":
                 # What the operator declared about this site, once, instead of
                 # typing it into a form per request.
@@ -615,11 +649,14 @@ def make_handler(days: int, job: Job, cache: _Cache, sim_cache: _Cache,
             is_evidence_probe = path == "/api/v1/evidence/probe"
             is_inventory_refresh = path == "/api/v1/inventory/refresh"
             is_site_profile = path == "/api/v1/site-profile"
+            is_device = path in ("/api/v1/devices", "/api/v1/devices/delete",
+                                 "/api/v1/devices/estimate")
             is_control = path in control.CHANGES
             if (path != "/api/v1/plan" and not is_portfolio
                     and not is_score and not is_evidence
                     and not is_evidence_probe and not is_inventory_refresh
-                    and not is_site_profile and not is_control):
+                    and not is_site_profile and not is_control
+                    and not is_device):
                 self.send_error(404, "Not found")
                 return
             if is_control and not control.same_site(
@@ -645,6 +682,9 @@ def make_handler(days: int, job: Job, cache: _Cache, sim_cache: _Cache,
                     if not isinstance(payload, dict):
                         raise ValueError("the request must be an object")
                     self._send_json(control.CHANGES[path](payload), 201)
+                    return
+                if is_device:
+                    self._send_json(*_change_device(path, payload))
                     return
                 if is_inventory_refresh:
                     if not isinstance(payload, dict):

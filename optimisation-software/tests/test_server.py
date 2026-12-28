@@ -39,6 +39,7 @@ def local_server(monkeypatch, tmp_path):
     monkeypatch.setattr(serve.inventory_store, "DB_PATH", tmp_path / "inventory.sqlite")
     monkeypatch.setattr(providers, "DEFAULT_SITE_KEY_PATH", tmp_path / "site-key")
     monkeypatch.setenv("DISCOVERY_CONFIG", str(tmp_path / "discovery.json"))
+    monkeypatch.setenv("SAVED_DEVICES", str(tmp_path / "devices.json"))
     monkeypatch.setattr(serve.apple_benchmark, "run_mlx_probe", lambda *args: {
         "operations_per_second": 123456,
         "performance_provenance": "MEASURED",
@@ -811,3 +812,33 @@ def test_one_slow_page_does_not_block_another():
     assert cache.get(lambda: "quick", "b") == ("quick", False)
     release.set()
     worker.join(5)
+
+
+def test_devices_can_be_saved_used_changed_and_deleted(local_server):
+    def post(path, body):
+        return _json(urllib.request.Request(
+            local_server + "/api/v1/devices" + path, json.dumps(body).encode(),
+            {"Content-Type": "application/json"}))[1]
+
+    def listed():
+        rows = _json(local_server + "/api/v1/devices")[1]["devices"]
+        return {row["name"]: row for row in rows if row["source"] == "saved"}
+
+    device = post("", {"name": "Rack", "accelerator": "h100-sxm", "count": 8,
+                       "cpu": "epyc-9754", "cpu_count": 2})["device"]
+    assert listed()["Rack"]["description"] == "8 × H100 SXM, 2 × EPYC 9754 (128c)"
+    work = {"device_id": device["id"], "model_key": "llama31-8b",
+            "task": "training", "tokens": 1e9}
+    before = post("/estimate", work)["estimate"]
+    post("", {**device, "count": 16, "cpu_count": 4})
+    after = post("/estimate", work)["estimate"]
+    assert after["runtime_hours"] < before["runtime_hours"]
+    assert after["it_power_kw"] == pytest.approx(2 * before["it_power_kw"])
+    assert list(listed()) == ["Rack"]
+    post("/delete", {"id": device["id"]})
+    assert listed() == {}
+    for path, body in (("/estimate", work), ("/delete", {"id": device["id"]}),
+                       ("", {"name": "x", "accelerator": "nothing"})):
+        with pytest.raises(urllib.error.HTTPError) as refused:
+            post(path, body)
+        assert refused.value.code == 400

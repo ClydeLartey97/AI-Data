@@ -9,11 +9,24 @@ from app import template
 from app.markets import MarketContext
 from app.panels import EXPAND_JS, PANEL_CSS
 from app.theme import THEME_BOOTSTRAP, THEME_CONTROL, THEME_CSS, product_nav
+from core import models
 from core.planner import carbon_complete
+from hardware import saved
 
 
 _JOB_CARD = template.load("job_card.html")
 _PAGE = template.load("workloads.html")
+
+
+def _model_options(chosen: str) -> str:
+    return "".join(
+        '<optgroup label="{}">{}</optgroup>'.format(
+            html.escape(family),
+            "".join(f'<option value="{key}"{" selected" if key == chosen else ""}>'
+                    f'{html.escape(model.name)}</option>'
+                    for key, model in models.CATALOGUE.items()
+                    if model.family == family))
+        for family in models.families())
 
 
 def _job_card(job: dict, index: int) -> str:
@@ -54,6 +67,9 @@ def _job_card(job: dict, index: int) -> str:
     )
     return template.fill(_JOB_CARD, {
         "__JOB_ID__": html.escape(job['id']),
+        "__DEVICE__": html.escape(job.get('device', '')),
+        "__MODELS__": _model_options(job.get('model_key', 'llama31-8b')),
+        "__TOKENS__": job.get('tokens_millions', 1000),
         "__STAGE_NAME__": html.escape(job['stage_name']),
         "__RUNTIME__": job['runtime'],
         "__POWER__": job['power'],
@@ -106,17 +122,22 @@ def render(context: MarketContext) -> str:
         "model_version": "scenario-1", "memory_available": 8.0,
         "pue": 1.0, "deadline": 24,
     }
+    example = saved.estimate(saved.EXAMPLE, "llama31-8b", "training", 15e9)
     templates = {
         "training": [
             {**common, "id": "training-run", "workflow_id": "training-run",
              "stage_name": "Train a model, from loading data to evaluation",
              "depends_on": [], "label": "Model training",
-             "run_mode": "training", "model_id": "example-training-model",
+             "run_mode": "training", "model_id": "llama31-8b",
              "precision": "bf16", "compute_unit": "gpu",
-             "hardware": "50 kW of accelerators",
-             "amount": 20000, "unit": "optimizer_steps", "runtime": 10.0,
-             "power": 50.0, "quality": 0.92, "memory_required": 320.0,
-             "memory_available": 640.0, "minimum": 0.90, "utility": 10},
+             "device": example["device_id"], "model_key": "llama31-8b",
+             "tokens_millions": 15000, "hardware": example["hardware"],
+             "amount": 15e9, "unit": "tokens",
+             "runtime": float(f"{example['runtime_hours']:.6g}"),
+             "power": float(f"{example['it_power_kw']:.6g}"), "quality": 0.92,
+             "memory_required": example["memory_required_gb"],
+             "memory_available": example["memory_available_gb"],
+             "minimum": 0.90, "utility": 10},
         ],
         "generation": [
             {**common, "id": "train-prepare", "workflow_id": "generation-aware-training",

@@ -189,6 +189,16 @@ _DEVICES = [
        "four times the M4 figure here. The 25.9 W is measured at full load for "
        "the chip alone, without memory. Idle power is an estimate.",
        Provenance.ESTIMATED),
+    _d("m5-pro", "M5 Pro", _APPLE, "SoC", 36.8, 64, 307, 45, 3, UNI, 0.23,
+       "LPDDR5X", "Workstation", "Apple M5 Pro and M5 Max announcement (memory and bandwidth)",
+       "Apple gives GPU compute only as over four times the M4 Pro, so the peak is "
+       "four times the M4 Pro figure here. Power is the M4 Pro estimate, not a "
+       "measurement.", Provenance.ESTIMATED),
+    _d("m5-max", "M5 Max", _APPLE, "SoC", 73.6, 128, 614, 90, 5, UNI, 0.23,
+       "LPDDR5X", "Workstation", "Apple M5 Pro and M5 Max announcement (memory and bandwidth)",
+       "Apple gives GPU compute only as over four times the M4 Max, so the peak is "
+       "four times the M4 Max figure here. Power is the M4 Max estimate, not a "
+       "measurement.", Provenance.ESTIMATED),
 
     # ---- CPUs -------------------------------------------------------------
     # Much slower for this work, but they have plenty of memory.

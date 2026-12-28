@@ -328,6 +328,7 @@ Optional fields on each job:
 | `checkpointable` | Overrides the type's own flag |
 | `section_hours` | Section length, rounded up to whole half-hours |
 | `section_count` | How many sections to cut the job into, or `"max"`. Used instead of `section_hours`, which then only sets the checkpoint spacing. Counts above the job's limit use the limit |
+| `power_limit_supported` | `false` keeps the job at full power and changes only its timing. Use it for hardware with no power limit setting, such as Apple chips |
 | `restart_hours` | Time added when an ordered job resumes after a pause |
 | `section_profile` | List of `label`, `share` and `coefficient`, replacing the default profile. `power_profile` is optional and names the slowdown curve: `compute_bound`, `memory_bound` or `mixed` |
 
@@ -389,3 +390,24 @@ deployment would require authentication, authorisation, tenant isolation,
 rate limits, a production audit store, encrypted secrets, execution policy and network
 hardening. Binding this development server to a public interface is not a
 substitute for those controls.
+
+## Saved devices
+
+The devices on the Hardware page are kept in `data/devices.json`, or the file
+named by `SAVED_DEVICES`. The file is not committed.
+
+| Request | What it does |
+|---|---|
+| `GET /api/v1/devices` | Lists saved devices, then this computer, then the example |
+| `POST /api/v1/devices` | Saves a device. With `id` it changes that one |
+| `POST /api/v1/devices/delete` | Deletes the device with this `id` |
+| `POST /api/v1/devices/estimate` | Gives the runtime, power and memory for a job on a device |
+
+A device has a `name`, an `accelerator` (a catalogue key), a `count`, and
+optionally a `cpu` and `cpu_count`. Chips with the CPU built in ignore `cpu`.
+Apple chips also take `memory_gb`.
+
+An estimate needs `device_id`, `model_key`, `task` (`training` or
+`inference`) and `tokens`, and takes `precision`. It uses the same formula as
+Plan work. A separate CPU is added at 30% of its working range, which is an
+assumption. It adds power but does not change the runtime.

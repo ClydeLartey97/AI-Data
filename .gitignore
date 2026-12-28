@@ -23,6 +23,8 @@ env/
 **/data/discovery.json
 # local cluster settings (docs/controller.md)
 **/data/control.json
+# devices saved on the Hardware page
+**/data/devices.json
 # local site profile (docs/site-profile.md); the example in docs/ is the shared one
 **/data/site-profile.json
 *.sqlite

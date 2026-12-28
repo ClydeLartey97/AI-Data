@@ -714,6 +714,9 @@ def _split_settings(job_raw: dict[str, Any], run_mode: str
                                 or not isinstance(count, int) or count < 1):
         raise ValueError('section_count must be "max" or a whole number of '
                          'at least 1')
+    adjustable = job_raw.get("power_limit_supported", True)
+    if not isinstance(adjustable, bool):
+        raise ValueError("power_limit_supported must be true or false")
     phases = None
     profile_raw = job_raw.get("section_profile")
     if profile_raw is not None:
@@ -741,6 +744,7 @@ def _split_settings(job_raw: dict[str, Any], run_mode: str
     return section_planner.settings_for(
         workload_type, flexibility, section_hours=section_hours,
         phases=phases, restart_hours=restart_hours, section_count=count,
+        power_adjustable=adjustable,
     )
 
 

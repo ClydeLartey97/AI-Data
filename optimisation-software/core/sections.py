@@ -223,6 +223,9 @@ class SplitSettings:
     #: How many sections to cut the job into, held to `section_limit`. None
     #: cuts by `section_hours` instead.
     section_count: int | None = None
+    #: False for hardware with no power limit setting, such as Apple chips.
+    #: Its sections stay at full power and only their timing changes.
+    power_adjustable: bool = True
 
     def __post_init__(self) -> None:
         if not self.phases:
@@ -253,7 +256,8 @@ def settings_for(workload_type: WorkloadType | str,
                  profile_provenance: str = PROFILE_PROVENANCE,
                  restart_hours: float = 0.0,
                  mode: SplitMode | None = None,
-                 section_count: int | None = None) -> SplitSettings:
+                 section_count: int | None = None,
+                 power_adjustable: bool = True) -> SplitSettings:
     """Split settings for a workload type, from its flags and fields.
 
     `phases` replaces the type's default profile. A profile typed in by a
@@ -280,6 +284,7 @@ def settings_for(workload_type: WorkloadType | str,
         restart_hours=float(restart_hours),
         stage_count=stage_count if resolved is SplitMode.FREE else 1,
         section_count=section_count,
+        power_adjustable=power_adjustable,
     )
 
 
@@ -1214,6 +1219,8 @@ def _plan_one(item: SectionedJob, grid: _Grid, usage: dict, earliest: datetime,
               latest: datetime, objective: str, allow_split: bool,
               levels: tuple[float, ...] = ()) -> SectionedJobPlan | None:
     job, settings, candidate = item.job, item.settings, grid.candidate
+    if not settings.power_adjustable:
+        levels = ()
     whole_settings = SplitSettings(
         settings.workload_type, SplitMode.WHOLE, settings.section_hours,
         settings.phases, settings.profile_source, settings.profile_provenance)

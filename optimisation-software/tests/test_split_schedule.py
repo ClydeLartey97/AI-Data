@@ -167,6 +167,6 @@ def test_page_says_what_timing_and_lower_power_each_save():
 
 def test_overview_plans_by_itself():
     page = template.load("workloads.html")
-    assert "loadSavedSite().then(function(){buildPlan(true)})" in page
+    assert "Promise.all([loadSavedSite(),loadDevices()]).then(function(){buildPlan(true)})" in page
     assert "payload.section_power_levels=[.85,.7,.6]" in page
     assert page.index('id="scheduleSection"') < page.index("<h2>Jobs</h2>")

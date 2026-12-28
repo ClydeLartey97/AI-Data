@@ -95,7 +95,7 @@ Seven local pages and a versioned JSON API:
 - **Overview** (`/`): plans by itself when it opens and after every change. Shows the power and time chosen for each section, what that saves, and one row per job. A slider sets how many sections each job is cut into, up to a limit worked out from the job. Edit a row to change its stage, runtime, power, deadline or whether it must run; other settings are under Advanced. A job that cannot run as set shows the reason on its row. Save to History stores the result.
 - **Control** (`/control`): keeps a cluster under its power limit. Shows power against the limit, changes waiting for approval and every change made. The example day shows a grid power cut and needs no cluster. See [`docs/controller.md`](docs/controller.md).
 - **Plan work** (`/planner`): one job against every feasible hardware and half-hour, compared on cost, carbon and delay. The chosen plan can be saved.
-- **Hardware** (`/simulator`): runtime, memory, energy, cost and carbon for a model on each device in the catalogue. Model settings are shared with Plan work.
+- **Hardware** (`/simulator`): save the devices you own or rent, then pick one for each job on Overview. Also shows runtime, memory, energy, cost and carbon for a model on each device in the catalogue. Model settings are shared with Plan work.
 - **Energy** (`/grid`): price and carbon charts for any market and location.
 - **Site setup** (`/site`): location, market, facility, on-site generation and hardware. Once saved, every page uses this site. Until then the app uses an example site and says so.
 - **History** (`/decisions`): saved schedules and plans, with forecast against actual for plans, and JSON export.
