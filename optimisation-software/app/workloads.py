@@ -8,6 +8,7 @@ from urllib.parse import urlencode
 from app import template
 from app.markets import MarketContext
 from app.panels import EXPAND_JS, PANEL_CSS
+from app.template import money
 from app.theme import THEME_BOOTSTRAP, THEME_CONTROL, THEME_CSS, product_nav
 from core.planner import carbon_complete
 from hardware import saved
@@ -88,8 +89,8 @@ def _signals(context: MarketContext, current, cheapest, cleanest) -> str:
     symbol = html.escape(context.symbol)
     rows = [
         ("Price now", "Not available" if current.price is None else
-         f"{symbol}{current.price:.2f}<small>/MWh</small>"),
-        ("Lowest ahead", f"{symbol}{cheapest.price:.2f}<small>/MWh at "
+         f"{money(symbol, current.price)}<small>/MWh</small>"),
+        ("Lowest ahead", f"{money(symbol, cheapest.price)}<small>/MWh at "
                          f"{cheapest.timestamp:%H:%M} UTC</small>"),
     ]
     if cleanest is None:

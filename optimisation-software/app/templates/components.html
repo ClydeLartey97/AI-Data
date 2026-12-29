@@ -10,7 +10,7 @@ __THEME_BOOTSTRAP__
 .controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px}
 .ctl{display:flex;flex-direction:column;gap:6px;min-width:0}
 .saved{margin:0 0 14px}.saved-row{display:grid;grid-template-columns:minmax(120px,1fr) minmax(0,3fr) 88px;gap:2px 18px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--sep);font-size:14px}.saved-row b{font-weight:500}.saved-row>span{color:var(--text-2)}.saved-row>span:last-child{text-align:right;white-space:nowrap}.saved-row .link{border:0;background:none;margin-left:14px;color:var(--text-2);cursor:pointer}.saved-row .link:hover{color:var(--text);text-decoration:underline;text-underline-offset:3px}.saved-form{margin-top:18px}.saved-form h3{font-size:14px;font-weight:500;margin:0 0 10px}.device-buttons{display:flex;gap:10px;margin-top:12px}#deviceStatus:empty,#deviceNote:empty,#setupStatus:empty,#dataStatus:empty,#fileStatus:empty,#dataTotal:empty{display:none}.saved-form input{width:100%}@media(max-width:600px){.saved-row{grid-template-columns:1fr auto}.saved-row>span:nth-child(2){grid-column:1/-1;grid-row:2}}
-.file{max-width:560px}.link-row{display:flex;gap:10px}.link-row input{flex:1;min-width:0}.link-row button{flex:none}.file input{padding:9px 12px;height:auto}.file input::file-selector-button{font:inherit;color:var(--text);background:transparent;border:1px solid var(--sep);border-radius:6px;padding:5px 11px;margin-right:12px;cursor:pointer}
+.scan{margin:0 0 22px}.scan h3{font-size:14px;font-weight:500;margin:0 0 6px}.scan .note{margin:0 0 6px;max-width:80ch}.scan .device-buttons{align-items:center;flex-wrap:wrap}.scan label{display:flex;align-items:center;gap:8px;font-size:14px}.scan p:empty{display:none}.file{max-width:560px}.link-row{display:flex;gap:10px}.link-row input{flex:1;min-width:0}.link-row button{flex:none}.file input{padding:9px 12px;height:auto}.file input::file-selector-button{font:inherit;color:var(--text);background:transparent;border:1px solid var(--sep);border-radius:6px;padding:5px 11px;margin-right:12px;cursor:pointer}
 fieldset{border:0;margin:0 0 16px;padding:0;min-width:0}legend{padding:0;margin-bottom:6px;font-size:13px;color:var(--text-2)}
 #sColumns{display:flex;flex-wrap:wrap;gap:6px 22px;font-size:14px}#sColumns label{display:flex;align-items:center;gap:7px;overflow-wrap:anywhere}#sColumns input{width:auto;min-height:0;flex:none}
 __THEME_CSS__
@@ -73,6 +73,12 @@ __THEME_CSS__
 <section class="card" id="devices">
   <h2>Your devices</h2>
   <p class="note">Save the hardware you own or rent, then pick it for a job on Overview.</p>
+  <div class="scan" id="scan" hidden>
+    <h3>This computer</h3>
+    <p class="note" id="scanText" role="status"></p>
+    <p class="note" id="scanFigures"></p>
+    <div class="device-buttons"><button type="button" class="ch-btn" id="scanNow">Scan now</button><label id="scanAllowBox"><input type="checkbox" id="scanAllow">Scan by itself when one is due</label></div>
+  </div>
   <div class="saved" id="savedList"></div>
   <button type="button" class="ch-btn" id="newDevice">Add a device</button>
   <form id="deviceForm" class="saved-form hide">
@@ -84,7 +90,9 @@ __THEME_CSS__
       <div class="ctl"><label for="dCpu">CPU</label><select id="dCpu"></select></div>
       <div class="ctl" id="dCpuCountBox"><label for="dCpuCount">How many CPUs</label><input id="dCpuCount" type="number" min="1" max="100000" step="1"></div>
       <div class="ctl" id="dMemoryBox"><label for="dMemory">Memory, GB</label><input id="dMemory" type="number" min="1" max="4096" step="any"></div>
+      <div class="ctl"><label for="dHourly">Cost of an hour, each (optional)</label><input id="dHourly" type="number" min="0" max="100000" step="any" placeholder="Not set"></div>
     </div>
+    <p class="note" style="margin-top:12px">The cost of an hour is what one chip is worth to you, such as its rental price, without electricity. With it set, Overview only waits or slows a job when the electricity saved is worth more than the extra time. Use 0 for hardware that would otherwise sit idle.</p>
     <p class="note" id="deviceNote"></p>
     <div class="device-buttons"><button type="submit" class="ch-btn">Save device</button><button type="button" class="ch-btn" id="cancelDevice">Cancel</button></div>
   </form>
@@ -142,8 +150,8 @@ function shelf(o){
   el("dCount").addEventListener("input",counts);
   shelf({form:"deviceForm",status:"deviceStatus",list:"savedList",title:"deviceFormTitle",add:"newDevice",cancel:"cancelDevice",path:"/api/v1/devices",many:"devices",one:"device",noun:"device",
     fill:function(d,saved){cpuTouched=!!(saved&&d.cpu);el("dName").value=d&&d.source!=="example"?d.name:"";chip.value=d?d.accelerator:"h100-sxm";el("dCount").value=d?d.count:1;
-      el("dMemory").value=d&&d.memory_gb||D[chip.value].mem;el("dCpuCount").value=d&&d.cpu_count||1;match();if(d&&d.cpu){cpu.value=d.cpu;counts()}},
-    read:function(){var body={name:el("dName").value,accelerator:chip.value,count:Number(el("dCount").value),cpu:cpu.value||null};
+      el("dMemory").value=d&&d.memory_gb||D[chip.value].mem;el("dHourly").value=d&&d.hourly_cost!=null?d.hourly_cost:"";el("dCpuCount").value=d&&d.cpu_count||1;match();if(d&&d.cpu){cpu.value=d.cpu;counts()}},
+    read:function(){var body={name:el("dName").value,accelerator:chip.value,count:Number(el("dCount").value),cpu:cpu.value||null,hourly_cost:el("dHourly").value===""?null:Number(el("dHourly").value)};
       if(cpu.value)body.cpu_count=Number(el("dCpuCount").value);if(D[chip.value].kind==="SoC")body.memory_gb=Number(el("dMemory").value);return body}});
 })();
 (function(){
@@ -199,5 +207,32 @@ function shelf(o){
       el("sName").value=saved?d.name:"";el("sExamples").value=d?d.examples:"";el("sTokens").value=d?d.tokens_each:"";
       el("sTest").value=d?Number((d.test_share*100).toPrecision(6)):5;el("sNote").value=saved?d.note:"";total()},
     read:function(){return{name:el("sName").value,examples:Number(el("sExamples").value),tokens_each:Number(el("sTokens").value),test_share:Number(el("sTest").value)/100,note:el("sNote").value,file:used,link:linked&&{dataset:linked.dataset,config:linked.config,split:linked.split,columns:found?found.columns.filter(function(c){return c.use}).map(function(c){return c.name}):linked.columns}}}});
+})();
+(function(){ // scans of this computer
+  var timer=null,NAMES={fp16_gflops:"matrix speed",bandwidth_gbs:"memory speed",training_tokens_per_second:"training speed",training_watts:"power in training"};
+  function others(n){return n===1?"one other computer":n+" other computers"}
+  function say(d){var n=d.computers;return{
+    "new":"This kind of hardware has not been scanned, so estimates for it are rough. A scan takes under a minute and uses the GPU fully. The result stays on this computer.",
+    check:"This kind of hardware is already known from "+others(n)+", and those figures are in use. One scan here checks that this computer matches.",
+    waiting:"Scanned once. A second scan is due after "+new Date((d.due||0)*1000).toLocaleString("en-GB",{weekday:"long",hour:"2-digit",minute:"2-digit"})+", to check the first.",
+    second:"Scanned once. A second scan is due, to check the first.",
+    differs:"The last scan does not match the figures it was checked against. One more scan will settle it.",
+    repeated:"Scanned "+d.scans+" times. No more scans are needed.",
+    agrees:"The scan here matches "+others(n-1)+". No more scans are needed.",
+    updated:"The scans here differ from "+others(n-1)+", so the known figures now include them. No more scans are needed."}[d.state]}
+  function show(s){var d=s.decision;el("scan").hidden=!s.hardware;if(!s.hardware)return;
+    var text=s.hardware+". "+(s.running?"Scanning. This takes under a minute, so leave the computer alone if you can.":say(d));
+    if(!s.running&&s.error)text+=" The last scan was not kept. "+s.error;
+    if(!s.running&&d.scan&&s.problem)text+=" "+s.problem;
+    el("scanText").textContent=text;
+    el("scanFigures").textContent=s.figures.length?s.figures.map(function(f){return NAMES[f.name]+" "+nf(f.value)+" "+f.unit}).join(", ").replace(/^./,function(c){return c.toUpperCase()})+".":"";
+    el("scanNow").classList.toggle("hide",!d.scan&&!s.error);el("scanNow").disabled=s.running||!!s.problem;
+    el("scanAllow").checked=s.allowed;el("scanAllowBox").classList.toggle("hide",d.state==="repeated"||d.state==="agrees"||d.state==="updated");
+    clearTimeout(timer);if(s.running)timer=setTimeout(load,2000)}
+  async function call(body){try{var r=await fetch("/api/v1/hardware-scan",body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{cache:"no-store"}),s=await r.json();
+      if(!r.ok)throw new Error(s.error);show(s)}catch(error){if(body)el("scanText").textContent=error.message}}
+  function load(){call()}
+  el("scanNow").addEventListener("click",function(){this.disabled=true;call({scan:true})});
+  el("scanAllow").addEventListener("change",function(){call({allowed:this.checked})});load();
 })();
 </script></body></html>

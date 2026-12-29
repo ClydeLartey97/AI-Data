@@ -936,3 +936,30 @@ def test_links_are_opened_only_for_this_app(local_server):
         with pytest.raises(urllib.error.HTTPError) as error:
             urllib.request.urlopen(request, timeout=20)
         assert error.value.code == code
+
+
+def test_scans_are_started_and_allowed_only_from_this_app(
+        local_server, monkeypatch):
+    from app import scans
+    from hardware import known
+    monkeypatch.setattr(scans, "this_hardware",
+                        lambda: known.Hardware("Apple M5", 16.0, 10))
+    monkeypatch.setattr(scans.quick_scan, "problem", lambda: "Plug the Mac in first.")
+
+    def send(body, **headers):
+        request = urllib.request.Request(
+            local_server + "/api/v1/hardware-scan", data=json.dumps(body).encode(),
+            headers={"Content-Type": "application/json", **headers})
+        try:
+            with urllib.request.urlopen(request, timeout=20) as reply:
+                return reply.status, json.loads(reply.read())
+        except urllib.error.HTTPError as error:
+            return error.code, json.loads(error.read())
+
+    first = _json(local_server + "/api/v1/hardware-scan")[1]
+    assert first["decision"]["state"] == "new" and first["allowed"] is False
+    assert first["hardware"] == "Apple M5, 10 GPU cores, 16 GB"
+    assert send({"allowed": True}, Origin="https://example.com")[0] == 403
+    assert send({"allowed": "yes"})[0] == 400
+    assert send({"allowed": True})[1]["allowed"] is True and known.allowed()
+    assert "Plug" in send({"scan": True})[1]["error"]

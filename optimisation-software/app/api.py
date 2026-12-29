@@ -677,7 +677,11 @@ _RUN_MODE_TYPES = {
 }
 
 
-def _split_settings(job_raw: dict[str, Any], run_mode: str
+PLAN_MODES = ("move", "keep_running", "auto")
+
+
+def _split_settings(job_raw: dict[str, Any], run_mode: str,
+                    power_levels: tuple[float, ...] = ()
                     ) -> section_planner.SplitSettings:
     """Read one job's section settings.
 
@@ -741,11 +745,26 @@ def _split_settings(job_raw: dict[str, Any], run_mode: str
                 _number(row, "coefficient", minimum=0.000001),
                 curve,
             ))
-    return section_planner.settings_for(
+    plan_mode = job_raw.get("plan_mode", "move")
+    if plan_mode not in PLAN_MODES:
+        raise ValueError(f"plan_mode must be one of {', '.join(PLAN_MODES)}")
+    settings = section_planner.settings_for(
         workload_type, flexibility, section_hours=section_hours,
         phases=phases, restart_hours=restart_hours, section_count=count,
         power_adjustable=adjustable,
     )
+    if plan_mode == "auto":
+        plan_mode = _recommended_mode(settings, power_levels)
+    return replace(settings, keep_running=plan_mode == "keep_running")
+
+
+def _recommended_mode(settings: section_planner.SplitSettings,
+                      power_levels: tuple[float, ...]) -> str:
+    """Move sections if their order is free. If it is fixed, change the power
+    instead, where the hardware allows that."""
+    if settings.can_move or not settings.power_adjustable or not power_levels:
+        return "move"
+    return "keep_running"
 
 
 def _sections_response(jobs: list[PortfolioJob],
@@ -756,6 +775,8 @@ def _sections_response(jobs: list[PortfolioJob],
                        variant_metadata: dict[tuple[str, str], dict[str, Any]],
                        whole_schedule: list[tuple[str, str, datetime]],
                        power_levels: tuple[float, ...] = (),
+                       earliest_schedule: list[tuple[str, str, datetime]] | None = None,
+                       compare_modes: bool = False,
                        ) -> dict[str, Any]:
     """Place each job's sections in their own windows, for the split option.
     With `power_levels`, choose each section's power as well."""
@@ -764,7 +785,7 @@ def _sections_response(jobs: list[PortfolioJob],
             [section_planner.SectionedJob(job, settings[job.job_id])
              for job in jobs],
             policy, objective, whole_schedule=whole_schedule,
-            power_levels=power_levels,
+            power_levels=power_levels, earliest_schedule=earliest_schedule,
         )
     except ValueError as exc:
         return {"error": str(exc)}
@@ -789,6 +810,24 @@ def _sections_response(jobs: list[PortfolioJob],
             "grid_kwh": energy.grid_kwh,
             "battery_kwh": energy.battery_kwh,
         }
+
+    by_id = {job.job_id: job for job in jobs}
+
+    def mode_rows(job_id: str) -> list[dict[str, Any]]:
+        return [
+            {
+                "plan_mode": "keep_running" if row.keep_running else "move",
+                "cost_saved": row.cost_saved,
+                "hardware_cost_added": row.hardware_cost_added,
+                "cost_now": row.cost_now,
+                "hardware_cost_now": row.hardware_cost_now,
+                "time_factor": row.time_factor,
+                "finishes_later_hours": row.finishes_later_hours,
+            }
+            for row in section_planner.compare_modes(
+                section_planner.SectionedJob(by_id[job_id], settings[job_id]),
+                policy, objective, power_levels)
+        ]
 
     def section_row(placed: section_planner.PlacedSection) -> dict[str, Any]:
         section = placed.section
@@ -826,6 +865,9 @@ def _sections_response(jobs: list[PortfolioJob],
         "total_energy_kwh": result.total_energy_kwh,
         "total_cost": result.total_cost,
         "total_carbon_kg": result.total_carbon_kg,
+        "total_hardware_cost": result.total_hardware_cost,
+        "whole_total_hardware_cost": result.whole_total_hardware_cost,
+        "timing_total_hardware_cost": result.timing_total_hardware_cost,
         "whole_total_energy_kwh": result.whole_total_energy_kwh,
         "whole_total_cost": result.whole_total_cost,
         "whole_total_carbon_kg": result.whole_total_carbon_kg,
@@ -850,6 +892,11 @@ def _sections_response(jobs: list[PortfolioJob],
                 "hardware": plan.candidate.hardware,
                 "workload_type": plan.settings.workload_type.value,
                 "split_mode": plan.settings.mode.value,
+                "plan_mode": "keep_running" if plan.settings.keep_running else "move",
+                "recommended_mode": _recommended_mode(plan.settings, power_levels),
+                "power_adjustable": plan.settings.power_adjustable,
+                "mode_options": (mode_rows(plan.job.job_id)
+                                 if compare_modes else []),
                 "mode_used": plan.mode_used.value,
                 "section_limit": section_planner.section_limit(
                     plan.candidate.runtime_hours, plan.settings),
@@ -864,6 +911,7 @@ def _sections_response(jobs: list[PortfolioJob],
                 "finish": plan.finish_time.isoformat(),
                 "facility_energy_kwh": plan.facility_energy_kwh,
                 "cost": plan.cost,
+                "hardware_time_cost": result.hardware_cost[plan.job.job_id],
                 "carbon_kg": plan.carbon_kg,
                 **energy_row(plan.job.job_id),
                 "sections": [section_row(item) for item in plan.sections],
@@ -888,6 +936,9 @@ def portfolio_response(payload: dict[str, Any], context: MarketContext,
     split = payload.get("split", False)
     if not isinstance(split, bool):
         raise ValueError("split must be boolean")
+    compare_modes = payload.get("compare_plan_modes", False)
+    if not isinstance(compare_modes, bool):
+        raise ValueError("compare_plan_modes must be boolean")
     split_objective = payload.get("split_objective", "cost")
     if split_objective not in section_planner.OBJECTIVES:
         raise ValueError(
@@ -1199,6 +1250,8 @@ def portfolio_response(payload: dict[str, Any], context: MarketContext,
                 pue=pue,
                 memory_ok=memory_ok,
                 currency=context.currency,
+                hardware_cost_per_hour=_number(
+                    variant_values, "hardware_cost_per_hour", default=0, minimum=0),
                 hardware_provenance=hardware_provenance,
                 grid_provenance=context.provenance,
                 notes=(
@@ -1333,7 +1386,8 @@ def portfolio_response(payload: dict[str, Any], context: MarketContext,
             ))
             full_power_jobs.append(replace(jobs[-1], candidates=full_power))
             if split:
-                split_settings[job_id] = _split_settings(job_raw, run_mode)
+                split_settings[job_id] = _split_settings(
+                    job_raw, run_mode, power_levels)
         except (TypeError, ValueError) as exc:
             raise ValueError(f"invalid job {job_id!r}: {exc}") from exc
 
@@ -1477,6 +1531,7 @@ def portfolio_response(payload: dict[str, Any], context: MarketContext,
         ],
         "total_energy_kwh": baseline.total_energy_kwh,
         "total_cost": baseline.total_cost,
+        "total_hardware_cost": baseline.total_hardware_cost,
         "total_carbon_kg": baseline.total_carbon_kg,
         "total_delay_hours": baseline.total_delay_hours,
         "renewable_match_pct": (
@@ -1592,6 +1647,7 @@ def portfolio_response(payload: dict[str, Any], context: MarketContext,
         "completed_work": result.completed_work,
         "total_energy_kwh": result.total_energy_kwh,
         "total_cost": result.total_cost,
+        "total_hardware_cost": result.total_hardware_cost,
         "total_carbon_kg": result.total_carbon_kg,
         "total_delay_hours": result.total_delay_hours,
         "exact": result.exact,
@@ -1614,6 +1670,9 @@ def portfolio_response(payload: dict[str, Any], context: MarketContext,
                 [(item.job.job_id, item.option.candidate.key,
                   item.option.start_time) for item in result.assignments],
                 power_levels,
+                [(item.job.job_id, item.option.candidate.key,
+                  item.option.start_time) for item in baseline.assignments],
+                compare_modes,
             )
             if split else None
         ),

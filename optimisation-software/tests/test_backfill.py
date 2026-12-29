@@ -35,3 +35,27 @@ def test_backfill_fetches_only_missing_days(tmp_path, monkeypatch):
     fetched = {d for a, b in calls for d in (a, b)}
     assert have not in fetched
     assert backfill.backfill(4, log=lambda m: None)["missing"] == 0
+
+
+def test_price_history_keeps_real_negative_prices_and_drops_empty_periods(tmp_path, monkeypatch):
+    """0 with no trades means missing. Below 0 with trades is a real price."""
+    import pandas as pd
+
+    monkeypatch.setattr(store, "DB_PATH", tmp_path / "grid.sqlite")
+    day = store.settled_cutoff() - timedelta(days=2)
+    start = datetime.combine(day, datetime.min.time(), timezone.utc)
+
+    def prices(first, last):
+        rows = []
+        for number in range((last - first).days * 48):
+            stamp = start + timedelta(days=(first - day).days, minutes=30 * number)
+            price, volume = {0: (-12.5, 100.0), 1: (0.0, 0.0)}.get(number % 48, (60.0, 5.0))
+            rows += [("APXMIDP", stamp, price, volume), ("N2EXMIDP", stamp, 0.0, 0.0)]
+        return pd.DataFrame(rows, columns=["data_provider", "start_time", "price", "volume"])
+
+    monkeypatch.setattr(backfill, "fetch_market_index_range", prices)
+    found = backfill.backfill_prices(day, log=lambda message: None)
+    assert found["days"] == 3
+    kept = store.read(store.PRICE_HISTORY, start, start + timedelta(hours=23, minutes=30))
+    assert len(kept) == 47 and kept[0].price == -12.5
+    assert store.extent("GB") is None  # the pages do not see it

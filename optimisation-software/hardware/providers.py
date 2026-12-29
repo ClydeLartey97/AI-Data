@@ -55,6 +55,9 @@ class DetectedDevice:
     #: Fleet identity: HMAC-SHA256 of the device's durable identifier. The raw
     #: serial/UUID is discarded on read.
     device_digest: str | None = None
+    #: GPU cores, and the power limit set on the card, where they can be read.
+    cores: int | None = None
+    power_limit_watts: int | None = None
 
 
 @dataclass
@@ -157,13 +160,14 @@ class LocalDetector(HardwareProvider):
             memory_gb=memory,
             performance_provenance=performance,
             source="system_profiler",
+            cores=int(cores) if cores is not None else None,
             notes=notes,
         )]
 
     def _nvidia(self) -> list[DetectedDevice]:
         output = self._run([
             "nvidia-smi",
-            "--query-gpu=name,memory.total,power.draw",
+            "--query-gpu=name,memory.total,power.draw,power.limit",
             "--format=csv,noheader,nounits",
         ])
         found: list[DetectedDevice] = []
@@ -176,6 +180,7 @@ class LocalDetector(HardwareProvider):
             name, memory_raw, power_raw = fields[:3]
             memory_mib = _number(memory_raw)
             power = _number(power_raw)
+            limit = _number(fields[3]) if len(fields) > 3 else None
             key = _nvidia_catalog_key(name)
             found.append(DetectedDevice(
                 name=name,
@@ -190,6 +195,7 @@ class LocalDetector(HardwareProvider):
                 ),
                 source="nvidia-smi",
                 notes=("Live power is one observation, not a calibrated curve",),
+                power_limit_watts=round(limit) if limit else None,
             ))
         return found
 
@@ -579,6 +585,12 @@ def _number(value: str) -> float | None:
 def _normal(value: str) -> str:
     cleaned = value.lower().replace("nvidia", "").replace("apple", "")
     return re.sub(r"[^a-z0-9]", "", cleaned)
+
+
+def catalogue_key(name: str) -> str | None:
+    """The catalogue entry for a chip, from the name its system gives it."""
+    return (_apple_catalog_key(name) if name.startswith("Apple")
+            else _nvidia_catalog_key(name))
 
 
 def _apple_catalog_key(chip: str) -> str | None:

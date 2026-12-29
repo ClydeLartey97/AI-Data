@@ -4,8 +4,9 @@ GB market adapter.
 Price comes from one provider, ``APXMIDP``. The other Market Index provider,
 ``N2EXMIDP``, reports almost all zeros (100% in Aug/Jun/Feb 2026, 99.6% in
 Nov 2025), so averaging the two halves most prices and distorts the curve.
-Non-positive prices are dropped. If ``APXMIDP`` is missing for a period, that
-period has no price.
+A period with no trades is reported as a price and volume of 0, so it has no
+price here. Prices of 0 or below that did trade are real, and are kept: GB
+prices go negative when there is more wind and sun than demand.
 
 Carbon is the forecast, not settled actual, and price is day-ahead Market
 Index, not settlement system price, because a scheduler deciding now only has
@@ -88,13 +89,13 @@ def _fetch_price_range(start_date: date, end_date: date) -> pd.DataFrame:
 
 def _clean_price(price: pd.DataFrame, provider: str) -> pd.DataFrame:
     """Reduce provider-level MID rows to one price per settlement period,
-    using ``provider`` and dropping non-positive prices. Never averages
+    using ``provider`` and dropping periods with no trades. Never averages
     providers."""
     columns = ["settlement_date", "settlement_period", "price", "price_provider"]
     if price.empty:
         return pd.DataFrame(columns=columns)
 
-    usable = price[price["price"] > 0]
+    usable = price[price["price"].notna() & (price["volume"] > 0)]
     preferred = usable[usable["data_provider"] == provider]
     chosen = preferred if not preferred.empty else usable
     if chosen.empty:

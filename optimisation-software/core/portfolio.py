@@ -200,10 +200,33 @@ class PortfolioResult:
     carbon_available: bool = True
 
     @property
+    def total_hardware_cost(self) -> float:
+        """Worth of the hardware's time. Not part of `total_cost`, which is
+        electricity."""
+        return sum(hardware_costs(
+            (item.job, item.option.candidate, item.option.finish_time)
+            for item in self.assignments).values())
+
+    @property
     def carbon_productivity(self) -> float:
         if self.total_carbon_kg == 0:
             return math.inf
         return self.completed_utility / self.total_carbon_kg
+
+
+def hardware_costs(placed) -> dict[str, float]:
+    """What the hardware's time is worth for each job, from (job, candidate,
+    finish time) rows. Time counts from when the job could first run until it
+    finishes, waiting included, because hardware held for a job earns nothing
+    while it waits."""
+    rows = list(placed)
+    finish = {job.job_id: end for job, _, end in rows}
+    return {
+        job.job_id: candidate.hardware_cost_per_hour * (end - max(
+            [job.earliest_start] + [finish[name] for name in job.depends_on
+                                    if name in finish])).total_seconds() / 3600
+        for job, candidate, end in rows
+    }
 
 
 def _carbon(option: PlanOption, price_only: bool) -> float:
@@ -383,6 +406,8 @@ def optimise_portfolio(jobs: list[PortfolioJob],
                 "portfolio exact-search upper bound exceeds max_search_combinations"
             )
 
+    time_counts = any(candidate.hardware_cost_per_hour
+                      for job in jobs for candidate in job.candidates)
     remaining_utility = [0.0] * (len(options_by_job) + 1)
     for index in range(len(options_by_job) - 1, -1, -1):
         remaining_utility[index] = (
@@ -475,21 +500,26 @@ def optimise_portfolio(jobs: list[PortfolioJob],
                 evaluated_carbon_free / evaluated_energy
                 if evaluated_energy > 1e-12 else 0.0
             )
+            # Plans rank on electricity plus hardware time. Limits on spending
+            # stay on electricity.
+            ranked_cost = evaluated_cost + (sum(hardware_costs(
+                (item.job, item.option.candidate, item.option.finish_time)
+                for item in selected).values()) if time_counts else 0.0)
             energy_orders = {
                 "renewable": (
                     -renewable_match, -carbon_free_match,
-                    evaluated_carbon, evaluated_cost,
+                    evaluated_carbon, ranked_cost,
                 ),
                 "carbon_free": (
                     -carbon_free_match, -renewable_match,
-                    evaluated_carbon, evaluated_cost,
+                    evaluated_carbon, ranked_cost,
                 ),
                 "carbon": (
                     evaluated_carbon, -renewable_match,
-                    -carbon_free_match, evaluated_cost,
+                    -carbon_free_match, ranked_cost,
                 ),
                 "cost": (
-                    evaluated_cost, evaluated_carbon,
+                    ranked_cost, evaluated_carbon,
                     -renewable_match, -carbon_free_match,
                 ),
             }
@@ -503,7 +533,7 @@ def optimise_portfolio(jobs: list[PortfolioJob],
                     signature,
                 )
                 if energy_profiles else (
-                    -utility, evaluated_carbon, evaluated_cost,
+                    -utility, evaluated_carbon, ranked_cost,
                     delay, signature,
                 )
             )

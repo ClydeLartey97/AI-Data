@@ -31,14 +31,14 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import urlopen
 
-from app import (api, components, control, dashboard, decisions, planner, simulator, site,
-                 workloads)
+from app import (api, components, control, dashboard, decisions, planner, scans, simulator,
+                 site, workloads)
 from app.markets import load_market, summarise_market
 from core import backfill
 from core import (audit_store, energy, evidence_store, objectives,
                   pilot_report, site_profile, workload_types)
 from core.grid import Job
-from hardware import dataset_file, dataset_link, saved as saved_devices
+from hardware import dataset_file, dataset_link, known, saved as saved_devices
 from hardware.providers import LocalDetector, RedfishFleetProvider
 from hardware.calibration import load_profiles
 from hardware import apple_benchmark, inventory_store, scan as hardware_scan, telemetry
@@ -86,6 +86,8 @@ def _picked(payload: dict) -> tuple:
 
 def _start_run(payload: dict, context) -> dict:
     """Start training a job on this computer, on its plan or straight away."""
+    if scans.busy():
+        raise ValueError("A hardware scan is running. Start when it has finished.")
     device, setup, data = _picked(payload)
     pue = payload.get("pue", 1.0)
     if (isinstance(pue, bool) or not isinstance(pue, (int, float))
@@ -545,6 +547,9 @@ def make_handler(days: int, job: Job, cache: _Cache, sim_cache: _Cache,
                                  "run": training_runs.latest(),
                                  "energy_method": training_runs.power_method()})
                 return
+            if path == "/api/v1/hardware-scan":
+                self._send_json({"api_version": api.API_VERSION, **scans.status()})
+                return
             if path in _SHELVES:
                 _, _, many, listed = _SHELVES[path]
                 try:
@@ -780,6 +785,7 @@ def make_handler(days: int, job: Job, cache: _Cache, sim_cache: _Cache,
             is_saved = (path.removesuffix("/delete") in _SHELVES
                         or path == "/api/v1/devices/estimate")
             is_link = path == "/api/v1/datasets/link"
+            is_scan = path == "/api/v1/hardware-scan"
             is_control = path in control.CHANGES
             is_run = path in ("/api/v1/runs", "/api/v1/runs/stop")
             if path == "/api/v1/datasets/measure":
@@ -789,10 +795,11 @@ def make_handler(days: int, job: Job, cache: _Cache, sim_cache: _Cache,
                     and not is_score and not is_evidence
                     and not is_evidence_probe and not is_inventory_refresh
                     and not is_site_profile and not is_control
-                    and not is_saved and not is_run and not is_link):
+                    and not is_saved and not is_run and not is_link
+                    and not is_scan):
                 self.send_error(404, "Not found")
                 return
-            if (is_control or is_run or is_link) and not control.same_site(
+            if (is_control or is_run or is_link or is_scan) and not control.same_site(
                     self.headers.get("Host"), self.headers.get("Origin")):
                 # These can start and stop real jobs or fetch a file, so another website open in the
                 # same browser must not be able to send them.
@@ -829,6 +836,18 @@ def make_handler(days: int, job: Job, cache: _Cache, sim_cache: _Cache,
                             planning=True, span=2))
                     self._send_json({"api_version": api.API_VERSION,
                                      "run": reply}, 201)
+                    return
+                if is_scan:
+                    if not isinstance(payload, dict):
+                        raise ValueError("the request must be an object")
+                    if "allowed" in payload:
+                        if not isinstance(payload["allowed"], bool):
+                            raise ValueError("allowed must be true or false")
+                        known.allow(payload["allowed"])
+                    else:
+                        scans.start()
+                    self._send_json({"api_version": api.API_VERSION,
+                                     **scans.status()}, 201)
                     return
                 if is_link:
                     if not isinstance(payload, dict):
@@ -1012,6 +1031,7 @@ def main() -> None:
     )
     threading.Thread(target=_warm, args=(url,), daemon=True, name="warm-pages").start()
 
+    scans.keep_checking()
     backfill.keep_filled(args.days, "GB",
                          log=lambda message: print(message, flush=True))
 

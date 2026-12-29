@@ -105,7 +105,9 @@ def _page_calls(expression):
     page = template.load("workloads.html")
     source = page[page.index("function finishOf("):page.index("function renderSections(")]
     source = ("function money(v,c){return c+Number(v).toFixed(2)}"
-              "function percent(v){return Number(v).toFixed(1)+'%'}" + source
+              "function percent(v){return Number(v).toFixed(1)+'%'}"
+              + page[page.index("function share("):page.index("\n", page.index("function share("))]
+              + source
               + f"\nconsole.log(JSON.stringify({expression}))")
     done = subprocess.run([NODE, "-"], input=source, capture_output=True,
                           text=True, timeout=30)

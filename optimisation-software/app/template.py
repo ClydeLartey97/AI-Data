@@ -27,3 +27,10 @@ def fill(template: str, values: dict[str, object]) -> str:
         raise KeyError(f"template tokens without values: {missing}; "
                        f"values without tokens: {unused}")
     return _TOKEN.sub(lambda match: str(values[match.group()]), template)
+
+
+def money(symbol: str, value: float) -> str:
+    """An amount to two decimals, with any minus sign before the symbol.
+    Electricity prices do go below zero."""
+    text = f"{abs(value):,.2f}"
+    return f"{'-' if value < 0 and text != '0.00' else ''}{symbol}{text}"

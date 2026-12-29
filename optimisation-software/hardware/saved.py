@@ -22,7 +22,7 @@ from pathlib import Path
 
 from core import models
 from core.estimator import WorkloadSpec, estimate_device
-from hardware import catalogue
+from hardware import catalogue, known
 
 DATA = Path(__file__).resolve().parents[1] / "data"
 MOST_SAVED = 100
@@ -54,6 +54,9 @@ class SavedDevice:
     memory_gb: float | None = None
     #: "saved", "detected" or "example".
     source: str = "saved"
+    #: What an hour of one chip is worth, electricity not included, in the
+    #: currency of the market. None if it has not been given.
+    hourly_cost: float | None = None
 
     @property
     def chip(self) -> catalogue.Device:
@@ -81,7 +84,7 @@ class SavedDevice:
     def stored(self) -> dict:
         return {"id": self.id, "name": self.name, "accelerator": self.accelerator,
                 "count": self.count, "cpu": self.cpu, "cpu_count": self.cpu_count,
-                "memory_gb": self.memory_gb}
+                "memory_gb": self.memory_gb, "hourly_cost": self.hourly_cost}
 
     def public(self) -> dict:
         return {**self.stored(), "source": self.source,
@@ -111,6 +114,10 @@ MOST_ROUNDS = 20
 #: Loading before the first step, as a share of the run, and the power each
 #: stage uses against training. ESTIMATED, as in core/sections.py.
 LOADING_SHARE = 0.05
+#: Measured on an M5: seconds to start up and to load each GB of a model, and
+#: bytes held for each token in a batch. Most of those bytes are the model's
+#: scores for every word it knows.
+LOAD_START, LOAD_PER_GB, TOKEN_BYTES = 1.5, 0.7, 1_000_000
 LOADING_POWER, TESTING_POWER = 0.35, 0.6
 
 
@@ -315,7 +322,13 @@ def parse(raw: dict, device_id: str) -> SavedDevice:
             isinstance(memory, bool) or not isinstance(memory, (int, float))
             or not math.isfinite(memory) or not 1 <= memory <= 4096):
         raise DeviceError("memory must be from 1 to 4,096 GB")
-    return SavedDevice(device_id, name, key, count, cpu, cpu_count, memory)
+    hourly = raw.get("hourly_cost")
+    if hourly is not None and (
+            isinstance(hourly, bool) or not isinstance(hourly, (int, float))
+            or not math.isfinite(hourly) or not 0 <= hourly <= 100_000):
+        raise DeviceError("the cost per hour must be from 0 to 100,000")
+    return SavedDevice(device_id, name, key, count, cpu, cpu_count, memory,
+                       hourly_cost=hourly)
 
 
 class Shelf:
@@ -417,8 +430,10 @@ def _used(device: SavedDevice, setup: ModelSetup) -> int:
     return used
 
 
-def _memory_gb(setup: ModelSetup, length: float) -> float:
-    """Memory to train: the model, what is being trained, and one batch."""
+def _memory_gb(setup: ModelSetup, length: float, longest: float | None = None) -> float:
+    """Memory to train: the model, what is being trained, and one batch.
+    `longest` is the longest example expected, on hardware where the memory for
+    each token has been measured."""
     model = setup.model
     params = models.CATALOGUE[model].params_b
     if setup.method == "lora":
@@ -428,16 +443,20 @@ def _memory_gb(setup: ModelSetup, length: float) -> float:
         held = params * TRAINED_BYTES
     # One saved layer input for each token in the batch, at two bytes a value.
     shape = models.architecture_for(model, params)
-    batch = setup.batch_size * length * shape.layers * shape.hidden * 2 / 1e9
+    each = shape.layers * shape.hidden * 2
+    if longest:
+        return held + setup.batch_size * longest * (each + TOKEN_BYTES) / 1e9
+    batch = setup.batch_size * length * each / 1e9
     return held + max(SPARE * held, batch)
 
 
-def _stages(rounds: int, passes: int, train: float, test: float) -> list[dict]:
+def _stages(rounds: int, passes: int, train: float, test: float,
+            loading: float = LOADING_SHARE) -> list[dict]:
     """Loading, then training and testing in turn, for the section planner."""
     curve = {"power_profile": "mixed"}
-    stages = [{"label": "loading", "share": LOADING_SHARE,
+    stages = [{"label": "loading", "share": loading,
                "coefficient": LOADING_POWER, **curve}]
-    whole = (1 - LOADING_SHARE) / (train + test)
+    whole = (1 - loading) / (train + test)
     for number in range(1, rounds + 1):
         name = (f"pass {number}" if rounds == passes else
                 f"part {number} of {rounds}")
@@ -467,14 +486,24 @@ def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset) -> dict:
         # Tested once a round, which is every pass unless there are many.
         test = data.examples * length * data.test_share * rounds * TEST_PART
         work = train + test
-        stages = _stages(rounds, setup.passes, train, test)
+    chip, basis = known.for_training(device.chip) if setup.trains else (device.chip, None)
     result = estimate_device(
         WorkloadSpec(model_key=setup.model,
                      task="training" if setup.trains else "inference",
                      precision=setup.precision, tokens=work,
                      accelerator_count=used, batch_size=setup.batch_size,
-                     context_length=setup.sequence_length), device.chip)
-    needed = (_memory_gb(setup, length) if setup.trains
+                     context_length=setup.sequence_length), chip)
+    apple = known.is_apple(device.chip)
+    if setup.trains:
+        loading = LOADING_SHARE
+        if apple:
+            weights = models.CATALOGUE[setup.model].weight_gb(setup.precision)
+            loading = min(loading, (LOAD_START + LOAD_PER_GB * weights)
+                          / (result.runtime_hours * 3600))
+        stages = _stages(rounds, setup.passes, train, test, loading)
+    # The longest example is taken as twice the average, up to the limit.
+    needed = (_memory_gb(setup, length, min(2 * data.tokens_each, setup.sequence_length)
+                         if apple else None) if setup.trains
               else result.memory_required_gb)
     cpu_power = device.cpu_power_kw * used / device.count
     held = round(data.examples * data.test_share)
@@ -498,6 +527,8 @@ def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset) -> dict:
         "summary": summary + ".",
         "section_profile": stages,
         "accelerators_used": used,
+        "hourly_cost": device.hourly_cost,
+        "hardware_cost_per_hour": (device.hourly_cost or 0.0) * used,
         "hardware": device.description + (
             "" if used == device.count else f", using {used:,}"),
         "compute_unit": "cpu" if device.chip.kind == "CPU" else "gpu",
@@ -509,6 +540,7 @@ def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset) -> dict:
         "fits": needed <= result.memory_available_gb,
         "power_limit_supported": device.chip.kind in POWER_LIMITED,
         "provenance": result.provenance,
+        "basis": basis,
     }
 
 

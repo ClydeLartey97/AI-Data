@@ -13,6 +13,7 @@ import subprocess
 import sys
 import time
 import traceback
+from collections import deque
 from pathlib import Path
 
 from hardware.mac_power import EnergyMeter
@@ -24,6 +25,10 @@ SHORT_GAP = 60
 LONG_GAP = 300
 WRITE_EVERY = 1.0
 SEGMENT = 60.0
+#: The power shown is the average over this many seconds.
+POWER_OVER = 10.0
+#: Points kept for the chart of the error, however long the run.
+MOST_POINTS = 150
 
 
 class Stopped(Exception):
@@ -43,7 +48,9 @@ class Worker:
         self.written = -1e9
         self.state = {"status": "waiting", "progress": 0.0, "stages": {},
                       "segments": [], "test_losses": [], "samples": {},
-                      "pauses": 0}
+                      "pauses": 0, "losses": []}
+        self.point = [None, 0.0, 0.0]  # the chart point being filled
+        self.readings: deque = deque()  # (time, joules) for the power now
 
     # ---- what is recorded
 
@@ -55,6 +62,7 @@ class Worker:
     def begin(self, label: str) -> None:
         self.stage, self.since, self.began = label, self.timer(), self.clock()
         self.energy = self.meter.read() if self.meter else None
+        self.readings.clear()
 
     def flush(self) -> None:
         """Add the time and energy since the last flush to this stage."""
@@ -70,8 +78,41 @@ class Worker:
             row["joules"] = (row["joules"] or 0.0) + joules
             # Samples are extra, so they are not part of the job's cost.
             if self.stage != "sample":
-                self.state["segments"].append([self.began, self.clock(), joules])
+                self.segment(joules)
+            self.power(now, joules)
         self.since, self.energy, self.began = now, reading, self.clock()
+
+    def segment(self, joules: float) -> None:
+        """Add to the last segment, or start one if it is a minute long or
+        there has been a gap."""
+        segments, now = self.state["segments"], self.clock()
+        if (segments and abs(segments[-1][1] - self.began) < 1
+                and now - segments[-1][0] <= SEGMENT):
+            segments[-1][1] = now
+            segments[-1][2] += joules
+        else:
+            segments.append([self.began, now, joules])
+
+    def power(self, now: float, joules: float) -> None:
+        total = joules + (self.readings[-1][1] if self.readings else 0.0)
+        if not self.readings:
+            self.readings.append((self.since, 0.0))
+        self.readings.append((now, total))
+        while now - self.readings[0][0] > POWER_OVER and len(self.readings) > 2:
+            self.readings.popleft()
+        first = self.readings[0]
+        if now > first[0]:
+            self.state["watts"] = (total - first[1]) / (now - first[0])
+
+    def note_loss(self, progress: float, loss: float) -> None:
+        """Average the error into evenly spaced points for the chart."""
+        at = int(progress * MOST_POINTS)
+        if at != self.point[0]:
+            self.point = [at, 0.0, 0.0]
+            self.state["losses"].append(None)
+        self.point[1] += loss
+        self.point[2] += 1
+        self.state["losses"][-1] = [progress, self.point[1] / self.point[2]]
 
     def end(self) -> None:
         self.flush()
@@ -92,10 +133,10 @@ class Worker:
     def progress(self, share: float) -> None:
         """Note how much is done, and pause if this section is finished."""
         progress = self.done + share
-        if self.since is not None and self.timer() - self.since >= SEGMENT:
-            self.flush()
         if self.timer() - self.written >= WRITE_EVERY:
-            self.write(status="running", progress=progress, stage=self.stage)
+            self.flush()
+            self.write(status="running", progress=progress, stage=self.stage,
+                       reading=self.trainer.reading())
         self.check_stop()
         sections = self.run["sections"]
         while (self.section < len(sections) - 1
@@ -113,7 +154,7 @@ class Worker:
         if unload:
             self.trainer.unload()
         self.state["pauses"] += 1
-        self.write(progress=progress)
+        self.write(progress=progress, reading=None, watts=None)
         self.wait_until(until, "paused")
         if unload:
             self.begin("restarting")
@@ -126,6 +167,7 @@ class Worker:
 
     def sample(self, name: str) -> None:
         self.begin("sample")
+        self.write(stage="sample", reading=None)
         self.state["samples"][name] = self.trainer.sample()
         self.end()
 
@@ -158,6 +200,8 @@ class Worker:
                     total, weight = total + loss * tokens, weight + tokens
                     if kind == "training":
                         self.state["loss"] = loss
+                        self.note_loss(
+                            self.done + self.shares[label] * index / steps, loss)
                     if index < steps - 1:
                         self.progress(self.shares[label] * (index + 1) / steps)
                 self.finish_stage(label)
@@ -169,7 +213,7 @@ class Worker:
         self.state["tokens"] = self.trainer.tokens
         self.state["memory_gb"] = self.trainer.peak_memory_gb()
         self.sample("after")
-        self.write(status="finished", progress=1.0, stage=None,
+        self.write(status="finished", progress=1.0, stage=None, watts=None,
                    finished=self.clock())
 
 
@@ -194,10 +238,12 @@ def main(folder: Path) -> int:
         worker.work()
     except Stopped:
         worker.end()
-        worker.write(status="stopped", message="You stopped it.")
+        worker.write(status="stopped", message="You stopped it.", watts=None,
+                     reading=None)
     except Exception as exc:
         traceback.print_exc()
-        worker.write(status="failed", message=f"{type(exc).__name__}: {exc}"[:400])
+        worker.write(status="failed", message=f"{type(exc).__name__}: {exc}"[:400],
+                     watts=None, reading=None)
         return 1
     return 0
 

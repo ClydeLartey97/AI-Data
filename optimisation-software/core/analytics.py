@@ -87,7 +87,8 @@ def savings_vs_deadline(series: list[GridDataPoint], field_name: str,
 
     For each deadline, sample starts across the series, compare running now
     with the cheapest window that still meets the deadline, and report the
-    distribution of savings.
+    distribution of savings. A window that pays you to run counts as 100%,
+    since the whole bill is saved.
     """
     vals = [float(getattr(p, field_name)) for p in series
             if getattr(p, field_name) is not None]
@@ -117,7 +118,7 @@ def savings_vs_deadline(series: list[GridDataPoint], field_name: str,
             if base <= 0:
                 continue
             best = min(run_cost(k) for k in range(s, min(s + horizon - run + 1, last_start + 1)))
-            pct.append((base - best) / base * 100.0)
+            pct.append(min((base - best) / base, 1.0) * 100.0)
         if not pct:
             continue
         pct.sort()

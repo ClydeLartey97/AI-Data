@@ -24,6 +24,7 @@ from adapters.base_adapter import GridDataPoint
 from adapters.gb_regional import GBRegionalAdapter
 from core import analytics, feed
 from app import template
+from app.template import money
 from app.panels import (EXPAND_JS, PANEL_CSS, duration_panel, profile_panel,
                         savings_panel, scatter_panel)
 from app.theme import THEME_BOOTSTRAP, THEME_CONTROL, THEME_CSS, product_nav
@@ -306,22 +307,22 @@ def render(series: list[GridDataPoint], job: Job, market: str, currency: str,
 
     carbon_tile = _tile("Carbon intensity", f"{current.carbon_intensity:,.0f}" if current.carbon_intensity is not None else "—",
                         "gCO₂/kWh · " + html.escape(carbon_label), accent="--carbon")
-    price_tile = _tile("Price", f"{symbol}{current.price:,.2f}" if current.price is not None else "—",
+    price_tile = _tile("Price", money(symbol, current.price) if current.price is not None else "—",
                        "per MWh · " + html.escape(price_label), accent="--price")
     cleanest_tile = _tile("Cleanest in range", f"{min(live_c):,.0f}", f"gCO₂/kWh, highest {max(live_c):,.0f}")
-    cheapest_tile = _tile("Cheapest in range", f"{symbol}{min(live_p):,.2f}", f"per MWh, highest {symbol}{max(live_p):,.2f}")
+    cheapest_tile = _tile("Cheapest in range", money(symbol, min(live_p)), f"per MWh, highest {money(symbol, max(live_p))}")
     disagreement = "" if not disagree else f'''
 <section class="card">
   <h2>Cheapest is not cleanest</h2>
   <p class="note">
     Cheapest window starts {html.escape(scheduled.start_time.strftime('%H:%M'))}; cleanest starts
-    {html.escape(clean.start_time.strftime('%H:%M'))}. The cleanest window costs {symbol}{clean.cost:,.2f}
-    against {symbol}{scheduled.cost:,.2f} ({symbol}{cost_penalty:,.2f} more) and saves
+    {html.escape(clean.start_time.strftime('%H:%M'))}. The cleanest window costs {money(symbol, clean.cost)}
+    against {money(symbol, scheduled.cost)} ({money(symbol, cost_penalty)} more) and saves
     {(scheduled.carbon_g - clean.carbon_g) / 1000:,.2f} kgCO₂.
   </p>
   <div class="tiles">
-    {_tile("Cheapest start", html.escape(scheduled.start_time.strftime('%H:%M')), f"{symbol}{scheduled.cost:,.2f} · {scheduled.carbon_kg:,.2f} kgCO₂", accent="--price")}
-    {_tile("Cleanest start", html.escape(clean.start_time.strftime('%H:%M')), f"{symbol}{clean.cost:,.2f} · {clean.carbon_kg:,.2f} kgCO₂", accent="--carbon")}
+    {_tile("Cheapest start", html.escape(scheduled.start_time.strftime('%H:%M')), f"{money(symbol, scheduled.cost)} · {scheduled.carbon_kg:,.2f} kgCO₂", accent="--price")}
+    {_tile("Cleanest start", html.escape(clean.start_time.strftime('%H:%M')), f"{money(symbol, clean.cost)} · {clean.carbon_kg:,.2f} kgCO₂", accent="--carbon")}
   </div>
 </section>'''
     carbon_chart = chart(ChartSeries("carbon", "Carbon intensity", "gCO₂/kWh",
@@ -368,13 +369,15 @@ def render(series: list[GridDataPoint], job: Job, market: str, currency: str,
         "__HORIZON_START__": html.escape(horizon[0].timestamp.strftime('%a %d %b %H:%M')),
         "__BASELINE_START__": html.escape(baseline.start_time.strftime('%a %d %b, %H:%M')),
         "__SYMBOL__": symbol,
-        "__BASELINE_COST__": f'{baseline.cost:,.2f}',
+        "__BASELINE_COST__": money(symbol, baseline.cost),
         "__BASELINE_CARBON_KG__": f'{baseline.carbon_kg:,.2f}',
         "__SCHEDULED_START__": html.escape(scheduled.start_time.strftime('%a %d %b, %H:%M')),
-        "__SCHEDULED_COST__": f'{scheduled.cost:,.2f}',
+        "__SCHEDULED_COST__": money(symbol, scheduled.cost),
         "__SCHEDULED_CARBON_KG__": f'{scheduled.carbon_kg:,.2f}',
-        "__COST_SAVED__": f'{cost_cmp.cost_saved:,.2f}',
-        "__COST_SAVED_PCT__": f'{cost_cmp.cost_saved_pct:.1f}',
+        "__COST_SAVED__": money(symbol, cost_cmp.cost_saved),
+        # Next to a bill near zero, or below it, a percentage says nothing.
+        "__COST_SAVED_PCT__": (f' ({cost_cmp.cost_saved_pct:.1f}%)'
+                               if 0 < baseline.cost >= cost_cmp.cost_saved else ""),
         "__CARBON_SAVED_KG__": f'{cost_cmp.carbon_saved_g / 1000:,.2f}',
         "__CARBON_SAVED_PCT__": f'{cost_cmp.carbon_saved_pct:.1f}',
         "__DELAY_HOURS__": f'{cost_cmp.delay_hours:g}',

@@ -220,6 +220,31 @@ def _money(run: dict, segments: list) -> dict | None:
             "average_price": cost / energy, "start_price": before}
 
 
+def _finishes(run: dict, state: dict, now: float) -> float | None:
+    """When the run should end, from its own pace so far and its planned
+    sections. Before there is a pace, the estimate is used."""
+    progress, used = state.get("progress", 0.0), state.get("stages", {})
+    done = expected = taken = left = 0.0
+    for stage in run["stages"]:
+        part = min(1.0, max(0.0, (progress - done) / stage["share"]))
+        done += stage["share"]
+        left += (1 - part) * stage["seconds"]
+        if stage["label"].startswith("training"):
+            expected += part * stage["seconds"]
+            taken += used.get(stage["label"], {}).get("seconds", 0.0)
+    if progress >= 1:
+        return now
+    if taken > 5 and expected:
+        left *= taken / expected
+    begins, when = progress, now
+    for section in run["sections"]:
+        if section["until"] > begins:
+            when = max(when, section["start"])
+            when += left * (section["until"] - begins) / (1 - progress)
+            begins = section["until"]
+    return when
+
+
 def summary(folder: Path) -> dict:
     run = json.loads((folder / "run.json").read_text(encoding="utf-8"))
     path = folder / "state.json"
@@ -247,6 +272,14 @@ def summary(folder: Path) -> dict:
         "next_start": state.get("next_start", run["sections"][0]["start"]),
         "sections": len(run["sections"]), "pauses": state.get("pauses", 0),
         "goal": run["setup"]["goal"], "model": run["setup"]["model"],
+        "model_name": models.CATALOGUE[run["setup"]["model"]].name,
+        "setup_name": run["setup"]["name"], "method": run["setup"]["method"],
+        "passes": run["setup"]["passes"], "device": run["device"],
+        "data_name": run["data"]["name"], "examples": run["data"]["examples"],
+        "finishes": (_finishes(run, state, time.time())
+                     if state["status"] in ACTIVE else None),
+        "watts": state.get("watts"), "reading": state.get("reading"),
+        "losses": state.get("losses", []),
         "stages": stages, "loss": state.get("loss"),
         "test_losses": state.get("test_losses", []),
         "restart_seconds": used.get("restarting", {}).get("seconds", 0.0),

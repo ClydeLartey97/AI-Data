@@ -221,3 +221,10 @@ tr.best td{font-weight:700}
 @media(max-width:860px){.top-bar{height:auto;padding:14px 16px 0;gap:4px}.product-nav{width:100%;scrollbar-width:none}.product-nav{height:auto}.product-nav a{min-height:36px}.product-nav a:first-child{padding-left:0!important}.theme-control{right:14px}}
 @media(max-width:650px){body{padding:0 16px 64px}.objective-presets{display:grid!important;grid-template-columns:1fr 1fr;width:100%}:is(header,div):is(.page-head,.site-head){padding:26px 0 20px}:is(.page-head,.site-head) :is(h1,h2){font-size:24px!important}
 .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.tile strong,.tile-value{font-size:21px}}
+.run-pill{display:inline-flex;align-items:center;gap:8px;margin-left:auto;flex:none;padding:5px 12px;border:1px solid var(--sep);border-radius:6px;color:var(--text)!important;text-decoration:none!important;font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.run-pill[hidden]{display:none}.run-pill b{font-weight:500}.run-pill:hover{border-color:var(--text-3)}
+.run-pill-dot{width:8px;height:8px;border-radius:50%;background:var(--blue)}.run-pill.live .run-pill-dot{animation:run-pill 1.6s ease-in-out infinite}
+@keyframes run-pill{50%{opacity:.25}}
+@media(prefers-reduced-motion:reduce){.run-pill.live .run-pill-dot{animation:none}}
+@media(max-width:1180px){.top-bar{gap:20px}.product-nav{flex:0 1 auto;min-width:0;overflow-x:auto;scrollbar-width:none}}
+@media(max-width:860px){.run-pill{position:absolute;top:8px;right:56px;padding:3px 10px}}

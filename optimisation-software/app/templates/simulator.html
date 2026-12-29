@@ -300,6 +300,7 @@ var S = { model:"llama31-8b", prec:"bf16", device:__LOCAL_DEFAULT_JSON__, count:
 })();
 
 function nf(v,d){ return v.toLocaleString("en-GB",{minimumFractionDigits:d,maximumFractionDigits:d}); }
+function cash(v,d){ var text=nf(Math.abs(v),d===undefined?2:d); return (v<0&&Number(text.replace(/,/g,""))?"-":"")+SYMBOL+text; }
 function dur(h){
   if(!isFinite(h)||h<=0) return "—";
   if(h<1) return nf(h*60,0)+" min";
@@ -379,7 +380,7 @@ function render(){
   document.getElementById("tiles").innerHTML =
     tile("Runtime",dur(r.hours),kwText(r.kw)+" facility · "+kwText(r.itkw)+" IT") +
     tile("Facility energy",nf(r.kwh,0)+" kWh","PUE "+nf(S.pue,2)+" · whole run") +
-    tile("Cost",c===null?"—":SYMBOL+nf(c,2),"cheapest window") +
+    tile("Cost",c===null?"—":cash(c),"cheapest window") +
     tile("Carbon",g===null?"Not available":nf(g,1)+" kg",g===null?"no carbon forecast":"cleanest window") +
     tile("Memory",nf(r.mem,0)+" GB","need ~"+nf(memNeed(m,S.count),0)+" GB"+
       (dev.memprov?" · capacity "+dev.memprov:""));
@@ -424,7 +425,7 @@ function render(){
       "</span>"+(x.d.memprov?'<span class="prov '+x.d.memprov+'">MEMORY '+x.d.memprov+'</span>':"")+
       "</td><td>"+dur(x.r.hours)+"</td><td>"+nf(x.r.kw,1)+" kW</td><td><b>"+
       nf(x.r.kwh,0)+" kWh</b></td><td>"+nf(x.r.mem,0)+" GB</td><td>"+
-      (money(x.r.kwh)===null?"—":SYMBOL+nf(money(x.r.kwh),2))+"</td><td>"+
+      (money(x.r.kwh)===null?"—":cash(money(x.r.kwh)))+"</td><td>"+
       (co2(x.r.kwh)===null?"—":nf(co2(x.r.kwh),1)+" kg")+"</td></tr>";
   }).join("");
 
@@ -637,7 +638,7 @@ function drawPath(){
       nf(l.share*100,1)+"% of work · "+nf(l.kw,1)+" kW</text>";
     labs+='<text class="pm-lab" x="'+(xW+10)+'" y="'+(cy-(room?4:-4)).toFixed(1)+'">'+win+"</text>";
     if(room){ var b=[dur(l.hours!==undefined?l.hours:a.hours)];
-      if(GRID.ok){ b.push(SYMBOL+nf(GRID.price_cheap,0)+"/MWh");
+      if(GRID.ok){ b.push(cash(GRID.price_cheap,0)+"/MWh");
                    if(GRID.carbon_clean!=null) b.push(nf(GRID.carbon_clean,0)+" gCO₂"); }
       labs+='<text class="pm-sub" x="'+(xW+10)+'" y="'+(cy+10).toFixed(1)+'">'+
         b.join(" · ")+"</text>"; }

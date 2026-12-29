@@ -187,4 +187,5 @@ def compare(series: list[GridDataPoint], job: Job, objective: str = "cost") -> C
 
 
 def _pct(part: float, whole: float) -> float:
-    return 0.0 if not whole else part / whole * 100.0
+    """A share of nothing, or of being paid to run, means nothing, so it is 0."""
+    return 0.0 if whole <= 0 else part / whole * 100.0

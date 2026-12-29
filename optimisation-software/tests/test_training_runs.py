@@ -258,3 +258,53 @@ def test_music_rows_become_a_prompt_and_an_answer(tmp_path):
                     'b,not a list,Skipped\n', encoding="utf-8")
     assert files.music_examples(path) == [
         ("Music: slow, piano\nDescription:", " A slow piano tune.")]
+
+
+def test_a_run_says_what_it_is_doing_as_it_goes(tmp_path, monkeypatch):
+    """The page shows what is training, how fast and when it ends."""
+    monkeypatch.setattr(runs, "_alive", lambda folder: True)
+    worker, clock, folder = _worker(tmp_path, [{"start": 1_000_000.0, "until": 1.0}])
+    seen, train = [], worker.trainer.train
+
+    def watched(number, index):
+        seen.append(runs.summary(folder))
+        return train(number, index)
+
+    worker.trainer.train = watched
+    worker.work()
+    middle = seen[30]
+    assert middle["status"] == "running" and middle["stage"] == "training, pass 2"
+    assert middle["model_name"] == "Qwen2.5 0.5B" and middle["data_name"] == DATA.name
+    assert middle["passes"] == SETUP.passes and middle["reading"].startswith("Music")
+    assert middle["watts"] == pytest.approx(12)
+    # The energy is up to date, not a minute behind.
+    assert sum(row["joules"] or 0 for row in middle["stages"]) > 25 * 12
+    assert [row["progress"] for row in seen] == sorted(row["progress"] for row in seen)
+    done = runs.summary(folder)
+    assert done["watts"] is None and done["finishes"] is None
+    shares, losses = zip(*done["losses"])
+    assert list(shares) == sorted(shares) and losses[0] > losses[-1]
+
+
+def test_long_runs_keep_few_points_and_one_cost_entry_a_minute(tmp_path):
+    worker, _, folder = _worker(tmp_path, [{"start": 1_000_000.0, "until": 1.0}], step=5)
+    worker.trainer.train_steps = 400
+    worker.work()
+    assert len(worker.state["losses"]) <= 151
+    assert len(worker.state["segments"]) < 6100 / 50
+    assert sum(row[2] for row in worker.state["segments"]) == pytest.approx(
+        sum(row["joules"] for name, row in worker.state["stages"].items()
+            if name != "sample"))
+
+
+def test_the_end_time_follows_the_pace_and_the_plan():
+    stages = [{"label": "loading", "share": 0.1, "seconds": 10},
+              {"label": "training, pass 1", "share": 0.9, "seconds": 90}]
+    now = 1000.0
+    run = {"stages": stages, "sections": [{"start": 0.0, "until": 1.0}]}
+    assert runs._finishes(run, {}, now) == pytest.approx(1100)
+    # Half of the training took twice as long as expected.
+    state = {"progress": 0.55, "stages": {"training, pass 1": {"seconds": 90}}}
+    assert runs._finishes(run, state, now) == pytest.approx(1090)
+    run["sections"] = [{"start": 0.0, "until": 0.55}, {"start": 5000.0, "until": 1.0}]
+    assert runs._finishes(run, state, now) == pytest.approx(5090)

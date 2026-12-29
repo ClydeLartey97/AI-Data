@@ -21,6 +21,9 @@ from pathlib import Path
 
 DB_PATH = Path(__file__).resolve().parents[1] / "data" / "cache" / "grid.sqlite"
 
+#: Years of GB prices for replays, kept apart from "GB", which the pages read.
+PRICE_HISTORY = "GB prices"
+
 #: Days more recent than this are forecasts and are never cached.
 SETTLED_LAG_DAYS = 1
 
@@ -114,6 +117,33 @@ def write_day(market: str, day: date, rows: list[Row],
     finally:
         if own:
             conn.close()
+
+
+def days_to_reprice(market: str, recent: int, conn: sqlite3.Connection) -> list[date]:
+    """Stored days with a half-hour that has no price, and the ``recent`` newest."""
+    return [date.fromisoformat(row[0]) for row in conn.execute(
+        "SELECT DISTINCT settlement_date FROM grid WHERE market = ? AND (price IS NULL"
+        " OR settlement_date IN (SELECT DISTINCT settlement_date FROM grid"
+        " WHERE market = ? ORDER BY settlement_date DESC LIMIT ?))"
+        " ORDER BY settlement_date", (market, market, recent))]
+
+
+def set_prices(market: str, day: date, prices: dict[datetime, float],
+               conn: sqlite3.Connection) -> tuple[int, int]:
+    """Put prices into a stored day. Returns how many were missing and how
+    many were different. Nothing is removed and carbon is not touched."""
+    added = changed = 0
+    with conn:
+        for ts, old in conn.execute(
+                "SELECT ts, price FROM grid WHERE market = ? AND settlement_date = ?",
+                (market, day.isoformat())).fetchall():
+            new = prices.get(datetime.fromisoformat(ts))
+            if new is None or old == new:
+                continue
+            conn.execute("UPDATE grid SET price = ? WHERE market = ? AND ts = ?",
+                         (new, market, ts))
+            added, changed = added + (old is None), changed + (old is not None)
+    return added, changed
 
 
 def read(market: str, start: datetime, end: datetime,

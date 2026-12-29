@@ -198,6 +198,7 @@ shard:"zero3",statebytes:16,headroom:20,context:8192,batch:8,kvprecision:"bf16",
 pue:1.2,system:85,costW:50,carbonW:50,delayW:0,maxCost:0,maxCarbon:0,maxDelay:-1,powerlimit:"off",gpuhour:0};
 var LINK={"NVLink":450,"PCIe":50,"Ethernet":25,"Unified memory":0,"None":0};
 function nf(x,d){return Number(x).toLocaleString("en-GB",{minimumFractionDigits:d,maximumFractionDigits:d})}
+function cash(x){var text=nf(Math.abs(x),2);return(x<0&&text!=="0.00"?"-":"")+SYMBOL+text}
 function duration(h){if(h<1)return nf(h*60,0)+" min";if(h<48)return nf(h,1)+" h";return nf(h/24,1)+" days"}
 function arch(m){if(m.arch)return m.arch;return {layers:32,hidden:4096,heads:32,kvheads:8,estimated:true}}
 function weightBytes(m){return m.params*1e9*BYTES[S.precision]}
@@ -296,8 +297,8 @@ LAST_PLAN=null;document.getElementById("rows").innerHTML="";drawChart([],null);r
 box.innerHTML='<div class="tiles">'+tile("Hardware",S.count+'x '+x.e.name,d.vendor+', '+({SPEC:'datasheet figures',MEASURED:'measured',PUBLISHED:'published results'}[prov]||prov.toLowerCase()))+tile("Start",ts.toLocaleString("en-GB",{timeZone:"UTC",weekday:"short",hour:"2-digit",minute:"2-digit"}),'UTC, '+nf(x.delay,1)+' h from now')+
 tile("Finish",finish.toLocaleString("en-GB",{timeZone:"UTC",weekday:"short",hour:"2-digit",minute:"2-digit"}),duration(x.e.hours)+' runtime')+
 tile("Facility energy",nf(x.kwh,1)+' kWh',nf(x.e.itkw,1)+' kW IT · PUE '+nf(S.pue,2))+
-tile(S.gpuhour>0?"Electricity":"Cost",x.cost===null?'Not weighted':SYMBOL+nf(x.cost,2),'__PRICE_LABEL__')+
-(S.gpuhour>0&&x.total!==null?tile("Accelerator time",SYMBOL+nf(x.total-x.cost,2),'until the job finishes'):'')+
+tile(S.gpuhour>0?"Electricity":"Cost",x.cost===null?'Not weighted':cash(x.cost),'__PRICE_LABEL__')+
+(S.gpuhour>0&&x.total!==null?tile("Accelerator time",cash(x.total-x.cost),'until the job finishes'):'')+
 tile("Carbon",x.carbon===null?(CARBON_OK?'Not weighted':'Not available'):nf(x.carbon,2)+' kg',CARBON_OK?'__CARBON_LABEL__':'no carbon forecast')+'</div>'+
 '<p class="why">Lowest score of '+nf(out.length,0)+' possible combinations of device and start time.'+
 (plan.rejected.memory?' '+plan.rejected.memory+' devices do not have enough memory.':'')+(plan.rejected.deadline?' '+plan.rejected.deadline+' would miss the deadline.':'')+(plan.rejected.policy?' '+plan.rejected.policy+' start times break a limit.':'')+
@@ -305,16 +306,16 @@ tile("Carbon",x.carbon===null?(CARBON_OK?'Not weighted':'Not available'):nf(x.ca
 document.getElementById("countNote").textContent='Best 30 of '+nf(out.length,0);
 document.getElementById("rows").innerHTML=out.slice(0,30).map(function(o,i){var t=new Date(o.time).toLocaleString("en-GB",{timeZone:"UTC",weekday:"short",hour:"2-digit",minute:"2-digit"});
 return '<tr class="'+(i===0?'best':'')+'"><td>'+S.count+'x '+o.e.name+(o.pareto?' <span class="pill">not beaten</span>':'')+'</td><td>'+t+'</td><td>'+duration(o.e.hours)+'</td><td>'+nf(o.kwh,1)+' kWh</td><td>'+
-(o.cost===null?'n/a':SYMBOL+nf(o.cost,2))+'</td><td>'+(o.carbon===null?'n/a':nf(o.carbon,2)+' kg')+'</td><td>'+nf(o.score,3)+'</td></tr>'}).join('');drawChart(out,x);syncState()}
+(o.cost===null?'n/a':cash(o.cost))+'</td><td>'+(o.carbon===null?'n/a':nf(o.carbon,2)+' kg')+'</td><td>'+nf(o.score,3)+'</td></tr>'}).join('');drawChart(out,x);syncState()}
 function waitNote(x,out){if(!(S.gpuhour>0)||x.total===null)return "";
 var cheap=out.reduce(function(a,b){return b.cost!==null&&(b.cost<a.cost||b.cost===a.cost&&b.total<a.total)?b:a},x),saved=x.cost-cheap.cost,lost=(cheap.total-cheap.cost)-(x.total-x.cost);
-if(saved<.005||lost<=0)return "";return '<p class="why">The cheapest electricity would save '+SYMBOL+nf(saved,2)+' but tie up accelerators worth '+SYMBOL+nf(lost,2)+' for longer.</p>'}
+if(saved<.005||lost<=0)return "";return '<p class="why">The cheapest electricity would save '+cash(saved)+' but tie up accelerators worth '+cash(lost)+' for longer.</p>'}
 function powerNote(x,out){if(S.powerlimit!=="try")return "";var text;
 if(x.e.cap===1)text="Limits of 85% and 70% were tried. Full power scored best.";
 else{var full=out.find(function(o){return o.e.cap===1});if(!full)text="No full-power plan is possible within these limits.";
 else{var saved=full.cost!==null&&x.cost!==null?full.cost-x.cost:null,energy=full.kwh-x.kwh,longer=x.e.hours-full.e.hours;
 text="Against the best full-power plan ("+S.count+"x "+full.e.name+"), this uses "+nf(Math.abs(energy),1)+" kWh "+(energy>=0?"less":"more")+
-(saved===null?"":", costs "+SYMBOL+nf(Math.abs(saved),2)+" "+(saved>=0?"less":"more"))+" and runs "+duration(Math.abs(longer))+" "+(longer>=0?"longer":"shorter")+"."}}
+(saved===null?"":", costs "+cash(Math.abs(saved))+" "+(saved>=0?"less":"more"))+" and runs "+duration(Math.abs(longer))+" "+(longer>=0?"longer":"shorter")+"."}}
 return '<p class="why">'+text+' The effect of a power limit is estimated from published studies, not measured on this hardware.</p>'}
 function auditOption(o){return {hardware_key:o.e.key,hardware:o.e.name,power_cap:o.e.cap,start:o.time,
 finish:o.finish.toISOString(),runtime_hours:o.e.hours,it_power_kw:o.e.itkw,pue:S.pue,

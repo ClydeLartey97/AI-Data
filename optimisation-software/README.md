@@ -26,15 +26,29 @@ A devcontainer is included for Codespaces. It leaves out MLX because MLX has no 
 
 ### Choosing power and time for each section
 
-Electricity cost saved against starting at once at full power, over 415 days of real GB prices (July 2025 to December 2026):
+Electricity cost saved against starting at once at full power, over 466 days of real GB prices (July 2025 to December 2026):
 
 | 8-hour job, 24 hours to finish | Move the whole job | Time each section | Choose power and time |
 |---|---|---|---|
-| Training | 16.3% | 17.9% | 24.7% |
-| Inference | 16.3% | 19.2% | 34.6% |
-| Data processing | 16.3% | 19.8% | 30.8% |
+| Training | 18.3% | 20.3% | 26.9% |
+| Inference | 18.3% | 21.6% | 36.5% |
+| Data processing | 18.3% | 22.2% | 32.8% |
 
-Training used 8.2% less energy and ran for 17% longer. Each job is cut into as many sections as it supports, but most of the saving is there by about eight, because the estimated profiles hold steady for most of a run. Prices are known in advance here, which flatters the result. How power varies inside a job and how much a power limit slows it are estimates, not measurements. The value of the accelerators' time is not counted. Run it with `python scripts/replay_section_power.py`.
+Training used 7.2% less energy and ran for 15% longer. Each job is cut into as many sections as it supports, but most of the saving is there by about eight, because the estimated profiles hold steady for most of a run. Prices are known in advance here, which flatters the result. How power varies inside a job and how much a power limit slows it are estimates, not measurements. Run it with `python scripts/replay_section_power.py`.
+
+GB prices go below zero when there is more wind and sun than demand. Those half-hours are included. Until 29 December 2026 they were dropped as missing, which left out about 50 of these days and understated the saving. `python -m core.backfill --repair` fixes days stored before then.
+
+These savings are for hardware that would otherwise sit idle. When the hardware's time has a cost, waiting and slowing down cost money too. At £5 an hour for each 100 kW of hardware, roughly 5p to 8p for each data-centre GPU, the total saved falls to 3.5% for training, 9.4% for inference and 4.9% for data processing (`--hourly 5`). At £2 a GPU hour the best plan is to run at once at full power. Give a device its cost of an hour on Components and Overview counts it, so a plan is not chosen if it costs more in total than running now.
+
+Training runs in a fixed order, so its sections cannot be rearranged. Overview recommends keeping it running and changing only its power, and shows the saving next to the extra time for both ways. On a sample of 857 days across ten years of GB prices (January 2017 to December 2026):
+
+| 8-hour job, 24 hours to finish | Never pauses | Runs for | May wait and pause | Runs for |
+|---|---|---|---|---|
+| Training | 8.6% | 1.15x | 31.6% | 1.16x |
+| Inference | 18.1% | 1.11x | 40.6% | 1.12x |
+| Data processing | 13.2% | 1.15x | 37.2% | 1.18x |
+
+Never pausing saved training between 8.1% and 9.0% in every one of the ten years. Most of that comes from using less energy, not from following the price: on a smaller sample the best single power limit saved 6.2% and changing it with the price saved 7.7%. Run it with `python -m core.backfill --prices-since 2017-01-01`, then `python scripts/replay_section_power.py --history --every 4`.
 
 ### More work under a power limit
 
@@ -52,29 +66,29 @@ At 70% of full power, with demand at 80% of what the site could do unrestricted:
 
 It did as much or more work than every other scheduler in all 13 settings tried. The gain over full power ran from 0.1% (plenty of power) to 32.4% (half the jobs limited by memory speed). Against the best fixed limit, chosen afterwards, it was 0 to 2.7%.
 
-Waiting for cheap power is a poor substitute. With half the jobs allowed to wait up to a day, it did 1.5% less work than full power for the same electricity cost per unit of work.
+Waiting for cheap power is a poor substitute. With half the jobs allowed to wait up to a day, it did about 0.4% less work than full power for the same electricity cost per unit of work.
 
 The job arrivals are real. The effect of a power limit on speed is estimated from published studies, and servers and network placement are not modelled. Run it with `python -m core.cluster_replay`.
 
 ### The cost of waiting
 
-Moving a job to a cheaper hour leaves accelerators idle. For a 4-hour job that may wait a day, waiting saves 28.8% if idle accelerators cost nothing, 3.7% if an hour is worth £0.05, and nothing at £1. Plan work can include this cost. See [`docs/planner.md`](docs/planner.md#the-cost-of-waiting).
+Moving a job to a cheaper hour leaves accelerators idle. For a 4-hour job that may wait a day, waiting saves 30.1% if idle accelerators cost nothing, 4.0% if an hour is worth £0.05, and nothing at £1. Overview and Plan work can include this cost. See [`docs/planner.md`](docs/planner.md#the-cost-of-waiting).
 
-### Grid timing, 392 days of GB data
+### Grid timing, 391 days of GB data
 
 | | |
 |---|---|
-| Cost saved, 4 h job, 24 h deadline | 21.9% median (75% with a one-week deadline) |
-| Carbon saved, same job, 24 h | 28.5% median |
-| Price range across the year | £0.09 to £560.81/MWh |
+| Cost saved, 4 h job, 24 h deadline | 21.5% median (87% with a one-week deadline) |
+| Carbon saved, same job, 24 h | 29.4% median |
+| Price range across the year | -£58.54 to £560.81/MWh |
 | Regional carbon spread at the same moment | 0 to 358 gCO₂/kWh |
-| Price/carbon correlation | r = 0.54; the cheapest 10% of half-hours are the lowest-carbon only 59% of the time |
+| Price/carbon correlation | r = 0.55; the cheapest 10% of half-hours are the lowest-carbon only 62% of the time |
 
-Optimising on price alone misses the carbon target 41% of the time, so the user has to choose which one to optimise.
+Optimising on price alone misses the carbon target 38% of the time, so the user has to choose which one to optimise.
 
 ### Replay of a real training trace
 
-Microsoft's Philly trace has 117,325 GPU training jobs. 83,152 completed with usable timestamps and GPU counts (1.09 million GPU-hours). 82,101 of them fell inside a 120-day window of GB market data (run on 24 December 2026). Allowing each job to move only within the queueing delay it actually had, so nothing finishes later than it did, saved 0.51% on cost. Aiming for carbon instead saved 0.67% of carbon. With a 24-hour deadline on every job the cost saving is 7.64%.
+Microsoft's Philly trace has 117,325 GPU training jobs. 83,152 completed with usable timestamps and GPU counts (1.09 million GPU-hours). 83,133 of them fell inside a 120-day window of GB market data (run on 29 December 2026). Allowing each job to move only within the queueing delay it actually had, so nothing finishes later than it did, saved 0.42% on cost. Aiming for carbon instead saved 0.44% of carbon. With a 24-hour deadline on every job the cost saving is 6.58%.
 
 The 93.6% figure in the root README is one job in one good window. Across a real workload the saving is in single digits.
 

@@ -183,12 +183,12 @@ given a value, the plan is ranked on electricity plus that value for every hour
 until the job finishes. It is 0 unless set, which ranks on electricity alone.
 
 It matters a great deal. For a 4-hour job that may wait up to 24 hours, over
-18,988 half-hours of GB prices at 1.53 kW per accelerator:
+18,994 half-hours of GB prices at 1.53 kW per accelerator:
 
 | Value of an accelerator hour | Net saving from waiting |
 |---:|---:|
-| £0 | 28.8% |
-| £0.05 | 3.7% |
+| £0 | 30.1% |
+| £0.05 | 4.0% |
 | £0.10 | 0.8% |
 | £0.25 | under 0.1% |
 | £1 or more | 0% |

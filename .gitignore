@@ -26,6 +26,9 @@ env/
 # training files and runs
 **/data/training/
 **/data/runs/
+# scans of this computer's hardware
+**/data/scans.json
+**/data/shared-scans.json
 # devices, model setups and datasets saved on the Components page
 **/data/devices.json
 **/data/model-setups.json

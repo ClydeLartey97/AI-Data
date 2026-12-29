@@ -329,6 +329,7 @@ Optional fields on each job:
 | `section_hours` | Section length, rounded up to whole half-hours |
 | `section_count` | How many sections to cut the job into, or `"max"`. Used instead of `section_hours`, which then only sets the checkpoint spacing. Counts above the job's limit use the limit |
 | `power_limit_supported` | `false` keeps the job at full power and changes only its timing. Use it for hardware with no power limit setting, such as Apple chips |
+| `plan_mode` | `move` (default) lets sections wait, pause or change order. `keep_running` starts the job as soon as it can and never pauses it, so only its power changes. `auto` picks the recommended one |
 | `restart_hours` | Time added when an ordered job resumes after a pause |
 | `section_profile` | List of `label`, `share` and `coefficient`, replacing the default profile. `power_profile` is optional and names the slowdown curve: `compute_bound`, `memory_bound` or `mixed` |
 
@@ -376,6 +377,21 @@ move freely, and queues of several jobs, use a search that is not proven best.
 The curves are ESTIMATED. The value of accelerator time is not counted.
 
 Overview asks for this with every schedule and can show either version.
+
+### Keep running, or move sections
+
+Training runs in a fixed order, so there is nothing to rearrange. With
+`plan_mode` `keep_running` it runs without a break and `section_power_levels`
+sets how hard it runs at each price. It takes longer than full power, still
+meets the deadline and never costs more than running at once. `auto` picks this
+for jobs with a fixed order, and `move` for jobs whose sections are free, for
+hardware with no power limit setting, and when no power levels are given.
+
+`"compare_plan_modes": true` at the top level adds `mode_options` to each job:
+`cost_saved`, `hardware_cost_added`, `time_factor` (1.2 is 20% longer running)
+and `finishes_later_hours` for both ways, against running now at full power.
+Each job is planned alone for this, so in a queue the figures can differ from
+the schedule. Nothing sets the power of a real job section by section yet.
 
 ### Missing carbon
 
@@ -445,9 +461,14 @@ sites are opened.
 - Testing runs after each pass, or 20 times if there are more than 20 passes.
 - Training memory is 16 bytes for each trained parameter. LoRA is counted as
   the model itself plus 1% of its parameters being trained. The larger of 20%
-  or the batch's layer inputs is added.
+  or the batch's layer inputs is added. On Apple chips the batch is counted
+  from its longest example, taken as twice the average, using memory measured
+  on an M5.
 - `section_profile` lists the stages: loading, then training and testing in
   turn. Loading time, and the power of loading and testing, are estimates.
+- `basis` says where training speed and power come from: `scan` for a scan of
+  this chip, `similar` for an Apple chip using the M5's figures, or null for
+  the catalogue.
 - A separate CPU is added at 30% of its working range, which is an assumption.
   It adds power but does not change the runtime.
 
@@ -480,7 +501,7 @@ python -m training.files
 
 | Request | What it does |
 |---|---|
-| `GET /api/v1/runs` | The latest run: its status, progress, and time and energy for each stage |
+| `GET /api/v1/runs` | The latest run: what is training on what, its status and progress, power now, when it should finish (`finishes`), an example it is learning from, the error so far, and time and energy for each stage |
 | `POST /api/v1/runs` | Starts one, from `device_id`, `setup_id`, `dataset_id`, `job_id`, `pue` and the plan's `sections` (`start` and `hours`), or `now` |
 | `POST /api/v1/runs/stop` | Stops the run with this `id` |
 
@@ -493,3 +514,53 @@ stopped run cannot be carried on. Runs are kept in `data/runs/`.
 Energy comes from the chip's own counters and needs no password. It covers the
 GPU of the whole Mac and the CPU of the training program. Memory, storage and
 the power supply are left out. The two text samples are not counted.
+
+## The cost of hardware time
+
+A device's `hourly_cost` is what an hour of one chip is worth, electricity not
+included, in the market's currency. It is optional. The estimate returns
+`hardware_cost_per_hour` for all the chips the job uses, and a portfolio variant
+takes the same field.
+
+With it set, plans rank on electricity plus hardware time. Time counts from when
+a job could first run until it finishes, waiting included. A job then waits or
+slows down only when the electricity saved is worth more. Running everything as
+soon as possible is always one of the schedules compared, so when ranking by cost
+the section schedule never costs more than that in total, as long as running now
+is within any cost and carbon limits given.
+
+`total_cost` is still electricity alone, and so is `max_total_cost`. Hardware
+time is in `total_hardware_cost`, given for the schedule, the sections and the
+"running now" comparison. With no hourly cost, plans rank on electricity alone
+and Overview says how cheap an hour has to be for the plan to pay.
+
+## Hardware scans
+
+A scan of a Mac takes about 35 seconds. It measures matrix speed, memory speed,
+and the speed and power of a short burst of real training. Run one from
+Components, or with `python -m hardware.quick_scan`.
+
+| Request | What it does |
+|---|---|
+| `GET /api/v1/hardware-scan` | This computer's hardware, its known figures, and whether a scan is due and why |
+| `POST /api/v1/hardware-scan` | Starts a scan, or with `allowed` sets whether one that is due starts by itself |
+
+A scan belongs to one exact kind of hardware: chip, GPU cores, memory, power
+limit and how many. When to scan:
+
+| Situation | What happens |
+|---|---|
+| New hardware | One scan now and one after 20 hours |
+| Known from another computer | One scan here. If it agrees, no more are needed |
+| It does not agree | One more scan, and the known figure then includes this computer |
+
+Agreeing means within 5% for matrix and memory speed, 10% for training speed and
+15% for power. Each computer counts once, by the middle of its own scans.
+
+Scans are kept in `data/scans.json` under a random computer id, and nothing is
+sent anywhere. Scans from other computers are read from `data/shared-scans.json`
+if it exists, in the same form: `{"scans": [...]}`.
+
+Training estimates on Overview use the scans for the same chip. An Apple chip
+with no scan starts from the M5's figures. Other hardware uses the catalogue
+until it has scans. NVIDIA cards cannot be scanned from the app yet.

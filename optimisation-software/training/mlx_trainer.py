@@ -89,6 +89,8 @@ class Trainer:
         self.tokens += sum(map(len, rows))
         return rows
 
+    _shown: list[int] | None = None
+
     def _load_model(self) -> None:
         import mlx.core as mx
         import mlx.nn as nn
@@ -146,6 +148,7 @@ class Trainer:
                 random.Random(number).shuffle(order)
                 self._order = {number: order}
             rows = self._training[self._order[number][index]]
+        self._shown = rows[0]
         batch = self._arrays(rows)
         (loss, count), gradient = self._gradient(self.model, *batch)
         self.optimiser.update(self.model, gradient)
@@ -158,6 +161,12 @@ class Trainer:
         loss, count = self._loss(self.model, *self._arrays(rows))
         self.mx.eval(loss, count)
         return loss.item(), count.item()
+
+    def reading(self) -> str | None:
+        """The start of an example it is learning from, for the page."""
+        if not self._shown or self.tokenizer is None:
+            return None
+        return " ".join(self.tokenizer.decode(self._shown[:60]).split())
 
     def sample(self) -> dict:
         """What the model writes for one example it is not trained on."""

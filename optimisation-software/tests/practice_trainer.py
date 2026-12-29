@@ -31,6 +31,9 @@ class Trainer:
         self.events.append(("test", number, index))
         return 3.0 / number, 10
 
+    def reading(self):
+        return "Music: piano Description: A calm piano tune."
+
     def sample(self):
         return {"prompt": "Music: piano\nDescription:", "text": "A calm piano tune."}
 

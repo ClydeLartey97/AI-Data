@@ -44,3 +44,18 @@ if(!menu.contains(event.target))menu.open=false})});
 document.addEventListener("keydown",function(event){if(event.key==="Escape")document.querySelectorAll("details.menu[open]").forEach(function(menu){
 menu.open=false;menu.querySelector("summary").focus()})})});
 </script>
+<script>
+/* Says on every page, and in the tab's title, that something is training. */
+document.addEventListener("DOMContentLoaded",function(){var bar=document.querySelector(".top-bar"),title=document.title,timer=null;if(!bar)return;
+var link=document.createElement("a");link.className="run-pill";link.href="/#runSection";link.hidden=true;bar.appendChild(link);
+var dot=document.createElement("span"),text=document.createElement("b");dot.className="run-pill-dot";link.append(dot,text);
+function show(run){var active=run&&["starting","waiting","running","paused"].indexOf(run.status)>=0,seen=null,done=run?Math.floor(run.progress*100)+"%":"";
+try{seen=localStorage.getItem("optimisation-seen-run")}catch(error){}
+var over=run&&!active&&run.status!=="stopped"&&run.id!==seen&&run.finished&&Date.now()/1000-run.finished<86400;
+var words=!run?"":run.status==="paused"?"Paused at "+done:run.status==="waiting"?"Training is waiting":active?"Training "+done:run.status==="finished"?"Training finished":"Training failed";
+link.hidden=!(active||over);link.classList.toggle("live",!!(run&&(run.status==="running"||run.status==="starting")));
+text.textContent=words;link.title=run?run.model_name+" on "+run.data_name:"";document.title=active?words+" · "+title:title;return active}
+async function look(){clearTimeout(timer);var active=false;try{var reply=await fetch("/api/v1/runs",{cache:"no-store"});if(reply.ok)active=show((await reply.json()).run)}catch(error){}
+timer=setTimeout(look,active?4000:20000)}
+window.addEventListener("training-run",function(event){show(event.detail)});look()});
+</script>
