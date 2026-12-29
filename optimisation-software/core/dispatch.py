@@ -67,6 +67,10 @@ class ClusterJob:
     #: How much of the job's power follows the accelerator limit. The rest is
     #: host, network and fans.
     cappable_share: float = power_modes.DEFAULT_CAPPABLE_SHARE
+    #: Extra site power this job will need at its lowest cap, at each step
+    #: ahead, when its coming sections are known. A job starts only if every
+    #: step fits. Empty means unknown, and only the present is checked.
+    ahead_kw: tuple[float, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.job_id:
@@ -277,6 +281,10 @@ def decide(state: ClusterState, policy: Policy = Policy()) -> Decision:
 
     # 2. Start waiting jobs, with a reservation for the first that is stuck.
     keep = {job.job_id: job for job in running}
+    steps = max((len(job.ahead_kw) for job in state.jobs), default=0)
+    ahead = [state.base_load_kw + state.gpus * state.idle_gpu_kw
+             + sum(job.ahead_kw[step] for job in running
+                   if step < len(job.ahead_kw)) for step in range(steps)]
     reservation: tuple[float, float, float] | None = None
     waiting.sort(key=_queue_key)
     for depth, job in enumerate(waiting):
@@ -288,7 +296,9 @@ def decide(state: ClusterState, policy: Policy = Policy()) -> Decision:
                 decision.reasons[job.job_id] = (
                     f"cheaper power in {wait:g} h saves {saved:.2f}")
                 continue
-        fits = job.gpus <= free and power + need <= limit + _EPS
+        fits = (job.gpus <= free and power + need <= limit + _EPS
+                and all(there + kw <= limit + _EPS
+                        for there, kw in zip(ahead, job.ahead_kw)))
         hours = job.hours_left / factors(job, low[job.job_id])[0]
         if fits and reservation is not None:
             shadow, spare_gpus, spare_kw = reservation
@@ -299,6 +309,8 @@ def decide(state: ClusterState, policy: Policy = Policy()) -> Decision:
                                    spare_kw - need)
         if fits:
             keep[job.job_id] = job
+            for step, kw in enumerate(job.ahead_kw):
+                ahead[step] += kw
             free -= job.gpus
             power += need
             decision.start.append(job.job_id)

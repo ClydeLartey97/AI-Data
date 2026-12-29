@@ -114,4 +114,7 @@ the rules, and the replay and the example day use the same code:
 - Power limits per job work on Slurm only.
 - It does not know which servers are close together on the network.
 - Estimated power is only as good as `gpu_kw`. Use a meter where there is one.
+- It sets aside each job's full power, so power a job is not using is not given
+  to another. In a replay, reading each job's live power did 1% to 5% more work
+  (`core/section_replay.py`).
 - The app has no login and only listens on this machine.

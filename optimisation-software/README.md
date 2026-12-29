@@ -70,6 +70,27 @@ Waiting for cheap power is a poor substitute. With half the jobs allowed to wait
 
 The job arrivals are real. The effect of a power limit on speed is estimated from published studies, and servers and network placement are not modelled. Run it with `python -m core.cluster_replay`.
 
+### Giving one job's spare power to another
+
+The replay above gives every job a constant draw. Real jobs draw less while they load data or evaluate, and that power could go to another job. This replay adds sections and a tougher rival: one limit shared by every accelerator, moved every five minutes so the site just fits, using live power readings.
+
+Work done against that rival, and average time to finish, over 12 samples. Section timing is up to 25% wrong:
+
+| | Training, limit at 60% | Training, limit at 70% | Mixed jobs, 60% | Mixed jobs, 70% |
+|---|---|---|---|---|
+| Fixed 60% limit, the best of three tried | -4.7%, 25.7 h | -3.4%, 7.7 h | -4.4%, 21.0 h | -2.6%, 6.0 h |
+| Shared limit, live readings | baseline, 11.2 h | baseline, 4.3 h | baseline, 9.7 h | baseline, 3.9 h |
+| This scheduler, told only each job's peak | -4.2%, 24.2 h | -1.7%, 6.0 h | -3.9%, 19.7 h | -1.2%, 5.1 h |
+| This scheduler, live readings | +0.6%, 11.1 h | +0.1%, 4.3 h | +1.3%, 9.2 h | +0.2%, 3.9 h |
+| This scheduler, live readings and sections | +1.3%, 7.1 h | +0.2%, 4.1 h | +1.6%, 6.6 h | +0.2%, 3.8 h |
+
+- Most of the extra work comes from reading live power: 1% to 5% more than this scheduler does without it. The controller does not yet do this for each job, and without it this scheduler loses to the simple rival.
+- When every job draws constant power, as in the replay above, the shared limit does as much work as this scheduler.
+- Knowing the sections adds under 1% more work. At the 60% limit jobs also finish sooner, but only when section times are roughly right. With times guessed from the hours users ask for, they finished later than under the rival.
+- With 10% of jobs marked important and the limit at 70%, important training jobs took 1.05 times their full-speed time with live readings, and 1.04 with sections too, against 1.12 under the shared limit. Total work was the same, and the other jobs took slightly longer (1.21 against 1.19). A shared limit with priorities was not tested.
+
+Sections and slowdowns are estimates. Run it with `python -m core.section_replay --seeds 12`. Add `--timing asked` for the poor section times, or `--limits 0.7 --important 0.1` for the important jobs.
+
 ### The cost of waiting
 
 Moving a job to a cheaper hour leaves accelerators idle. For a 4-hour job that may wait a day, waiting saves 30.1% if idle accelerators cost nothing, 4.0% if an hour is worth £0.05, and nothing at £1. Overview and Plan work can include this cost. See [`docs/planner.md`](docs/planner.md#the-cost-of-waiting).
