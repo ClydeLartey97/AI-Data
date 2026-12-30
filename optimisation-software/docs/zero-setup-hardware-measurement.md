@@ -117,3 +117,21 @@ establishes a reproduced hardware ceiling. A full Mac measurement contains
 three separate runs, each in its own process, so one file is enough. The
 three repeats inside each run are the stability check; they do not count as
 separate runs. The same file cannot be imported more than once.
+
+## How much an NVIDIA GPU slows down at lower power
+
+The planner's figures for this are estimates from published studies. To measure
+them on a GPU, on Linux with PyTorch installed:
+
+```bash
+sudo python3 scripts/measure_power_limits.py
+```
+
+It trains a small model on made-up text at 100%, 85%, 70%, 60% and 50% of the power
+limit, for about 15 minutes in all, and compares the speeds with the planner's.
+Nothing is downloaded, and the limit is put back at the end. Setting the limit
+needs administrator rights on the machine itself, which most rented containers do
+not give, so use a virtual machine or a whole server.
+
+This has only been tried against a pretend GPU. The result is not read by the app
+yet. A measured curve goes in `CURVES` in `core/power_modes.py`.
