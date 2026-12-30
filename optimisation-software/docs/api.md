@@ -622,3 +622,40 @@ if it exists, in the same form: `{"scans": [...]}`.
 Training estimates on Overview use the scans for the same chip. An Apple chip
 with no scan starts from the M5's figures. Other hardware uses the catalogue
 until it has scans. NVIDIA cards cannot be scanned from the app yet.
+
+## Long jobs
+
+Plans one job up to 30 days ahead on GB prices: published ones while they last, then
+the app's own estimates (`docs/price-forecast.md`).
+
+| Request | What it does |
+|---|---|
+| `GET /api/v1/long-jobs` | Every saved job with its plan, and how past forecasts did |
+| `GET /api/v1/long-jobs/unseen` | How many plan changes have not been looked at |
+| `POST /api/v1/long-jobs/plan` | Plans a job without saving it |
+| `POST /api/v1/long-jobs/save` | Plans and saves it. It is then checked every 20 minutes |
+| `POST /api/v1/long-jobs/start` | `{"id"}`. Starts a saved training job on this computer, which waits and pauses as planned |
+| `POST /api/v1/long-jobs/report` | `{"id", "done_hours"}`. Says how much is really done, and plans the rest again |
+| `POST /api/v1/long-jobs/seen` | `{"id"}`. Marks its changes as looked at |
+| `POST /api/v1/long-jobs/stop`, `remove` | `{"id"}`. Stops keeping the plan up to date, or deletes it. A training that has started carries on |
+
+```json
+{"name": "Fine-tune", "work_hours": 100, "power_kw": 100, "days": 14,
+ "risk": "balanced", "power_levels": [0.85, 0.7, 0.6],
+ "restart_minutes": 15, "hourly_cost": 2.5}
+```
+
+Only `work_hours`, `power_kw` and `days` are needed. `risk` is `safe`, `balanced` or
+`saving`. `power_levels` are the lower power limits the plan may use. For a training
+job on this computer, send `training` with `device_id`, `setup_id` and `dataset_id`
+in place of the hours and the power.
+
+The answer has `cost`, the likely range in `cost_low` and `cost_high`, and `at_once`,
+the electricity cost of starting now at full power. `waited_hours` is how much later
+the plan finishes than that. The plan is worth it if
+
+    at_once - cost > hourly_cost x waited_hours
+
+where `hourly_cost` is what an hour of all the hardware is worth. With one given, the
+plan already counts it, and `hardware_more` is the right-hand side. Left out or null,
+it is not counted, and `asked.hourly_cost` in the answer is null.
