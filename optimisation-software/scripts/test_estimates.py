@@ -83,6 +83,28 @@ JOBS = (
     ("qwen3-0.6b", "example-dolly", 1, 8, 512, 3),
     ("qwen25-0.5b", "example-wikipedia", 1, 8, 512, 3),
     ("tinyllama-1.1b", "example-dolly", 1, 8, 512, 3),
+    # Added on the afternoon of 30 December: bigger batches of longer texts, a
+    # larger model, and data not used before. The last three repeat a job above
+    # for a different length of time, to see how much the same work varies.
+    ("smollm2-360m", "example-ultrachat", 1, 8, 1024, 5),
+    ("qwen25-0.5b", "example-cnn", 1, 4, 1024, 5),
+    ("qwen3-0.6b", "example-alpaca", 1, 16, 256, 5),
+    ("tinyllama-1.1b", "example-wikipedia", 1, 4, 512, 5),
+    ("smollm2-1.7b", "example-gsm8k", 1, 4, 512, 5),
+    ("qwen25-0.5b", "example-tinystories", 1, 16, 256, 5),
+    ("smollm2-360m", "example-openthoughts", 1, 1, 2048, 5),
+    ("qwen3-0.6b", "example-openwebtext", 1, 4, 512, 5),
+    ("tinyllama-1.1b", "example-alpaca", 1, 16, 256, 5),
+    ("smollm2-1.7b", "example-dolly", 1, 2, 512, 5),
+    ("qwen25-0.5b", "example-fineweb-10b", 1, 4, 1024, 5),
+    ("smollm2-360m", "example-openmath", 1, 16, 512, 5),
+    ("qwen3-0.6b", "example-ultrachat", 1, 4, 512, 5),
+    ("tinyllama-1.1b", "example-openmath", 1, 4, 512, 5),
+    ("qwen25-0.5b", "example-openthoughts", 1, 2, 1024, 5),
+    ("smollm2-1.7b", "example-music", 1, 1, 512, 5),
+    ("qwen3-0.6b", "example-dolly", 1, 8, 512, 5),
+    ("smollm2-360m", "example-alpaca", 1, 32, 256, 6),
+    ("qwen25-0.5b", "example-gsm8k", 2, 4, 512, 5),
 )
 
 
