@@ -10,6 +10,13 @@ def _own_scans(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _own_prices(tmp_path, monkeypatch):
+    """Nor may tests read or change the copy of published prices."""
+    monkeypatch.setenv("GB_DAY_AHEAD_COPY", str(tmp_path / "day-ahead.json"))
+    monkeypatch.setenv("GB_DEMAND_COPY", str(tmp_path / "demand.json"))
+
+
+@pytest.fixture(autouse=True)
 def _own_runs(tmp_path, monkeypatch):
     """Nor must training runs on it, which correct its estimates."""
     monkeypatch.setenv("TRAINING_RUNS", str(tmp_path / "runs"))

@@ -69,7 +69,7 @@ def test_fetch_day_ahead_reports_a_failure():
 
 
 def _patch(monkeypatch, prices: dict, carbon: dict):
-    monkeypatch.setattr(markets, "fetch_day_ahead", lambda start, end: prices)
+    monkeypatch.setattr(markets, "published_day_ahead", lambda start, end: prices)
     monkeypatch.setattr(markets, "fetch_forecast_48h", lambda start: carbon)
 
 
@@ -99,7 +99,7 @@ def test_planner_uses_day_ahead_prices_when_published(monkeypatch):
 def test_planner_falls_back_to_the_replay_and_says_why(monkeypatch):
     def unavailable(start, end):
         raise gb_dayahead.DayAheadError("portal down")
-    monkeypatch.setattr(markets, "fetch_day_ahead", unavailable)
+    monkeypatch.setattr(markets, "published_day_ahead", unavailable)
     monkeypatch.setattr(markets.GBAdapter, "get_data", lambda self, start, end: [])
     context = markets.load_market("GB", "national", planner=True, now=NOW)
     assert context.signal_mode.startswith("Replay of the most recent complete data")
@@ -131,3 +131,67 @@ def test_a_plan_starts_in_the_current_half_hour(monkeypatch):
                                       now=NOW + timedelta(minutes=minutes))
         assert context.series[0].timestamp == NOW + timedelta(minutes=begins)
         assert context.series[0].price == 80.0
+
+
+def _portal(monkeypatch, prices, fails=()):
+    """A portal that fails on the given calls. Returns the dates asked for."""
+    monkeypatch.setattr(gb_dayahead, "RETRY_AFTER", 0)
+    asked = []
+
+    def fetch(start, end):
+        asked.append((start, end))
+        if len(asked) in fails:
+            raise gb_dayahead.DayAheadError("portal down")
+        return {stamp: price for stamp, price in prices.items()
+                if start <= stamp.date() <= end}
+    monkeypatch.setattr(gb_dayahead, "fetch_day_ahead", fetch)
+    return asked
+
+
+MIDNIGHT = NOW.replace(hour=0)
+
+
+def test_only_days_that_are_not_held_are_asked_for(monkeypatch):
+    prices = {MIDNIGHT + timedelta(hours=h): float(h) for h in range(-20 * 24, 24)}
+    asked = _portal(monkeypatch, prices)
+    first, today = (NOW - timedelta(days=20)).date(), NOW.date()
+    tomorrow = today + timedelta(days=1)
+    assert gb_dayahead.published_day_ahead(first, tomorrow) == prices
+    assert [(end - start).days + 1 for start, end in asked] == [14, 8]
+    asked.clear()
+    assert gb_dayahead.published_day_ahead(first, tomorrow) == prices
+    assert asked == [(tomorrow, tomorrow)]
+
+
+def test_a_failed_request_is_tried_again_then_the_copy_is_used(monkeypatch):
+    prices = {MIDNIGHT + timedelta(hours=h): 80.0 + h for h in range(23)}
+    asked = _portal(monkeypatch, prices, fails=(1, 3, 4, 5, 6))
+    day = NOW.date()
+    assert gb_dayahead.published_day_ahead(day, day) == prices
+    assert gb_dayahead.published_day_ahead(day, day) == prices  # from the copy
+    assert len(asked) == 4
+    with pytest.raises(gb_dayahead.DayAheadError):  # a day it never had
+        gb_dayahead.published_day_ahead(day - timedelta(days=1), day)
+
+
+def test_a_damaged_copy_is_ignored(monkeypatch, tmp_path):
+    monkeypatch.setattr(gb_dayahead, "RETRY_AFTER", 0)
+    (tmp_path / "day-ahead.json").write_text("[1, 2")
+
+    def fetch(start, end):
+        raise gb_dayahead.DayAheadError("portal down")
+    monkeypatch.setattr(gb_dayahead, "fetch_day_ahead", fetch)
+    with pytest.raises(gb_dayahead.DayAheadError, match="portal down"):
+        gb_dayahead.published_day_ahead(NOW.date(), NOW.date())
+
+
+def test_without_the_carbon_forecast_real_prices_are_still_used(monkeypatch):
+    prices = {NOW + timedelta(hours=h): 80.0 for h in range(18)}
+    _patch(monkeypatch, prices, {})
+
+    def unavailable(start):
+        raise markets.CarbonIntensityError("down")
+    monkeypatch.setattr(markets, "fetch_forecast_48h", unavailable)
+    context = markets.load_market("GB", "national", planner=True, now=NOW)
+    assert context.signal_mode.startswith("Day-ahead prices")
+    assert all(point.carbon_intensity is None for point in context.series)

@@ -164,3 +164,22 @@ def test_demand_forecasts_use_the_first_issue_and_skip_bad_rows():
     assert list(found) == [date(2026, 11, 1)]
     assert list(found[date(2026, 11, 1)]) == [date(2026, 11, 4)]
     assert found[date(2026, 11, 1)][date(2026, 11, 4)] == pytest.approx(np.full(48, 30.0))
+
+
+def test_demand_forecasts_already_held_are_not_asked_for_again(monkeypatch):
+    days, asked = [date(2026, 11, day) for day in (1, 2, 3)], []
+
+    def fetch(made_on, *, ahead=None):
+        asked.append(list(made_on))
+        if len(asked) > 2:
+            raise gb_outlook.OutlookError("portal down")
+        return {made: {made + timedelta(days=2): np.full(48, 30.0)}
+                for made in made_on}
+    monkeypatch.setattr(gb_outlook, "fetch_demand", fetch)
+    assert set(gb_outlook.known_demand(days[:2], ahead=2)) == set(days[:2])
+    assert set(gb_outlook.known_demand(days, ahead=2)) == set(days)
+    assert asked == [days[:2], days[2:]]
+    later = date(2026, 11, 4)
+    assert set(gb_outlook.known_demand([*days, later], ahead=2)) == set(days)
+    with pytest.raises(gb_outlook.OutlookError):
+        gb_outlook.known_demand([later], ahead=2)

@@ -27,7 +27,7 @@ from adapters.caiso import CAISOAdapter, LOCATIONS as CAISO_LOCATIONS
 from adapters.ercot import ERCOTAdapter, LOCATIONS as ERCOT_LOCATIONS
 from adapters.gb import GBAdapter
 from adapters.gb_dayahead import ATTRIBUTION as GB_DAY_AHEAD_ATTRIBUTION
-from adapters.gb_dayahead import DayAheadError, fetch_day_ahead
+from adapters.gb_dayahead import DayAheadError, published_day_ahead
 from adapters.gb_sources.carbon_intensity import (CarbonIntensityError,
                                                   fetch_forecast_48h)
 from adapters.gb_regional import GBRegionalAdapter, REGIONS
@@ -124,14 +124,18 @@ def gb_forward_series(location_key: str, start: datetime
 
     Stops at the first hour with no price, so the series has no gaps.
     Carbon is the national or regional forecast; a half-hour the forecast
-    does not cover has no carbon figure."""
-    prices = fetch_day_ahead(start.date(), (start + timedelta(days=2)).date())
-    if location_key == "national":
-        carbon = fetch_forecast_48h(start)
-    else:
-        region_id, _ = REGIONS[location_key]
-        carbon = {point.timestamp: point.carbon_forecast
-                  for point in GBRegionalAdapter().forecast(region_id, start)}
+    does not cover has no carbon figure, and if the forecast cannot be fetched
+    none do, so plans go by price alone."""
+    prices = published_day_ahead(start.date(), (start + timedelta(days=2)).date())
+    try:
+        if location_key == "national":
+            carbon = fetch_forecast_48h(start)
+        else:
+            region_id, _ = REGIONS[location_key]
+            carbon = {point.timestamp: point.carbon_forecast
+                      for point in GBRegionalAdapter().forecast(region_id, start)}
+    except (CarbonIntensityError, OSError, ValueError):
+        carbon = {}
     series: list[GridDataPoint] = []
     moment = start
     while True:

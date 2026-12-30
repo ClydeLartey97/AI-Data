@@ -13,7 +13,10 @@ recent days on the same clock.
 from __future__ import annotations
 
 import json
+import os
+import threading
 from datetime import date, timedelta
+from pathlib import Path
 
 import numpy as np
 import requests
@@ -30,6 +33,12 @@ FIRST_AHEAD, LAST_AHEAD = 2, 14
 FEWEST_POINTS = 6
 #: Rows for one day made: 13 days ahead, 11 points, up to a few issues.
 ROWS_A_DAY = 700
+#: Copy of the forecasts asked for. The first issue of a day is the one used,
+#: so a day's forecasts do not change.
+DEFAULT_COPY = (Path(__file__).resolve().parents[1]
+                / "data" / "cache" / "gb-demand.json")
+COPY_DAYS = 45
+_LOCK = threading.Lock()
 
 
 class OutlookError(RuntimeError):
@@ -96,3 +105,63 @@ def fetch_demand(made_on: list[date], *, ahead: int | None = None,
     wanted = set(made_on)
     return {made: days for made, days in parse_records(records).items()
             if made in wanted}
+
+
+def _copy_path() -> Path:
+    return Path(os.environ.get("GB_DEMAND_COPY") or DEFAULT_COPY)
+
+
+def _read_copy() -> dict[date, dict[date, np.ndarray]]:
+    try:
+        body = json.loads(_copy_path().read_text(encoding="utf-8"))
+        return {date.fromisoformat(made): {date.fromisoformat(day): np.array(row)
+                                           for day, row in days.items()}
+                for made, days in body.items()}
+    except (OSError, ValueError, AttributeError, TypeError):
+        return {}
+
+
+def _add_to_copy(found: dict[date, dict[date, np.ndarray]]) -> None:
+    with _LOCK:
+        kept = _read_copy()
+        for made, days in found.items():
+            kept[made] = {**kept.get(made, {}), **days}
+        oldest = max(kept) - timedelta(days=COPY_DAYS)
+        path = _copy_path()
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            draft = path.with_suffix(".tmp")
+            draft.write_text(json.dumps({
+                made.isoformat(): {day.isoformat(): np.round(row, 3).tolist()
+                                   for day, row in sorted(kept[made].items())}
+                for made in sorted(kept) if made >= oldest}), encoding="utf-8")
+            draft.replace(path)
+        except OSError:
+            pass  # the copy is only a help
+
+
+def known_demand(made_on: list[date], *, ahead: int | None = None
+                 ) -> dict[date, dict[date, np.ndarray]]:
+    """`fetch_demand`, asking only for what the copy does not have. If the
+    portal cannot be reached, what the copy has is returned, and OutlookError
+    is raised only when that is nothing."""
+    held = _read_copy()
+
+    def has(made: date) -> bool:
+        days = held.get(made, {})
+        return (made + timedelta(days=ahead) in days if ahead
+                else len(days) > (LAST_AHEAD - FIRST_AHEAD) // 2)
+
+    missing = [made for made in made_on if not has(made)]
+    if missing:
+        try:
+            found = fetch_demand(missing, ahead=ahead)
+        except OutlookError:
+            if not any(has(made) for made in made_on):
+                raise
+        else:
+            if found:
+                _add_to_copy(found)
+                for made, days in found.items():
+                    held[made] = {**held.get(made, {}), **days}
+    return {made: held[made] for made in made_on if has(made)}
