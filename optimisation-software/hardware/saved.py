@@ -614,7 +614,7 @@ def _memory_gb(setup: ModelSetup, length: float, longest: float,
     if maker:
         tokens = setup.batch_size * longest
         words = models.VOCABULARY.get(model, models.USUAL_VOCABULARY)
-        return (held + tokens * each / 1e9 + math.sqrt(tokens / 1000)
+        return (held + tokens * each / 1e9 + (tokens / 1000) ** 0.6
                 * (maker.batch_memory + maker.vocabulary_memory * words))
     batch = setup.batch_size * length * each / 1e9
     return held + max(SPARE * held, batch)
