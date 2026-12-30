@@ -451,7 +451,7 @@ def test_every_page_has_the_grouped_menu():
     from app.theme import product_nav
     nav = product_nav("plan")
     assert re.findall(r"<span>([^<]+)</span>", nav) == ["Run", "Compare", "Set up"]
-    assert nav.count("<a ") == 8 and nav.count('aria-current="page"') == 1
+    assert nav.count("<a ") == 9 and nav.count('aria-current="page"') == 1
 
 
 def test_the_page_for_missing_market_data_looks_like_the_rest():

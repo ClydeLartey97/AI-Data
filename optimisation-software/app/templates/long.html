@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Long jobs · Optimisation Software</title>
+__THEME_BOOTSTRAP__
+<style>
+__THEME_CSS__
+.chart-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px 24px;margin-top:32px}
+.plot{position:relative;margin-top:12px}.plot svg{display:block;width:100%;height:300px;overflow:visible;outline-offset:6px}
+.plot text{fill:var(--text-2);font-size:12.5px}.plot .name{fill:var(--text);font-weight:600}
+.plot .grid{stroke:var(--rule)}.plot .edge{stroke:var(--text-2);stroke-dasharray:3 3}
+.plot .range{fill:var(--mid);opacity:.28}.plot .line{fill:none;stroke:var(--text-2);stroke-width:1.5}
+.plot .cursor{stroke:var(--text)}
+.key .range{background:var(--mid);opacity:.45}.key .line{height:2px;border-radius:0;background:var(--text-2)}
+.job-list{margin:0;padding:0;list-style:none;border-top:1px solid var(--sep)}
+.job-list li{display:grid;grid-template-columns:minmax(0,1.5fr) repeat(3,minmax(0,1fr)) auto;gap:4px 24px;align-items:center;padding:14px 4px;border-bottom:1px solid var(--sep)}
+.job-list b{font-weight:600}.job-list small{display:block;color:var(--text-2);font-size:13px}
+.changed{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;margin-bottom:22px;padding:14px 16px;border-radius:10px;background:var(--well)}.changed p{flex:1 1 320px}
+@media(max-width:860px){.job-list li{grid-template-columns:repeat(2,minmax(0,1fr))}.job-list li>:first-child,.job-list .actions{grid-column:1/-1}.plot svg{height:250px}}
+</style></head><body>__THEME_CONTROL__
+<header class="top-bar"><span class="top-bar-name">Optimisation Software</span>__PRODUCT_NAV__</header>
+<main class="wrap">
+<form class="ask" id="ask" novalidate><h1>Run <span class="gap"><input id="work" type="number" inputmode="decimal" min="0.5" max="720" step="0.5" value="100" aria-label="Hours of work"></span> hours of work at <span class="gap"><input id="power" type="number" inputmode="decimal" min="0.001" max="1000000" step="any" value="100" aria-label="Power in kW"></span> kW within <span class="gap"><select id="days" aria-label="Time allowed"><option value="3">3 days</option><option value="5">5 days</option><option value="7">1 week</option><option value="14" selected>2 weeks</option><option value="21">3 weeks</option><option value="30">30 days</option></select>,</span> <span class="gap"><select id="risk" aria-label="How much risk to take"><option value="safe" data-note="Does more of the work while the price is known. Saves a little less.">playing it safe</option><option value="balanced" selected data-note="Leans slightly towards known prices.">with balanced risk</option><option value="saving" data-note="Trusts the estimates fully. Saves the most on average, with worse bad months.">going for the biggest saving</option></select></span></h1>
+<p>For jobs that can pause and have days to finish. Prices for Great Britain. After the published prices end, the app uses its own estimates and says how sure it is.</p></form>
+<section class="sheet" id="sheet" aria-label="Plan">
+<div class="changed" id="changed" hidden><p id="changedText"></p><button id="changedSeen" type="button">Mark as read</button></div>
+<div class="answer"><div class="answer-lead"><strong id="lead">Planning…</strong><span id="sub">Fetching a month of prices</span></div>
+<div class="answer-figures"><div class="tile"><small>Electricity, expected</small><strong id="cost">–</strong><small id="range">&nbsp;</small></div><div class="tile"><small>Finishes</small><strong id="finish">–</strong><small id="spare">&nbsp;</small></div><div class="tile"><small>Running</small><strong id="running">–</strong><small id="pauses">&nbsp;</small></div></div></div>
+<p class="status" id="status" role="status"></p>
+<div class="chart-head"><h3>Price per MWh, and when the job runs</h3><div class="key"><span><i class="line"></i>Price</span><span><i class="range"></i>Range for 8 in 10 prices</span><span><i class="cheap"></i>Running, cheaper than average</span><span><i class="dear"></i>Running, dearer</span></div></div>
+<div class="plot"><svg id="plot" role="img" tabindex="0" aria-label="Price for each period, its likely range, and when the job runs. Use the left and right arrow keys to read the values."></svg><div class="tip" id="tip" hidden></div></div>
+<div class="next"><button class="primary" id="save" type="button">Keep this plan up to date</button><button id="fresh" type="button" hidden>Plan another job</button><p class="status" id="saveNote" role="status">Saved plans are checked every 20 minutes while the app is open. The app does not start or pause the job for you.</p></div>
+</section>
+<section class="section" id="saved" hidden><div class="section-head"><h2>Saved plans</h2></div><ul class="job-list" id="savedList"></ul></section>
+<section class="folds" id="workings"><h2>Workings</h2>
+<details class="fold"><summary><b>How sure this is</b><span id="sumSure">–</span></summary><div class="inside"><div class="table-wrap"><table><thead><tr><th>Hours running</th><th>Days ahead</th><th>Confidence</th><th>Usually misses by</th><th>Share of the possible saving found</th><th>Based on</th></tr></thead><tbody id="basis"></tbody></table></div>
+<p class="fine">Tested on 1,535 past days, using only what was known at the time. The share compares picking the cheapest quarter of hours from the estimate with picking them knowing every price. Good is 70% or more, fair is 50% or more. The estimates do not use wind forecasts and cannot foresee power station failures, so they miss sudden spikes.</p></div></details>
+<details class="fold"><summary><b>When it runs</b><span id="sumRuns">–</span></summary><div class="inside"><div class="table-wrap"><table><thead><tr><th>Start</th><th>End</th><th>Power limit</th><th>Price</th><th>Cost</th><th>Price is</th></tr></thead><tbody id="runs"></tbody></table></div></div></details>
+<details class="fold" id="foldChanges"><summary><b>What changed</b><span id="sumChanges">Save the plan to have it kept up to date</span></summary><div class="inside"><div class="table-wrap"><table><thead><tr><th>Changed</th><th>Why</th><th>Work moved</th><th>Finish</th><th>Less than keeping the old plan</th></tr></thead><tbody id="changes"></tbody></table></div>
+<p class="fine">A plan changes only when that saves at least 1p and 0.5% of the bill. The deadline never moves.</p></div></details>
+<details class="fold"><summary><b>Settings</b><span id="sumSettings">–</span></summary><div class="inside"><div class="fields"><label>Name<input id="name" maxlength="80" value="Long job"></label><label>Restart after a pause, minutes<input id="restart" type="number" min="0" max="29" step="1" value="15"></label><label>Hardware cost for each hour until it finishes, £<input id="hourly" type="number" min="0" max="1000000" step="0.01" value="0"></label><label class="check"><input id="lower" type="checkbox" checked>Use less power when that saves money</label></div>
+<p class="fine">How much a job slows down at lower power is an estimate. Leave the hardware cost at 0 if the hardware is yours and would stand idle.</p></div></details>
+</section></main>
+<script>
+(function(){var $=function(id){return document.getElementById(id)},shown=null,savedId=null,savedJobs=[],turn=0,timer=null,at=null,bars=[];
+var DAY=864e5,HALF=18e5;
+function pounds(value,places){var text=Math.abs(value).toLocaleString("en-GB",{minimumFractionDigits:places==null?2:places,maximumFractionDigits:places==null?2:places});return(value<0&&/[1-9]/.test(text)?"−":"")+"£"+text}
+function when(value,time){return new Date(value).toLocaleString("en-GB",time===false?{weekday:"short",day:"numeric",month:"short"}:{weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}
+function hours(value){return value.toLocaleString("en-GB",{maximumFractionDigits:1})+(value===1?" hour":" hours")}
+function row(cells){var tr=document.createElement("tr");cells.forEach(function(text){var td=document.createElement("td");td.textContent=text;tr.appendChild(td)});return tr}
+function days(range){return range[0]===range[1]?String(range[0]):range[0]+" to "+range[1]}
+var RISK={safe:"Playing it safe",balanced:"Balanced risk",saving:"Biggest saving"};
+function request(){return{name:$("name").value.trim()||"Long job",work_hours:Number($("work").value),power_kw:Number($("power").value),days:Number($("days").value),risk:$("risk").value,restart_minutes:Number($("restart").value),hourly_cost:Number($("hourly").value),power_levels:$("lower").checked?[.85,.7,.6]:[]}}
+async function send(name,body){var reply=await fetch("/api/v1/long-jobs/"+name,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});var data=await reply.json();if(!reply.ok)throw new Error(data.error||"The request failed");return data}
+function problem(given){if(!(given.work_hours>=.5))return"Enter at least half an hour of work.";if(!(given.power_kw>0))return"Enter the power the job uses, in kW.";
+if(given.work_hours>given.days*24)return hours(given.work_hours)+" of work does not fit in "+given.days+" days. Allow more time or enter less work.";return""}
+function say(text,error){$("status").textContent=text;$("status").classList.toggle("error",!!error)}
+async function plan(){clearTimeout(timer);var mine=++turn,given=request(),wrong=problem(given);settings();
+if(wrong){say(wrong,true);$("save").disabled=true;return}
+$("save").disabled=false;try{var data=await send("plan",given);if(mine!==turn)return;show(data.job);say(data.note||"")}catch(error){if(mine!==turn)return;say(error.message,true);$("save").disabled=true;if(!shown){$("lead").textContent="No plan yet";$("sub").textContent=""}}}
+function soon(){if(savedId)leave();clearTimeout(timer);timer=setTimeout(plan,350)}
+function settings(){$("sumSettings").textContent=[$("restart").value+" minutes to restart",$("lower").checked?"less power when it saves":"full power only",Number($("hourly").value)?pounds(Number($("hourly").value))+" an hour for the hardware":"no hardware cost"].join(", ")}
+function show(job){shown=job;at=null;var saves=job.at_once-job.cost-job.hardware_more,share=job.at_once>0?saves/job.at_once:0,last=job.basis,sure=last.reduce(function(sum,part){return sum+(part.confidence==="published"||part.confidence==="good"?part.hours:0)},0);
+$("lead").textContent=saves<.005?"Run it now":"Saves "+(share>0?Math.round(share*100)+"%":pounds(saves));
+$("sub").textContent=saves<.005?"Waiting is not expected to save anything":pounds(saves)+" less than starting at once, if prices come in as estimated"+(job.hardware_more?", after "+pounds(job.hardware_more)+" more hardware time":"");
+$("cost").textContent=pounds(job.cost);$("range").textContent=job.cost_high-job.cost_low>.005?pounds(job.cost_low,0)+" to "+pounds(job.cost_high,0)+" at the ends of the range":"All on published prices";
+$("finish").textContent=when(job.finish);var spare=(new Date(job.deadline)-new Date(job.finish))/36e5;$("spare").textContent=spare>=48?Math.floor(spare/24)+" days before the deadline":hours(Math.round(spare*2)/2)+" before the deadline";
+$("running").textContent=hours(job.running_hours);$("pauses").textContent=job.runs.length===1?"No pauses":(job.runs.length-1)+(job.runs.length===2?" pause":" pauses");
+$("sumSure").textContent=hours(Math.round(sure*10)/10)+" of "+hours(Math.round(job.running_hours*10)/10)+" on published prices or good estimates";
+$("basis").replaceChildren.apply($("basis"),last.map(function(part){return part.confidence==="published"?row([hours(part.hours),"Now","Published","–","–","Day-ahead auction prices"]):row([hours(part.hours),days(part.days_ahead),part.confidence==="good"?"Good":part.confidence==="fair"?"Fair":"Low",pounds(part.miss,0)+" per MWh",Math.round(part.found*100)+"%",part.basis])}));
+$("runs").replaceChildren.apply($("runs"),job.runs.map(function(part){return row([when(part.start),when(part.end),Math.round(part.power*100)+"%",pounds(part.price)+" per MWh",pounds(part.cost),part.estimated?"Estimated":"Published"])}));
+$("sumRuns").textContent=job.runs.length===1?"One stretch":job.runs.length+" stretches";
+$("changes").replaceChildren.apply($("changes"),job.changes.map(function(change){return row([when(change.at),why(change),hours(change.moved_hours),change.finish===change.finish_before?"Same":when(change.finish_before)+" → "+when(change.finish),pounds(change.saved)])}));
+$("sumChanges").textContent=job.changes.length?job.changes.length+(job.changes.length===1?" change":" changes")+", the last on "+when(job.changes[0].at):job.id?"No changes yet. Last checked "+when(job.checked):"Save the plan to have it kept up to date";
+var fresh=job.unseen&&job.changes[0];$("changed").hidden=!fresh;if(fresh)$("changedText").textContent="The plan changed on "+when(fresh.at)+". "+why(fresh)+". The new plan should cost "+pounds(fresh.saved)+" less than keeping the old one, and finishes "+when(fresh.finish)+".";
+$("save").hidden=!!job.id;$("fresh").hidden=!job.id;$("saveNote").textContent=job.id?job.name+": "+(job.status==="finished"?"the plan has finished.":job.status==="stopped"?"no longer kept up to date.":"kept up to date. "+hours(Math.round(job.work_done*10)/10)+" of "+hours(job.work_hours)+" should be done by now.")+" The app does not start or pause the job for you.":"Saved plans are checked every 20 minutes while the app is open. The app does not start or pause the job for you.";draw()}
+function why(change){if(!change.published_slots)return"The estimates for later days changed";var gap=change.price_gap;return"New prices came out "+(Math.abs(gap)<.5?"as estimated":pounds(Math.abs(gap),0)+" per MWh "+(gap>0?"higher":"lower")+" than estimated")}
+/* One bar for each period. Long plans use longer periods, so bars stay wide enough to see. */
+function draw(){var job=shown,svg=$("plot");if(!job)return;var W=svg.clientWidth||900,H=svg.clientHeight||300,left=44,top=22,floor=H-62,n=job.price.length,size=[1,2,4,6,8,12].filter(function(s){return n/s<=(W-left)/5})[0]||12;
+bars=[];for(var from=0;from<n;from+=size){var to=Math.min(n,from+size),mean=function(list){var sum=0;for(var i=from;i<to;i++)sum+=list[i];return sum/(to-from)};var energy=mean(job.kw),paid=0;for(var i=from;i<to;i++)paid+=job.kw[i]*job.price[i];
+bars.push({from:from,to:to,price:mean(job.price),low:mean(job.low),high:mean(job.high),kw:energy,paid:energy?paid/(to-from)/energy:0,estimated:from>=job.estimated_from})}
+var average=job.price.reduce(function(a,b){return a+b},0)/n,most=Math.max.apply(null,bars.map(function(b){return Math.max(b.high,b.price)})),least=Math.min(0,Math.min.apply(null,bars.map(function(b){return Math.min(b.low,b.price)}))),step=[10,20,25,50,100,200,500,1000].filter(function(s){return(most-least)/s<=5})[0]||2000,peak=Math.max.apply(null,job.kw);
+var x=function(slot){return left+(W-left)*slot/n},y=function(value){return floor-(floor-top)*(value-least)/((most-least)||1)};
+var NS="http://www.w3.org/2000/svg",out=document.createDocumentFragment();function add(kind,given,text){var node=document.createElementNS(NS,kind);for(var key in given)node.setAttribute(key,given[key]);if(text!=null)node.textContent=text;out.appendChild(node);return node}
+svg.setAttribute("viewBox","0 0 "+W+" "+H);for(var value=Math.ceil(least/step)*step;value<=most;value+=step){add("line",{class:"grid",x1:left,x2:W,y1:y(value),y2:y(value)});add("text",{x:left-8,y:y(value)+4,"text-anchor":"end"},pounds(value,0))}
+var known=bars.filter(function(b){return b.estimated});if(known.length){var up=known.map(function(b){return x(b.from)+","+y(b.high)+" "+x(b.to)+","+y(b.high)}),down=known.slice().reverse().map(function(b){return x(b.to)+","+y(b.low)+" "+x(b.from)+","+y(b.low)});add("polygon",{class:"range",points:up.concat(down).join(" ")})}
+add("path",{class:"line",d:bars.map(function(b,i){return(i?"L":"M")+x(b.from)+" "+y(b.price)+"H"+x(b.to)}).join("")});
+var row0=H-24,tall=26;bars.forEach(function(b){if(!b.kw)return;var high=Math.max(3,tall*b.kw/peak);add("rect",{x:x(b.from),width:Math.max(1,x(b.to)-x(b.from)-.6),y:row0-high,height:high,class:b.paid<=average?"p-cheap":"p-dear"})});
+add("line",{class:"grid",x1:left,x2:W,y1:row0,y2:row0});
+var edge=x(job.estimated_from);if(job.estimated_from>0&&job.estimated_from<n){add("line",{class:"edge",x1:edge,x2:edge,y1:4,y2:row0});var tight=edge-left<76;if(!tight)add("text",{class:"name",x:edge-8,y:14,"text-anchor":"end"},"Published");add("text",{class:"name",x:edge+8,y:14},"Estimated")}
+var begin=new Date(job.begin).getTime(),every=Math.max(1,Math.ceil(n/48/((W-left)/74))),day=new Date(begin);day.setHours(0,0,0,0);for(var count=0;day.getTime()<begin+n*HALF;day.setDate(day.getDate()+1)){var spot=x((day.getTime()-begin)/HALF);if(spot<left)continue;if(count++%every===0&&spot<W-34)add("text",{x:spot,y:H-6},day.toLocaleDateString("en-GB",{day:"numeric",month:"short"}))}
+svg.replaceChildren(out);svg.dataset.left=left;point()}
+function point(){var svg=$("plot"),tip=$("tip"),old=svg.querySelector(".cursor");if(old)old.remove();if(at==null||!bars[at]){tip.hidden=true;return}
+var b=bars[at],n=shown.price.length,W=svg.clientWidth,left=44,middle=left+(W-left)*(b.from+b.to)/2/n,line=document.createElementNS("http://www.w3.org/2000/svg","line");line.setAttribute("class","cursor");line.setAttribute("x1",middle);line.setAttribute("x2",middle);line.setAttribute("y1",20);line.setAttribute("y2",svg.clientHeight-24);svg.appendChild(line);
+var start=new Date(shown.begin).getTime()+b.from*HALF,title=document.createElement("b"),price=document.createElement("div"),use=document.createElement("div");title.textContent=when(start)+" to "+new Date(start+(b.to-b.from)*HALF).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"});
+price.textContent=pounds(b.price)+" per MWh, "+(b.estimated?"estimated ("+pounds(b.low,0)+" to "+pounds(b.high,0)+")":"published");use.textContent=b.kw?"Running at "+b.kw.toLocaleString("en-GB",{maximumFractionDigits:1})+" kW on average":"Not running";tip.replaceChildren(title,price,use);tip.hidden=false;
+var wide=tip.offsetWidth;tip.style.left=Math.max(0,Math.min(W-wide,middle+(middle>W/2?-wide-12:12)))+"px";tip.style.top="26px"}
+$("plot").addEventListener("pointermove",function(event){var box=this.getBoundingClientRect(),n=bars.length;at=Math.max(0,Math.min(n-1,Math.floor((event.clientX-box.left-44)/(box.width-44)*n)));point()});
+$("plot").addEventListener("pointerleave",function(){at=null;point()});$("plot").addEventListener("blur",function(){at=null;point()});
+$("plot").addEventListener("keydown",function(event){var step=event.key==="ArrowRight"?1:event.key==="ArrowLeft"?-1:0;if(!step)return;event.preventDefault();at=at==null?0:Math.max(0,Math.min(bars.length-1,at+step));point()});
+var wide=0;new ResizeObserver(function(){var now=$("plot").clientWidth;if(now!==wide){wide=now;draw()}}).observe($("plot"));
+function list(){$("saved").hidden=!savedJobs.length;$("savedList").replaceChildren.apply($("savedList"),savedJobs.map(function(job){var li=document.createElement("li");function cell(main,more){var div=document.createElement("div"),b=document.createElement("b"),small=document.createElement("small");b.textContent=main;small.textContent=more;div.append(b,small);li.appendChild(div)}
+cell(job.name+(job.unseen?", plan changed":""),hours(job.work_hours)+" at "+job.power_kw.toLocaleString("en-GB")+" kW, "+RISK[job.risk].toLowerCase());cell(pounds(job.cost),"expected bill");cell(pounds(job.at_once-job.cost-job.hardware_more),"less than at once");cell(when(job.finish,false),job.status==="finished"?"finished":job.status==="stopped"?"not kept up to date":"finishes");
+var actions=document.createElement("div");actions.className="actions";[["Show",function(){open(job.id)}],job.status==="planned"?["Stop updating",function(){change("stop",job.id)}]:null,["Remove",function(){if(confirm("Remove “"+job.name+"” from the list? This cannot be undone."))change("remove",job.id)}]].forEach(function(item){if(!item)return;var button=document.createElement("button");button.type="button";button.textContent=item[0];button.setAttribute("aria-label",item[0]+" "+job.name);button.addEventListener("click",item[1]);actions.appendChild(button)});li.appendChild(actions);return li}))}
+/* Shows what a saved job was asked for in the sentence and the settings. */
+function fill(job){var given=job.asked;$("work").value=job.work_hours;$("power").value=job.power_kw;$("name").value=job.name;$("restart").value=given.restart_minutes;$("hourly").value=given.hourly_cost;$("lower").checked=given.power_levels.length>0;
+var list=$("days"),own=Array.from(list.options).filter(function(o){return Number(o.value)===given.days})[0];if(!own){own=document.createElement("option");own.value=given.days;own.textContent=given.days%1?hours(given.days*24):given.days+(given.days===1?" day":" days");list.appendChild(own)}list.value=String(given.days);$("risk").value=job.risk;settings()}
+function open(id){var job=savedJobs.filter(function(job){return job.id===id})[0];if(!job)return false;savedId=id;clearTimeout(timer);turn++;fill(job);show(job);say("");history.replaceState(null,"","#"+id);$("sheet").scrollIntoView({block:"nearest"});return true}
+function leave(){savedId=null;history.replaceState(null,"",location.pathname)}
+async function load(){try{var reply=await fetch("/api/v1/long-jobs",{cache:"no-store"}),data=await reply.json();if(!reply.ok)throw new Error(data.error);savedJobs=data.jobs;list();if(savedId&&!open(savedId)){leave();plan()}}catch(error){say(error.message||"Saved plans could not be read",true)}}
+async function change(name,id){try{await send(name,{id:id});if(name==="remove"&&savedId===id){leave();plan()}await load();window.dispatchEvent(new Event("long-jobs-seen"))}catch(error){say(error.message,true)}}
+$("save").addEventListener("click",async function(){this.disabled=true;try{var data=await send("save",request());savedId=data.job.id;await load()}catch(error){say(error.message,true)}this.disabled=false});
+$("fresh").addEventListener("click",function(){leave();plan()});$("changedSeen").addEventListener("click",function(){if(savedId)change("seen",savedId)});
+$("ask").addEventListener("submit",function(event){event.preventDefault();plan()});["work","power","restart","hourly"].forEach(function(id){$(id).addEventListener("input",soon)});["days","risk","lower"].forEach(function(id){$(id).addEventListener("change",soon)});
+var query=new URLSearchParams(location.search);[["work","work"],["power","power"],["name","name"]].forEach(function(pair){if(query.get(pair[0]))$(pair[1]).value=query.get(pair[0])});if(query.get("days")){var wanted=Number(query.get("days")),fits=Array.from($("days").options).filter(function(o){return Number(o.value)>=wanted})[0];if(fits)$("days").value=fits.value}
+savedId=location.hash.slice(1)||null;settings();load();if(!savedId)plan();setInterval(function(){if(!document.hidden)load()},3e5)})();
+</script></body></html>

@@ -38,7 +38,7 @@ class Outlook:
         return len(self.price)
 
     def stamp(self, slot: int) -> datetime:
-        return self.start + timedelta(minutes=30 * slot)
+        return self.start + timedelta(minutes=30 * int(slot))
 
     def basis(self, slot: int) -> pf.DayBasis | None:
         if not self.estimated[slot]:
@@ -54,7 +54,7 @@ class Outlook:
         slots = np.flatnonzero(self.estimated)
         if len(slots):
             first = self.days[0].day
-            ahead = np.array([max(0, (self.stamp(int(slot)).date() - first).days)
+            ahead = np.array([max(0, (self.stamp(slot).date() - first).days)
                               for slot in slots])
             raised[slots] += (RISKS[risk] * self.spread
                               * np.minimum(1.0, 0.6 + 0.05 * ahead))

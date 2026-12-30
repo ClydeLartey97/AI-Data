@@ -32,8 +32,9 @@ def demand_for(first: date) -> tuple[np.ndarray | None, np.ndarray | None]:
 
 
 def load(now: datetime | None = None, days: int = MOST_DAYS
-         ) -> tuple[outlook.Outlook, str]:
-    """The month from now, and a note if part of it could not be fetched."""
+         ) -> tuple[outlook.Outlook, dict[datetime, float], str]:
+    """The month from now, the published prices behind it, and a note if part
+    of it could not be fetched."""
     now = now or datetime.now(timezone.utc)
     prices = fetch_day_ahead(now.date() - timedelta(days=pf.HISTORY_DAYS + 1),
                              now.date() + timedelta(days=2))
@@ -45,4 +46,4 @@ def load(now: datetime | None = None, days: int = MOST_DAYS
             note = "No recent demand forecast was published, so prices are estimated without one."
     except OutlookError:
         note = "The demand forecast could not be fetched, so prices are estimated without it."
-    return outlook.build(prices, now, days, recent, coming), note
+    return outlook.build(prices, now, days, recent, coming), prices, note

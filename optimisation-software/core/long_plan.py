@@ -21,6 +21,8 @@ from core import power_modes
 
 SLOT_HOURS = 0.5
 _EPS = 1e-9
+#: What the job is doing as the plan begins.
+STATES = ("not started", "paused", "running")
 
 
 @dataclass(frozen=True)
@@ -61,7 +63,7 @@ def _modes(levels: tuple[float, ...], profile: str) -> tuple[np.ndarray, ...]:
 
 
 def _best_for(value: float, cost: np.ndarray, speed: np.ndarray, restart: float,
-              started: bool) -> tuple[np.ndarray, np.ndarray]:
+              state: str) -> tuple[np.ndarray, np.ndarray]:
     """The best level in each slot (-1 for idle) if an hour of progress is worth
     `value`, and which slots begin with a restart."""
     net = cost - value * speed[None, :] * SLOT_HOURS
@@ -70,8 +72,8 @@ def _best_for(value: float, cost: np.ndarray, speed: np.ndarray, restart: float,
     # A restart draws power but makes no progress for its first part.
     again = run + value * speed[pick] * restart
     # Lowest score so far if the job has not started, is paused, or is running.
-    waiting, paused, going = ((float("inf"), 0.0, float("inf")) if started
-                              else (0.0, float("inf"), float("inf")))
+    waiting, paused, going = (0.0 if state == name else float("inf")
+                              for name in STATES)
     came = np.empty((len(run), 2), dtype=np.int8)
     for slot, (on, resumed) in enumerate(zip(run.tolist(), again.tolist())):
         options = (waiting + on, paused + resumed, going + on)
@@ -80,14 +82,14 @@ def _best_for(value: float, cost: np.ndarray, speed: np.ndarray, restart: float,
         paused, going = min(paused, going), options[best]
     choice = np.full(len(run), -1)
     resumed = np.zeros(len(run), dtype=bool)
-    state = min(((waiting, 0), (paused, 1), (going, 2)))[1]
+    now = min(((waiting, 0), (paused, 1), (going, 2)))[1]
     for slot in range(len(run) - 1, -1, -1):
-        if state == 2:
+        if now == 2:
             choice[slot] = pick[slot]
-            state = int(came[slot, 1])
-            resumed[slot] = state == 1
-        elif state == 1:
-            state = 1 if came[slot, 0] == 0 else 2
+            now = int(came[slot, 1])
+            resumed[slot] = now == 1
+        elif now == 1:
+            now = 1 if came[slot, 0] == 0 else 2
         else:
             break
     return choice, resumed
@@ -95,14 +97,16 @@ def _best_for(value: float, cost: np.ndarray, speed: np.ndarray, restart: float,
 
 def plan(prices, work_hours: float, power_kw: float, *,
          levels: tuple[float, ...] = (), restart_hours: float = 0.0,
-         profile: str = "compute_bound", started: bool = False,
+         profile: str = "compute_bound", state: str = "not started",
          pue=1.0) -> LongPlan | None:
     """The cheapest way to do `work_hours` of full-power work in the half-hours
-    priced, or None if it does not fit. `started` means the job is paused part
-    way, so running again begins with a restart."""
+    priced, or None if it does not fit. A job that is paused as the plan begins, or
+    that pauses during it, starts again with a restart."""
     prices = np.asarray(prices, dtype=float)
     if not np.isfinite(prices).all() or work_hours <= 0 or power_kw <= 0:
         raise ValueError("prices must be numbers, and work and power above 0")
+    if state not in STATES:
+        raise ValueError(f"state must be one of {', '.join(STATES)}")
     if not 0 <= restart_hours < SLOT_HOURS:
         raise ValueError("a restart must take less than half an hour")
     level, speed, power = _modes(levels, profile)
@@ -113,13 +117,13 @@ def plan(prices, work_hours: float, power_kw: float, *,
         hours = np.where(resumed, SLOT_HOURS - restart_hours, SLOT_HOURS)
         return np.where(choice >= 0, speed[choice] * hours, 0.0)
 
-    most = len(prices) * SLOT_HOURS - (restart_hours if started else 0.0)
+    most = len(prices) * SLOT_HOURS - (restart_hours if state == "paused" else 0.0)
     if work_hours > most + _EPS:
         return None
     low, high = 0.0, max(1.0, float(np.abs(cost).max()) * 4)
     best = None
     for _ in range(60):
-        found = _best_for(high, cost, speed, restart_hours, started)
+        found = _best_for(high, cost, speed, restart_hours, state)
         if amount(*found).sum() >= work_hours - _EPS:
             best = found
             break
@@ -128,7 +132,7 @@ def plan(prices, work_hours: float, power_kw: float, *,
         return None
     for _ in range(45):
         middle = (low + high) / 2
-        found = _best_for(middle, cost, speed, restart_hours, started)
+        found = _best_for(middle, cost, speed, restart_hours, state)
         if amount(*found).sum() >= work_hours - _EPS:
             high, best = middle, found
         else:
@@ -142,7 +146,7 @@ def plan(prices, work_hours: float, power_kw: float, *,
         on = np.flatnonzero(choice >= 0)
         edges = [slot for slot in on
                  if (slot + 1 >= len(choice) or choice[slot + 1] < 0
-                     or (choice[slot - 1] < 0 if slot else True))
+                     or (choice[slot - 1] < 0 if slot else state != "running"))
                  and done[slot] <= spare + _EPS
                  and not (resumed[slot] and slot + 1 < len(choice)
                           and choice[slot + 1] >= 0)]

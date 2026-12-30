@@ -21,6 +21,7 @@ THEME_CONTROL = (template.load("theme_control.html")
 
 _NAVIGATION = (
     ("overview", "Overview", "/"),
+    ("long", "Long jobs", "/long"),
     ("control", "Control", "/control"),
     ("history", "History", "/decisions"),
     ("plan", "Plan work", "/planner"),

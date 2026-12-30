@@ -16,7 +16,8 @@ needs_node = pytest.mark.skipif(NODE is None, reason="node not installed")
 OVERVIEW = template.load("workloads.html")
 SHARED = template.load("theme_control.html")
 
-PAGES = {"/": ("workloads.html",), "/planner": ("planner.html",),
+PAGES = {"/": ("workloads.html",), "/long": ("long.html",),
+         "/planner": ("planner.html",),
          "/decisions": ("decisions.html",), "/components": ("components.html",),
          "/simulator": ("simulator.html",), "/grid": ("dashboard.html",),
          "/control": ("control.html",), "/site": ("site.html", "fleet.html")}

@@ -66,7 +66,7 @@ def test_lower_power_is_used_only_where_it_saves():
 def test_a_job_that_does_not_fit_is_refused():
     assert long_plan.plan(_prices(10), 5.1, 100.0) is None
     assert long_plan.plan(_prices(10), 5.0, 100.0, restart_hours=0.25,
-                          started=True) is None
+                          state="paused") is None
     full = long_plan.plan(_prices(10), 5.0, 100.0)
     assert full.running.tolist() == [1.0] * 10
 
@@ -92,3 +92,13 @@ def test_bad_input_is_refused(change):
     given = {"prices": [50.0] * 10, "work_hours": 2, "power_kw": 100.0, **change}
     with pytest.raises(ValueError):
         long_plan.plan(**given)
+
+
+def test_a_running_job_pays_a_restart_if_the_new_plan_pauses_it():
+    prices = np.array([90.0] * 4 + [10.0] * 8)
+    fresh = long_plan.plan(prices, 3.5, 100.0, restart_hours=0.25)
+    going = long_plan.plan(prices, 3.5, 100.0, restart_hours=0.25, state="running")
+    assert fresh.running[:4].sum() == going.running[:4].sum() == 0
+    assert going.running.sum() == pytest.approx(fresh.running.sum() + 0.5)
+    with pytest.raises(ValueError, match="state"):
+        long_plan.plan(prices, 1, 100.0, state="asleep")

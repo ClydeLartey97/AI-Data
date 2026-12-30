@@ -31,7 +31,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import urlopen
 
-from app import (api, components, control, dashboard, decisions, planner, scans, simulator,
+from app import (api, components, control, dashboard, decisions, long_jobs, planner, scans, simulator,
                  site, template, workloads)
 from app.markets import load_market, summarise_market
 from app.theme import THEME_BOOTSTRAP, THEME_CONTROL, THEME_CSS, product_nav
@@ -633,6 +633,17 @@ def make_handler(days: int, job: Job, cache: _Cache, sim_cache: _Cache,
                         "decision": decision,
                     })
                 return
+            if path == "/long":
+                self._send(long_jobs.render().encode("utf-8"), 200,
+                           "text/html; charset=utf-8")
+                return
+            if path in ("/api/v1/long-jobs", "/api/v1/long-jobs/unseen"):
+                try:
+                    self._send_json(long_jobs.unseen() if path.endswith("unseen")
+                                    else long_jobs.listing())
+                except long_jobs.PricesUnavailable as exc:
+                    self._send_json({"error": str(exc)}, 503)
+                return
             if path == "/control":
                 self._send(control.render().encode("utf-8"), 200,
                            "text/html; charset=utf-8")
@@ -770,6 +781,7 @@ def make_handler(days: int, job: Job, cache: _Cache, sim_cache: _Cache,
             is_scan = path == "/api/v1/hardware-scan"
             is_control = path in control.CHANGES
             is_run = path in ("/api/v1/runs", "/api/v1/runs/stop")
+            is_long = path in long_jobs.ROUTES
             if path == "/api/v1/datasets/measure":
                 self._measure_dataset(request.query)
                 return
@@ -778,10 +790,11 @@ def make_handler(days: int, job: Job, cache: _Cache, sim_cache: _Cache,
                     and not is_evidence_probe and not is_inventory_refresh
                     and not is_site_profile and not is_control
                     and not is_saved and not is_run and not is_link
-                    and not is_scan):
+                    and not is_scan and not is_long):
                 self.send_error(404, "Not found")
                 return
-            if (is_control or is_run or is_link or is_scan) and not control.same_site(
+            if (is_control or is_run or is_link or is_scan
+                    or is_long) and not control.same_site(
                     self.headers.get("Host"), self.headers.get("Origin")):
                 # These can start and stop real jobs or fetch a file, so another website open in the
                 # same browser must not be able to send them.
@@ -804,6 +817,13 @@ def make_handler(days: int, job: Job, cache: _Cache, sim_cache: _Cache,
                     if not isinstance(payload, dict):
                         raise ValueError("the request must be an object")
                     self._send_json(control.CHANGES[path](payload), 201)
+                    return
+                if is_long:
+                    try:
+                        self._send_json({"api_version": api.API_VERSION,
+                                         **long_jobs.post(path, payload)}, 201)
+                    except long_jobs.PricesUnavailable as exc:
+                        self._send_json({"error": str(exc)}, 503)
                     return
                 if is_run:
                     if not isinstance(payload, dict):
@@ -1014,6 +1034,7 @@ def main() -> None:
     threading.Thread(target=_warm, args=(url,), daemon=True, name="warm-pages").start()
 
     scans.keep_checking()
+    long_jobs.keep_updated()
     backfill.keep_filled(args.days, "GB",
                          log=lambda message: print(message, flush=True))
 

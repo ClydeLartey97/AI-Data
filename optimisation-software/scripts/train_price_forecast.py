@@ -138,7 +138,7 @@ def cheapest_quarter(guess: np.ndarray, real: np.ndarray) -> tuple[float, ...]:
 
 def confidence(found: float) -> str:
     """A word for the share of the possible saving that was found."""
-    return "good" if found >= 0.6 else "fair" if found >= 0.45 else "low"
+    return "good" if found >= 0.7 else "fair" if found >= 0.5 else "low"
 
 
 def main() -> None:

@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import numpy as np  # noqa: E402
 
 import train_price_forecast as train  # noqa: E402
-from core import long_plan  # noqa: E402
+from core import long_jobs, long_plan  # noqa: E402
 from core import price_forecast as pf  # noqa: E402
 from core.outlook import RISKS  # noqa: E402
 
@@ -56,25 +56,33 @@ def replay(task) -> dict[str, float | None]:
     made = [estimate(prices[day + 1:day + 1 + pf.HISTORY_DAYS],
                      begun + timedelta(days=day + 1), days - day - 1, inputs[day], weights)
             if day + 1 < days else (np.empty((0, pf.SLOTS)), 0.0) for day in range(days)]
+    kept = {name: [] for name in RISKS}
     for risk, share in RISKS.items():
-        left, cost, started, running = work, 0.0, False, False
+        job = long_jobs.LongJob("replay", work, KW, "", days * pf.SLOTS, risk,
+                                LEVELS, RESTART)
+        least = long_jobs.LEAST_SHARE * found["at once"]
+        kw, done, on = np.zeros(0), np.zeros(0), np.zeros(0)
         for day in range(days):
             price, spread = made[day]
             raised = price + share * spread * np.minimum(
                 1.0, 0.6 + 0.05 * np.arange(len(price)))[:, None]
-            plan = long_plan.plan(np.concatenate([real[day], raised.ravel()]), left, KW,
-                                  levels=LEVELS, restart_hours=RESTART,
-                                  started=started and not running)
-            if plan is None:
-                cost = None
-                break
-            cost += float((plan.kw[:pf.SLOTS] * real[day]).sum()) * 0.5 / 1000
-            left -= plan.work[:pf.SLOTS].sum()
-            started = started or plan.running[:pf.SLOTS].any()
-            running = bool(plan.running[pf.SLOTS - 1] > 0)
+            prices_now = np.concatenate([real[day], raised.ravel()])
+            past = day * pf.SLOTS
+            left = work - done[:past].sum()
             if left < 1e-6:
                 break
-        found[risk] = cost
+            state = ("not started" if not on[:past].any()
+                     else "running" if on[past - 1] > 0 else "paused")
+            plan = long_jobs.cheapest(prices_now, left, job, state)
+            if len(kw) and (plan is None or long_jobs.electricity(
+                    kw[past:] - plan.kw, prices_now) < least):
+                continue
+            kw, done, on = (np.concatenate([old[:past], new]) for old, new in (
+                (kw, plan.kw), (done, plan.work), (on, plan.running)))
+            kept[risk].append(day)
+        found[risk] = (long_jobs.electricity(kw, flat)
+                       if abs(done.sum() - work) < 1e-6 else None)
+        found[risk + " changes"] = len(kept[risk]) - 1
     return found
 
 
@@ -118,7 +126,9 @@ def main() -> None:
                 print(f"  {name:17} saves {1 - np.nansum(cost) / now.sum():6.1%}   "
                       f"worst tenth {np.nanquantile(share, 0.1):6.1%}   worst "
                       f"{np.nanmin(share):6.1%}   dearer than at once "
-                      f"{np.mean(share < 0):4.1%}   missed {missed}")
+                      f"{np.mean(share < 0):4.1%}   missed {missed}"
+                      + ("" if name not in RISKS else "   plan changed "
+                         f"{np.mean([row[name + ' changes'] for row in rows]):.1f} times"))
 
 
 if __name__ == "__main__":

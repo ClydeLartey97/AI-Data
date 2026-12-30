@@ -62,7 +62,7 @@
     "most_possible": 0.331,
     "share_of_possible": 0.669,
     "inside_range": 0.803,
-    "confidence": "good"
+    "confidence": "fair"
    },
    "with_demand": {
     "average_miss": 24.2,
@@ -84,7 +84,7 @@
     "most_possible": 0.35,
     "share_of_possible": 0.635,
     "inside_range": 0.809,
-    "confidence": "good"
+    "confidence": "fair"
    },
    "with_demand": {
     "average_miss": 29.5,
@@ -92,7 +92,7 @@
     "most_possible": 0.35,
     "share_of_possible": 0.662,
     "inside_range": 0.804,
-    "confidence": "good"
+    "confidence": "fair"
    }
   },
   {

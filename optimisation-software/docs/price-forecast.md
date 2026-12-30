@@ -35,7 +35,7 @@ cheapest quarter of hours it found, where 100% is knowing every price.
 | 1 | £18.5 | 86% | good |
 | 2 to 3 | £20.5 | 81% | good |
 | 4 to 7 | £24.2 | 71% | good |
-| 8 to 13 | £29.5 | 66% | good |
+| 8 to 13 | £29.5 | 66% | fair |
 | 14 to 31 | £34.2 | 54% | fair |
 
 Prices near £35 out on average are not good enough to predict a bill to the
@@ -50,15 +50,28 @@ curves in `core/power_modes.py`, and hardware time is not counted.
 
 | Job | Past jobs | Play it safe | Balanced | Biggest saving | Prices known in advance |
 |---|---:|---:|---:|---:|---:|
-| 24 h of work in 7 days | 97 | 39.8% | 41.1% | 41.2% | 46.8% |
-| 100 h in 14 days | 96 | 29.9% | 32.3% | 32.7% | 37.2% |
-| 200 h in 30 days | 71 | 33.6% | 36.2% | 36.3% | 42.2% |
-| 500 h in 30 days | 71 | 17.1% | 17.4% | 17.3% | 20.5% |
+| 24 h of work in 7 days | 97 | 39.7% | 41.1% | 41.3% | 46.8% |
+| 100 h in 14 days | 96 | 29.8% | 31.9% | 32.4% | 37.2% |
+| 200 h in 30 days | 71 | 33.0% | 35.0% | 35.1% | 42.2% |
+| 500 h in 30 days | 71 | 16.4% | 16.5% | 16.5% | 20.5% |
 
-No job missed its deadline. One of the 71 jobs in the third row cost more than
-starting at once: by 7% on play it safe, 19% on balanced and 25% on biggest
-saving. The risk setting raises estimated prices before planning, so a safer
-setting does more of the work while the price is known.
+No job missed its deadline, and plans changed 2 to 12 times each. One of the 71
+jobs in the third row cost more than starting at once: by 9% on play it safe, 19%
+on balanced and 24% on biggest saving. One 500-hour job cost up to 1.4% more on
+balanced and biggest saving, and none did on play it safe. The risk setting
+raises estimated prices before planning, so a safer setting does more of the
+work while the price is known.
+
+## Keeping a plan up to date
+
+A plan saved on the Long jobs page is checked every 20 minutes while the app is
+open. When new prices or demand forecasts come out, the rest of the job is
+planned again. The new plan is used only if it saves at least 1p and 0.5% of what
+the job would cost started at once. The deadline never moves. Each change is
+kept with its reason, shown in the menu on every page, and sent as a
+notification on a Mac.
+
+The app assumes the job followed its plan. It does not start or pause it.
 
 ## Run it again
 
