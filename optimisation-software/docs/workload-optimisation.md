@@ -126,10 +126,13 @@ the distinction rather than presenting average carbon as marginal impact.
 
 ## Exactness boundary
 
-The pilot portfolio solver uses bounded exhaustive search. It is exact and
-auditable for a small workload queue. It rejects a request when the unpruned
-combination bound exceeds the configured limit rather than silently returning
-a heuristic result.
+The portfolio solver finds the best schedule exactly. It tries the cheapest
+places first and leaves out a group of schedules only when the least it could
+cost, or emit, is already more than the best one found. It cannot do that when
+ranking on the share of clean energy, so it then tries every schedule.
+`max_search_combinations` limits how many it tries. If it needs more, it refuses
+the request and does not return an unfinished answer. When there are more
+possible schedules than the limit, it keeps the first of any that cost the same.
 
 A production fleet with thousands of jobs needs a time-indexed mixed-integer
 or constraint-programming implementation, rolling-horizon re-planning and a
