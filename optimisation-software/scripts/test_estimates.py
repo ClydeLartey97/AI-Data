@@ -79,6 +79,10 @@ JOBS = (
     ("smollm2-360m", "example-alpaca", 1, 32, 256, 5),
     ("qwen3-0.6b", "example-tinystories", 1, 8, 256, 5),
     ("tinyllama-1.1b", "example-gsm8k", 1, 8, 256, 6),
+    # Added after the memory rule was set once more, to test it.
+    ("qwen3-0.6b", "example-dolly", 1, 8, 512, 3),
+    ("qwen25-0.5b", "example-wikipedia", 1, 8, 512, 3),
+    ("tinyllama-1.1b", "example-dolly", 1, 8, 512, 3),
 )
 
 

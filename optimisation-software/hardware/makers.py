@@ -48,8 +48,9 @@ class Training:
     batch_tokens: float
     #: How much longer a token takes for each token in its row.
     length_work: float
-    #: Memory for one batch, in GB: these two, the second for each 1,000 words
-    #: the model knows, times the thousands of tokens in it to the power 0.6.
+    #: Memory for one batch, in GB, from the thousands of tokens in it: the first
+    #: times their square root, and the second, for each 1,000 words the model
+    #: knows, times the tokens to the power 0.8.
     batch_memory: float
     vocabulary_memory: float
     #: How long each model tested took against the rest of the rule. A model that
@@ -75,14 +76,14 @@ class Maker:
 MAKERS = {maker.name: maker for maker in (
     Maker(
         "Apple",
-        # From 46 runs of five models of 0.36 to 1.7 billion parameters on one M5
+        # From 54 runs of five models of 0.36 to 1.7 billion parameters on one M5
         # on 29 and 30 Dec 2026, so it is a starting point for other Apple chips.
         # Power was 11.7 W at 900 to 1,000 wide and 15 W at 2,048.
         training=Training(layer_params=0.012e9, speed=1.77, power=0.45,
                           width_power=0.19, batch_power=0.085,
                           load_start=1.5, load_per_gb=0.7,
                           batch_tokens=64, length_work=0.0002,
-                          batch_memory=0.456, vocabulary_memory=0.0056,
+                          batch_memory=0.47, vocabulary_memory=0.005,
                           model_time={
                               "qwen25-0.5b": 1.11, "qwen3-0.6b": 1.03,
                               "smollm2-360m": 1.05, "smollm2-1.7b": 0.98,

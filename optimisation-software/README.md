@@ -140,9 +140,11 @@ Five open models were fine-tuned with LoRA on the 16 GB M5 on 29 December 2026, 
 
 The app shows a range around each time. Once 8 runs have finished on a computer, the range is how close 8 in 10 of its latest estimates were. Until then it is a wider judgement.
 
-`scripts/test_estimates.py` tests the estimates on 29 short runs with other mixes of model, dataset and settings, and writes each estimate down before its run. The last 11 were not used to set the figures they were tested with. Their times were usually within 6% of the estimate and at worst 12% out, and 10 of the 11 ended inside the range the app gave. Memory was within 11% on ten and 20% too low on one, Qwen3 0.6B in batches of 8.
+`scripts/test_estimates.py` tests the estimates on 37 short runs with other mixes of model, dataset and settings, and writes each estimate down before its run. The last 19 were not used to set the figures they were tested with. In the first 11 of those, times were usually within 6% of the estimate and at worst 12% out. Memory was within 11% on ten and 20% too low on one, Qwen3 0.6B in batches of 8.
 
-Those 11 runs were then used to correct the figures for long texts and for memory. With the new figures, all 39 runs are usually within 5% on time once the length of their text is known, and none used more than 15% more memory than estimated. That is how well the rule fits runs it was set from, not a new test.
+The figures for long texts and for memory were then corrected, and eight more runs tested the new ones. Five were within 6% on time, and two were 8% and 11% out. The last took 19% less time than estimated, because the part of OpenWebText it used had shorter texts than usual. Once the length of the text is known, all eight were within 7%. One, Qwen2.5 0.5B in batches of 8, needed 18% more memory than estimated, so the memory rule was corrected once more. That last correction has not been tested on new runs.
+
+The app gave a range before 29 runs, counting the batch size tests below, and 25 of them ended inside it. It aims for 8 in 10.
 
 The estimates were set from these runs, so this shows how well one formula fits all five, not how well it would do on a new model. Predicting each model from the other four in short tests was within 14% on time. A later run on other text, SmolLM2 360M on GSM8K for 2 passes, took 28.5 minutes. Started again from Long jobs, it waited 52 minutes for its start time and took 27.1 minutes against an estimate of 28.1. Maths text has about 2.8 characters to a token, against 4 or more for prose, so the app now uses a counted length for each dataset it can stream. Electricity is the GPU of the whole Mac and the CPU of the training program, without memory, storage or the power supply.
 

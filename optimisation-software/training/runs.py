@@ -139,7 +139,8 @@ def start(job_id: str, device: SavedDevice, setup: ModelSetup, data: Dataset,
     if reason:
         raise RunError(reason)
     if not _practice():
-        # In 25 runs the estimate was at most 7% under what was used.
+        # Over 56 runs, each left out of the fit in turn, the most used was 12%
+        # more than the estimate.
         needed = 1.15 * estimate["memory_required_gb"]
         free = psutil.virtual_memory().available / 1e9
         if free < needed:
