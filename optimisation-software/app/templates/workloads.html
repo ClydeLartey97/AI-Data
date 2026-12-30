@@ -175,17 +175,19 @@ function summariseJob(root,issues){var cell=function(name){return root.querySele
 function jobWhat(root){var name=function(field){var item=SAVED[field].filter(function(i){return i.id===value(root,field)})[0];return item?item.name:""},device=name("device_id"),setup=name("setup_id"),data=name("dataset_id");
   return device?(setup?setup+", ":"")+(data?data+", ":"")+device:[value(root,"model_id"),value(root,"hardware")].filter(Boolean).join(" on ")}
 /* A job that cannot run says why and offers changes that would make it run. */
-var LONGEST=48;
+var LONGEST=48,LONG_JOB=720;
 function whyStuck(root,issues){var hours=Number(value(root,"runtime_hours")),rest=issues.filter(function(issue){return issue!=="deadline"}).map(function(issue){return PLAIN_ISSUE[issue]||issue}),text=rest.length?"Can't run as set: "+rest.join(", ")+".":"";
-  if(issues.indexOf("deadline")>=0)text+=(text?" ":"")+"This takes "+length(hours)+(hours>=LONGEST?" and the longest plan is "+LONGEST+" h here. Long jobs plans up to 30 days.":" and is due within "+lasting(value(root,"deadline_hours"))+".");return text}
+  if(issues.indexOf("deadline")>=0)text+=(text?" ":"")+"This takes "+(hours>=72?short(hours/24)+" days":length(hours))+(hours>=LONGEST?" and the longest plan here is "+LONGEST+" h. "+(hours<=LONG_JOB?"Long jobs plans up to 30 days ahead.":"Long jobs plans up to 30 days ahead, so this is too long for it too."):" and is due within "+lasting(value(root,"deadline_hours"))+".");return text}
+/* Opens Long jobs with this job filled in, and half as much time again as it needs. */
+function longJob(root,hours){location.href="/long?"+new URLSearchParams({name:value(root,"job_id"),work:Math.max(.5,Math.ceil(hours*2)/2),power:Number((Number(value(root,"it_power_kw"))*Number(value(root,"pue"))).toPrecision(4)),days:Math.min(30,hours*1.5/24),hourly:root.hourly?Number(root.hourly.toPrecision(4)):0})}
 function showFixes(root,issues){var box=root.querySelector("[data-fixes]"),late=issues.indexOf("deadline")>=0,big=issues.indexOf("memory")>=0,hours=Number(value(root,"runtime_hours")),due=Number(value(root,"deadline_hours")),found=[],changes=root.changes||{};
   if(late||big){var add=function(text,act){found.push([text,act])};
-    if(late&&!big){var room=Array.from(document.getElementById("timeframe").querySelectorAll("option:not([data-own])")).map(function(o){return Number(o.value)}).filter(function(h){return h>due&&h>=hours+1})[0];
+    if(late&&!big){if(hours+1>LONGEST&&hours<=LONG_JOB)add("Plan it on Long jobs",function(){longJob(root,hours)});var room=Array.from(document.getElementById("timeframe").querySelectorAll("option:not([data-own])")).map(function(o){return Number(o.value)}).filter(function(h){return h>due&&h>=hours+1})[0];
       if(room)add("Allow "+room+" h",function(){document.getElementById("timeframe").value=room;applyTimeframe();planSoon()});
       /* Half the time allowed, so the plan has room to move the job to cheaper hours. */
       if(root.examples){var part=root.examples*(due/2)/hours,step=Math.pow(10,Math.max(0,Math.floor(Math.log10(part))-1)),most=Math.floor(part/step)*step;
         if(most>=1)add("Use the first "+(most>=1e6?short(most/1e6)+" million":most.toLocaleString("en-GB"))+" examples, "+length(hours*most/root.examples),function(){q(root,"most_examples").value=most;estimateJob(root);planSoon()})}}
-    [["device_id",true],["dataset_id",late&&!big],["setup_id",big]].forEach(function(row){if(!row[1])return;var best=(changes[row[0]]||[]).filter(function(c){return c.hours+1<=LONGEST})[0];
+    [["device_id",true],["dataset_id",late&&!big],["setup_id",big]].forEach(function(row){if(!row[1])return;var fit=(changes[row[0]]||[]).filter(function(c){return c.hours+1<=LONGEST}),best=row[0]==="dataset_id"?fit.sort(function(a,b){return b.hours-a.hours})[0]:fit[0];
       if(best)add("Use "+best.name+", "+length(best.hours),function(){var select=q(root,row[0]);select.value=best.id;select.dispatchEvent(new Event("change",{bubbles:true}))})})}
   box.hidden=!found.length;box.replaceChildren.apply(box,found.map(function(row){var b=document.createElement("button");b.type="button";b.textContent=row[0];b.addEventListener("click",row[1]);return b}))}
 function length(text){var n=Number(text);return !(n>0)?short(text)+" h":n>=1?lasting(n):n*60>=1?short(n*60)+" min":short(n*3600)+" s"}

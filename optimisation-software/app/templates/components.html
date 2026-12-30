@@ -17,6 +17,7 @@ __THEME_CSS__
 fieldset{border:0;margin:0 0 16px;padding:0;min-width:0}legend{padding:0;margin-bottom:6px;font-size:13px;color:var(--text-2)}
 #sColumns{display:flex;flex-wrap:wrap;gap:6px 22px}#sColumns label{display:flex;align-items:center;gap:7px;overflow-wrap:anywhere}
 @media(max-width:860px){.saved-row{grid-template-columns:minmax(0,1fr) auto}.saved-row>span:nth-child(2){grid-row:2;grid-column:1/-1}}
+.known summary{padding:14px 0;cursor:pointer;font-weight:500}.known .saved-row:last-child{border-bottom:0}
 </style></head><body>__THEME_CONTROL__
 <header class="top-bar"><span class="top-bar-name">Optimisation Software</span>__PRODUCT_NAV__</header>
 <main>
@@ -110,13 +111,18 @@ function shelf(o){
   var form=el(o.form),state=el(o.status),items=[],editing=null;
   function say(text){state.textContent=text}
   function button(text,action,name){var b=document.createElement("button");b.type="button";b.className="link";b.textContent=text;b.setAttribute("aria-label",text+" "+name);b.addEventListener("click",action);return b}
-  function draw(){el(o.list).replaceChildren.apply(el(o.list),items.map(function(item){
-    var row=document.createElement("div"),name=document.createElement("b"),about=document.createElement("span"),acts=document.createElement("span");
-    row.className="saved-row";name.textContent=item.name;about.textContent=item.description+(item.source==="detected"?". Found on this computer, not saved":item.source==="example"?". Example":"")+(item.note||item.goal?". "+(item.note||item.goal):"")+(item.licence?". Licence: "+item.licence:"");
+  function draw(){var rows=items.map(function(item){
+    var row=document.createElement("div"),name=document.createElement("b"),about=document.createElement("span"),acts=document.createElement("span"),more=item.note||item.goal;
+    row.className="saved-row";name.textContent=item.name;about.textContent=item.description+(item.source==="detected"?". Found on this computer, not saved":item.source==="example"?". Example":"")+(more?". "+more.replace(/\.$/,""):"")+(item.licence?". Licence: "+item.licence:"");
     if(item.page){var page=document.createElement("a");page.href=item.page;page.textContent="Its page";page.setAttribute("aria-label","The page for "+item.name);about.append(". ",page)}
     acts.append(button("Edit",function(){open(item)},item.name));
     if(item.source==="saved")acts.append(button("Delete",function(){remove(item)},item.name));
-    row.append(name,about,acts);return row}))}
+    row.append(name,about,acts);return row});
+    /* A long list of examples stays closed until it is wanted. */
+    var known=rows.filter(function(row,i){return items[i].source==="example"}),fold=el(o.list).querySelector("details"),wasOpen=fold&&fold.open;
+    if(known.length>6){fold=document.createElement("details");var head=document.createElement("summary");head.textContent=known.length+" example "+o.many;fold.className="known";fold.open=!!wasOpen;fold.append.apply(fold,[head].concat(known));
+      rows=rows.filter(function(row){return known.indexOf(row)<0}).concat(fold)}
+    el(o.list).replaceChildren.apply(el(o.list),rows)}
   async function send(path,body){var response=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}),reply=await response.json();if(!response.ok)throw new Error(reply.error||"That did not work");return reply}
   async function load(){var response=await fetch(o.path,{cache:"no-store"}),reply=await response.json();if(!response.ok)throw new Error(reply.error);items=reply[o.many];draw()}
   function open(item){editing=item&&item.source==="saved"?item.id:null;el(o.title).textContent=editing?"Edit "+item.name:"Add a "+o.noun;
