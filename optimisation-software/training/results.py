@@ -15,7 +15,8 @@ from datetime import datetime, timedelta, timezone
 
 from core import store
 
-#: A run that began within this many seconds of being started did not wait.
+#: A run that began within this many seconds of being started, and never stood
+#: still for longer than this between its sections, did not wait.
 STRAIGHT_AWAY = 60.0
 #: How long the last price in a list lasts, in seconds. Prices are for half
 #: hours or hours.
@@ -91,8 +92,10 @@ def money(run: dict, segments: list, restart_joules: float = 0.0) -> dict | None
     a forecast price was used."""
     if not segments or not sum(row[2] for row in segments):
         return None
-    waited = segments[0][0] - run["created"] > STRAIGHT_AWAY or len(
-        run["sections"]) > 1
+    waited = segments[0][0] - run["created"] > STRAIGHT_AWAY or (
+        len(run["sections"]) > 1 and any(
+            after[0] - before[1] > STRAIGHT_AWAY
+            for before, after in zip(segments, segments[1:])))
     now = straight_away(run, segments, restart_joules) if waited else segments
     published = [row for row in run["prices"] if not (len(row) > 2 and row[2])]
     forecast = [row for row in run["prices"] if len(row) > 2 and row[2]]

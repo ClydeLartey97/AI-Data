@@ -233,37 +233,40 @@ EXAMPLE_DATASETS = (
             "Music described in words, published by Google under CC BY-SA 4.0. "
             "The length is an estimate.", source="example"),
     # Checked on 30 December 2026. Unless a line says otherwise, the examples
-    # are the row count in Hugging Face's size service, the length is its
-    # average for the columns read, at 4 characters a token, and the licence
-    # is the one on the dataset's page. Those with columns to read gave their
-    # last rows when asked, so all of each can be trained on from here.
-    _known("gsm8k", "GSM8K maths questions", 7_473, 130, "MIT", "openai/gsm8k",
+    # are the row count in Hugging Face's size service and the licence is the
+    # one on the dataset's page. The length is that service's average number of
+    # characters for the columns read, divided by the characters in a token,
+    # counted in 400 rows with SmolLM2's tokenizer: about 2.8 for maths and
+    # reasoning, 3.8 to 4.7 for prose. A finished run on GSM8K counted 188.
+    # Those with columns to read gave their last rows when asked, so all of
+    # each can be trained on from here.
+    _known("gsm8k", "GSM8K maths questions", 7_473, 188, "MIT", "openai/gsm8k",
            test_share=0.05, read=("main", "train", ("question", "answer"))),
-    _known("dolly", "Dolly 15k instructions", 15_011, 196, "CC BY-SA 3.0",
+    _known("dolly", "Dolly 15k instructions", 15_011, 183, "CC BY-SA 3.0",
            "databricks/databricks-dolly-15k", test_share=0.05,
            read=("default", "train", ("instruction", "context", "response"))),
-    _known("alpaca", "Alpaca instructions", 52_002, 130,
+    _known("alpaca", "Alpaca instructions", 52_002, 110,
            "CC BY-NC 4.0, not for commercial use", "tatsu-lab/alpaca",
            test_share=0.05, read=("default", "train", ("text",))),
-    _known("ultrachat", "UltraChat 200k conversations", 207_865, 1498, "MIT",
+    _known("ultrachat", "UltraChat 200k conversations", 207_865, 1267, "MIT",
            "HuggingFaceH4/ultrachat_200k",
            read=("default", "train_sft", ("messages",))),
-    _known("cnn", "CNN and Daily Mail articles", 287_113, 1082, "Apache 2.0",
+    _known("cnn", "CNN and Daily Mail articles", 287_113, 988, "Apache 2.0",
            "abisee/cnn_dailymail",
            read=("3.0.0", "train", ("article", "highlights"))),
-    _known("openthoughts", "OpenThoughts 114k reasoning", 113_957, 4172,
+    _known("openthoughts", "OpenThoughts 114k reasoning", 113_957, 5638,
            "Apache 2.0", "open-thoughts/OpenThoughts-114k",
            read=("default", "train", ("conversations",))),
-    _known("tinystories", "TinyStories", 2_119_719, 224, "CDLA Sharing 1.0",
+    _known("tinystories", "TinyStories", 2_119_719, 222, "CDLA Sharing 1.0",
            "roneneldan/TinyStories", read=("default", "train", ("text",))),
-    _known("openmath", "OpenMathInstruct-2", 13_972_791, 270, "CC BY 4.0",
+    _known("openmath", "OpenMathInstruct-2", 13_972_791, 401, "CC BY 4.0",
            "nvidia/OpenMathInstruct-2",
            read=("default", "train", ("problem", "generated_solution"))),
-    _known("wikipedia", "Wikipedia in English", 6_407_814, 787,
+    _known("wikipedia", "Wikipedia in English", 6_407_814, 824,
            "CC BY-SA 3.0 and GFDL", "wikimedia/wikipedia",
            "Every article on 1 November 2023.",
            read=("20231101.en", "train", ("text",))),
-    _known("openwebtext", "OpenWebText", 8_013_769, 1230, "CC0 for the collection",
+    _known("openwebtext", "OpenWebText", 8_013_769, 1150, "CC0 for the collection",
            "Skylion007/openwebtext", read=("plain_text", "train", ("text",))),
     # Length: the page gives 10 billion tokens.
     _known("fineweb-10b", "FineWeb sample, 10 billion tokens", 14_868_862, 673,

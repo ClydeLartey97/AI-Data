@@ -136,7 +136,7 @@ Five open models were fine-tuned with LoRA on the 16 GB M5 on 29 December 2026, 
 | SmolLM2 1.7B | 2, 4 | 30.1 min | 29.1 min | 598 tokens/s | not measured | not measured | not measured |
 | SmolLM2 1.7B | 2, 2 | 33.0 min | 29.1 min | 546 tokens/s | 8.33 Wh | 7.45 Wh | 15.2 W |
 
-The estimates were set from these runs, so this shows how well one formula fits all five, not how well it would do on a new model. Predicting each model from the other four in short tests was within 14% on time. Batch size is not in the estimate, which is why the last row is 12% out. Electricity is the GPU of the whole Mac and the CPU of the training program, without memory, storage or the power supply.
+The estimates were set from these runs, so this shows how well one formula fits all five, not how well it would do on a new model. Predicting each model from the other four in short tests was within 14% on time. Batch size is not in the estimate, which is why the last row is 12% out. A later run on other text, SmolLM2 360M on GSM8K for 2 passes, took 28.5 minutes against an estimate of 28.3, once the length of its examples was right. Maths text has about 2.8 characters to a token, against 4 or more for prose, so the app now uses a counted length for each dataset it can stream. Electricity is the GPU of the whole Mac and the CPU of the training program, without memory, storage or the power supply.
 
 ## Pages
 

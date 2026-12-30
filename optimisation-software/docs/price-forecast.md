@@ -50,14 +50,14 @@ curves in `core/power_modes.py`, and hardware time is not counted.
 
 | Job | Past jobs | Play it safe | Balanced | Biggest saving | Prices known in advance |
 |---|---:|---:|---:|---:|---:|
-| 24 h of work in 7 days | 97 | 39.7% | 41.1% | 41.3% | 46.8% |
-| 100 h in 14 days | 96 | 29.8% | 31.9% | 32.4% | 37.2% |
-| 200 h in 30 days | 71 | 33.0% | 35.0% | 35.1% | 42.2% |
+| 24 h of work in 7 days | 97 | 39.7% | 41.0% | 41.2% | 46.8% |
+| 100 h in 14 days | 96 | 29.7% | 32.0% | 32.3% | 37.2% |
+| 200 h in 30 days | 71 | 33.0% | 35.0% | 35.0% | 42.2% |
 | 500 h in 30 days | 71 | 16.4% | 16.5% | 16.5% | 20.5% |
 
 No job missed its deadline, and plans changed 2 to 12 times each. One of the 71
 jobs in the third row cost more than starting at once: by 9% on play it safe, 19%
-on balanced and 24% on biggest saving. One 500-hour job cost up to 1.4% more on
+on balanced and 25% on biggest saving. One 500-hour job cost up to 0.6% more on
 balanced and biggest saving, and none did on play it safe. The risk setting
 raises estimated prices before planning, so a safer setting does more of the
 work while the price is known.

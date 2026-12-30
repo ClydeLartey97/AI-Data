@@ -59,6 +59,15 @@ def test_a_run_that_did_not_wait_saves_nothing():
     assert found["cost"] == found["cost_now"] == pytest.approx(0.3)
 
 
+def test_sections_that_follow_on_from_each_other_are_not_a_wait():
+    found = results.money(_run(DAY, sections=3), _segments(0, 0.5, 1))
+    assert not found["waited"] and found["saved"] == 0
+
+
+def test_a_pause_between_sections_is_a_wait():
+    assert results.money(_run(DAY), _segments(0, 3))["waited"]
+
+
 def test_loading_again_after_a_pause_is_only_counted_in_the_real_cost():
     found = results.money(_run(DAY), _segments(2, 3), restart_joules=0.72e6)
     assert found["cost"] == pytest.approx(0.03)
@@ -188,6 +197,19 @@ def test_runs_of_other_models_methods_and_devices_are_left_out():
     (learned.root() / "broken" / "state.json").write_text("{")
     assert _next()["learned"] is None
     assert _next(model="smollm2-360m")["learned"]["runs"] == 1
+
+
+def test_longer_text_than_expected_is_not_taken_for_a_slow_device():
+    longer = replace(DATA, tokens_each=DATA.tokens_each * 1.5)
+    slower = (saved.estimate(MAC, SETUP, longer)["runtime_hours"]
+              / saved.estimate(MAC, SETUP, DATA)["runtime_hours"])
+    assert slower > 1.4
+    for number in range(3):
+        _finish(f"run-{number}", slower)
+        path = learned.root() / f"run-{number}" / "state.json"
+        runs._write(path, {**json.loads(path.read_text()), "tokens":
+                           longer.tokens_each * longer.examples * SETUP.passes})
+    assert _ratio(_next())[0] == pytest.approx(1, abs=0.02)
 
 
 def test_a_run_with_no_energy_reading_only_corrects_the_time():

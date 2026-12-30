@@ -32,6 +32,16 @@ def root() -> Path:
     return Path(os.environ.get("TRAINING_RUNS") or DATA / "runs")
 
 
+def _counted(run: dict, state: dict) -> dict:
+    """The run's dataset with the length of its examples as the run counted it.
+    Otherwise text that is longer than expected would look like a slow device."""
+    data, tokens = run["data"], state.get("tokens")
+    if not tokens:
+        return data
+    return {**data, "tokens_each":
+            tokens / run["setup"]["passes"] / data["examples"]}
+
+
 @lru_cache(maxsize=2000)
 def _read(folder: str, changed: int) -> dict | None:
     """What a finished run took. `changed` is when its state was written, so
@@ -47,7 +57,8 @@ def _read(folder: str, changed: int) -> dict | None:
         if not math.isfinite(seconds) or seconds < SHORTEST:
             return None
         return {"finished": state["finished"], "device": run["device"],
-                "setup": run["setup"], "data": run["data"], "seconds": seconds,
+                "setup": run["setup"], "data": _counted(run, state),
+                "seconds": seconds,
                 "watts": sum(joules) / seconds
                 if joules and None not in joules and sum(joules) > 0 else None}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
