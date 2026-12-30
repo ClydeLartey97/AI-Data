@@ -113,7 +113,7 @@ class Controller:
                 left -= (max(0.0, ran.total_seconds() / 3600)
                          * factors(job, job.cap)[0])
         left = max(0.05, left)
-        self.store.save_progress(job.job_id, now, left)
+        self.store.save_progress(job.job_id, job.plan_id, now, left)
         return replace(job, plan=plan.stretches, hours_left=left,
                        deadline=job.deadline or plan.deadline,
                        restart_hours=plan.restart_hours)
@@ -262,7 +262,7 @@ class Controller:
         """A paused job has to load again before it makes progress."""
         job = next(job for job in view.jobs if job.job_id == job_id)
         if job.plan:
-            self.store.save_progress(job_id, now,
+            self.store.save_progress(job_id, job.plan_id, now,
                                      job.hours_left + job.restart_hours)
 
     @staticmethod

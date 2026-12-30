@@ -14,17 +14,23 @@ from pathlib import Path
 
 import numpy as np
 
-from app import gb_month, template
+from app import control, gb_month, template
 from app.theme import THEME_BOOTSTRAP, THEME_CONTROL, THEME_CSS, product_nav
 from core import long_jobs as rules
 from core import price_forecast as pf
 
 _PAGE = template.load("long.html")
 DEFAULT_PATH = Path(__file__).resolve().parents[1] / "data" / "long-jobs.sqlite"
-ROUTES = {f"/api/v1/long-jobs/{name}" for name in ("plan", "save", "seen", "stop", "remove")}
+ROUTES = {f"/api/v1/long-jobs/{name}" for name in ("plan", "save", "seen", "stop", "remove",
+                                               "report")}
 #: Prices come out once a day and demand forecasts a few times.
 MONTH_LASTS = 20 * 60
 CHECK_EVERY = 20 * 60
+#: How far a job on a cluster may be from its plan, in hours of work, before the
+#: rest is planned again.
+OFF_PLAN = 0.5
+#: The controller's count is used only while it is this fresh.
+COUNT_LASTS = timedelta(minutes=10)
 #: A day more than the longest job, so a month fetched a little earlier still
 #: reaches its deadline.
 MONTH_DAYS = rules.MOST_DAYS + 1
@@ -125,7 +131,6 @@ def view(job: rules.LongJob, month) -> dict:
     cost = rules.electricity(job.kw, job.price)
     now_cost = rules.at_once(job)
     waited = (job.finish - job.start) / timedelta(hours=1) - job.work_hours
-    past = sum(job.stamp(slot) < _now() for slot in range(job.slots))
     return {
         "id": job.id, "name": job.name, "status": job.status, "risk": job.risk,
         "work_hours": job.work_hours, "power_kw": job.power_kw,
@@ -137,7 +142,7 @@ def view(job: rules.LongJob, month) -> dict:
         "cost": cost, "cost_low": rules.electricity(job.kw, job.low),
         "cost_high": rules.electricity(job.kw, job.high), "at_once": now_cost,
         "hardware_more": job.hourly_cost * waited,
-        "work_done": float(sum(job.work[:past])),
+        "work_done": rules.due(job, _now()), "short": job.short,
         "running_hours": float(sum(job.running)) / 2,
         "basis": _basis(job, month), "runs": _runs(job),
         "changes": job.changes[::-1], "unseen": job.unseen,
@@ -187,6 +192,11 @@ def post(path: str, given: object) -> dict:
         return {"job": view(job, month), "note": note}
     if not isinstance(given, dict) or not isinstance(given.get("id"), str):
         raise ValueError("id must be the id of a saved job")
+    if action == "report":
+        done = given.get("done_hours")
+        if isinstance(done, bool) or not isinstance(done, (int, float)):
+            raise ValueError("done_hours must be a number")
+        month, published, _ = MONTH.get()
     with _LOCK, _open() as kept:
         found = _read(kept, given["id"])
         if not found:
@@ -199,6 +209,8 @@ def post(path: str, given: object) -> dict:
             job.unseen = 0
             if action == "stop":
                 job.status = "stopped"
+            elif action == "report":
+                rules.report(job, float(done), month, published, _now())
             _write(kept, job)
     return {"ok": True}
 
@@ -208,7 +220,12 @@ def notify(job: rules.LongJob, change: dict) -> None:
     if sys.platform != "darwin":
         return
     text = (f"The plan was changed to save about £{change['saved']:,.2f} more. "
-            f"It finishes {job.finish:%a %d %b at %H:%M} UTC.")
+            if "reported" not in change else
+            f"{change['reported']:g} hours are done, not {change['due']:g}, "
+            "so the rest was planned again. ")
+    text += (f"About {change['short']:g} hours will be left at the deadline."
+             if change.get("short") else
+             f"It finishes {job.finish:%a %d %b at %H:%M} UTC.")
     try:
         subprocess.run(["/usr/bin/osascript", "-e", "on run argv", "-e",
                         "display notification (item 1 of argv) with title (item 2 of argv)",
@@ -218,6 +235,17 @@ def notify(job: rules.LongJob, change: dict) -> None:
         pass
 
 
+def counted(now: datetime) -> dict[str, float]:
+    """Work left in each plan a cluster is following, by the controller's count."""
+    if not control.store_path().exists():
+        return {}
+    store = control.Store(control.store_path())
+    try:
+        return store.plans_followed(now - COUNT_LASTS)
+    finally:
+        store.close()
+
+
 def check() -> int:
     """Bring every saved job up to date. Returns how many plans changed."""
     with _LOCK, _open() as kept:
@@ -225,14 +253,21 @@ def check() -> int:
     if not waiting:
         return 0
     month, published, _ = MONTH.get()
-    changed = []
+    changed, left = [], counted(_now())
     for job_id in waiting:
         with _LOCK, _open() as kept:
             found = _read(kept, job_id)
             if not found or found[0].status != "planned":
                 continue
-            job = found[0]
-            change = rules.update(job, month, published, _now())
+            job, change = found[0], None
+            if job_id in left:
+                done = min(job.work_hours, max(0.0, job.work_hours - left[job_id]))
+                if (abs(done - rules.due(job, _now())) > OFF_PLAN + job.restart_hours
+                        and _now() < job.deadline):
+                    change = rules.report(job, done, month, published, _now())
+                    job.unseen += change is not None
+            if change is None:
+                change = rules.update(job, month, published, _now())
             _write(kept, job)
         if change:
             changed.append((job, change))

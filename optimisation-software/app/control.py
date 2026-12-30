@@ -17,7 +17,7 @@ STALE = timedelta(minutes=6)
 _LOCAL = {"localhost", "127.0.0.1", "::1"}
 
 
-def _path() -> Path:
+def store_path() -> Path:
     return Path(os.environ.get("CONTROL_STORE") or DEFAULT_PATH)
 
 
@@ -44,9 +44,9 @@ def same_site(host: str | None, origin: str | None) -> bool:
 
 def status() -> dict:
     """Everything the page shows about a real cluster."""
-    if not _path().exists():
+    if not store_path().exists():
         return {"connected": False}
-    store = Store(_path())
+    store = Store(store_path())
     try:
         now = _now()
         current = store.status()
@@ -79,9 +79,9 @@ def example(query: dict[str, list[str]]) -> dict:
 
 
 def _change(work) -> dict:
-    if not _path().exists():
+    if not store_path().exists():
         raise ValueError("no controller has run on this machine yet")
-    store = Store(_path())
+    store = Store(store_path())
     try:
         return work(store)
     finally:

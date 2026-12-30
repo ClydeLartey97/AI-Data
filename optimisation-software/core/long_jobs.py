@@ -4,7 +4,8 @@ A saved plan covers every half-hour from its start to its deadline. The past is
 fixed. The rest is planned again when prices change, and the new plan is used
 only if it saves enough to be worth the change. The deadline never moves.
 
-The job is taken to have followed its plan. Nothing here starts or stops it.
+The job is taken to have followed its plan, until someone says how much of it
+is really done. Then the rest is planned again. Nothing here starts or stops it.
 """
 from __future__ import annotations
 
@@ -22,6 +23,11 @@ MOST_DAYS = 30
 #: would cost if started at once. Smaller changes are not worth a notice.
 LEAST_SAVING = 0.01
 LEAST_SHARE = 0.005
+#: Time kept free before the deadline, because jobs often run a little longer
+#: than expected: this share of the work, but at most this share of the time
+#: there is to play with.
+SPARE_WORK = 0.05
+SPARE_SLACK = 0.25
 
 
 @dataclass
@@ -50,6 +56,8 @@ class LongJob:
     estimated: list[bool] = field(default_factory=list)
     changes: list[dict] = field(default_factory=list)
     unseen: int = 0
+    #: Hours of work that will not be done by the deadline, if it is too late.
+    short: float = 0.0
 
     @property
     def start(self) -> datetime:
@@ -116,10 +124,17 @@ def read_request(given: object, now: datetime) -> LongJob:
         hourly_cost=_number(given, "hourly_cost", 0, 1_000_000, 0))
 
 
+def spare_slots(work: float, slots: int) -> int:
+    """Half-hours to keep free before a deadline `slots` away."""
+    slack = slots * 0.5 - work
+    return max(0, int(2 * min(max(0.5, SPARE_WORK * work), SPARE_SLACK * slack)))
+
+
 def cheapest(prices: np.ndarray, work: float, job: LongJob, state: str
              ) -> long_plan.LongPlan | None:
     """The cheapest plan for the rest of a job, electricity and hardware time
     together. Running straight away is always one of the options."""
+    prices = prices[:len(prices) - spare_slots(work, len(prices))]
     options = [len(prices)]
     if job.hourly_cost:
         first = int(np.ceil(work / 0.5))
@@ -143,7 +158,7 @@ def cheapest(prices: np.ndarray, work: float, job: LongJob, state: str
     return min(found, key=total)
 
 
-def _spread_out(plan: long_plan.LongPlan, slots: int) -> dict[str, np.ndarray]:
+def spread_out(plan: long_plan.LongPlan, slots: int) -> dict[str, np.ndarray]:
     return {name: np.concatenate([getattr(plan, name),
                                   np.zeros(slots - len(plan.kw))])
             for name in ("kw", "level", "work", "running")}
@@ -188,6 +203,14 @@ def _use_prices(job: LongJob, month: Outlook, published: dict[datetime, float]
     return planning, first
 
 
+def due(job: LongJob, now: datetime) -> float:
+    """Hours of work the plan has done by now."""
+    at = min(job.slots, max(0.0, (now - job.start) / SLOT))
+    whole = int(at)
+    return (sum(job.work[:whole])
+            + (job.work[whole] * (at - whole) if whole < job.slots else 0.0))
+
+
 def make(job: LongJob, month: Outlook, now: datetime) -> LongJob:
     """Plan a new job."""
     planning, _ = _use_prices(job, month, {})
@@ -195,7 +218,7 @@ def make(job: LongJob, month: Outlook, now: datetime) -> LongJob:
     if plan is None:
         raise ValueError(f"{job.work_hours:g} hours of work does not fit in "
                          f"{job.slots / 2:g} hours")
-    for name, values in _spread_out(plan, job.slots).items():
+    for name, values in spread_out(plan, job.slots).items():
         setattr(job, name, values.tolist())
     job.created = job.checked = now.astimezone(timezone.utc).isoformat()
     return job
@@ -221,7 +244,7 @@ def update(job: LongJob, month: Outlook, published: dict[datetime, float],
         return None
     old = {name: np.array(getattr(job, name)[fixed:])
            for name in ("kw", "level", "work", "running")}
-    new = _spread_out(plan, job.slots - fixed)
+    new = spread_out(plan, job.slots - fixed)
     last = int(np.flatnonzero(old["running"] > 0)[-1])
     saved = (electricity(old["kw"] - new["kw"], planning[fixed:])
              + job.hourly_cost * 0.5 * (last - plan.finish_slot))
@@ -241,4 +264,76 @@ def update(job: LongJob, month: Outlook, published: dict[datetime, float],
     }
     job.changes.append(change)
     job.unseen += 1
+    return change
+
+
+def _set_past(job: LongJob, fixed: int, total: float) -> None:
+    """Make the half-hours that are over add up to the work really done."""
+    planned = sum(job.work[:fixed])
+    if total <= 0:
+        for name in ("kw", "level", "work", "running"):
+            getattr(job, name)[:fixed] = [0.0] * fixed
+    elif planned > 0:
+        job.work[:fixed] = [hours * total / planned for hours in job.work[:fixed]]
+    else:  # it ran when the plan did not, so take it to have just done so
+        count = min(fixed, int(np.ceil(total / 0.5)))
+        for name, value in (("kw", job.power_kw), ("level", 1.0),
+                            ("work", total / count), ("running", 1.0)):
+            getattr(job, name)[fixed - count:fixed] = [value] * count
+
+
+def report(job: LongJob, done: float, month: Outlook,
+           published: dict[datetime, float], now: datetime) -> dict | None:
+    """Plan the rest again from the hours of work really done so far. Returns
+    the change, or None if there was nothing to correct.
+
+    If the rest no longer fits before the deadline, it runs without pauses at
+    full power, and `short` says how much will be left."""
+    now = now.astimezone(timezone.utc)
+    if job.status == "stopped":
+        raise ValueError("this plan is no longer kept up to date")
+    if now >= job.deadline:
+        raise ValueError("the deadline has passed")
+    if not 0 <= done <= job.work_hours:  # also refuses NaN
+        raise ValueError(f"hours done must be from 0 to {job.work_hours:g}")
+    fixed = min(job.slots, max(0, int((next_slot(now) - job.start) / SLOT)))
+    expected = due(job, now)
+    if abs(done - expected) < 0.01:
+        return None
+    if not fixed:
+        raise ValueError("the plan has not started yet")
+    planning, _ = _use_prices(job, month, published)
+    finish, old = job.finish, np.array(job.work[fixed:])
+    # The half-hour now under way is taken to carry on, if the job has begun.
+    rest = sum(job.work[:fixed]) - expected if done else 0.0
+    total = min(job.work_hours, done + rest)
+    _set_past(job, fixed, total)
+    left, slots = job.work_hours - total, job.slots - fixed
+    job.short, job.status = 0.0, "planned"
+    if left < 1e-6:
+        new = {name: np.zeros(slots) for name in ("kw", "level", "work", "running")}
+        job.status = "finished"
+    else:
+        state = ("not started" if not total
+                 else "running" if job.running[fixed - 1] > 0 else "paused")
+        plan = cheapest(planning[fixed:], left, job, state) if slots else None
+        if plan is not None:
+            new = spread_out(plan, slots)
+        else:
+            if state == "paused":
+                left += job.restart_hours
+            job.short = left - slots / 2
+            new = {"kw": np.full(slots, job.power_kw), "level": np.ones(slots),
+                   "work": np.full(slots, 0.5), "running": np.ones(slots)}
+    for name, values in new.items():
+        setattr(job, name, getattr(job, name)[:fixed] + values.tolist())
+    job.checked = now.isoformat()
+    change = {
+        "at": job.checked, "saved": 0.0, "reported": round(done, 2),
+        "due": round(expected, 2), "short": round(job.short, 2),
+        "moved_hours": round(float(np.maximum(0, new["work"] - old).sum()), 2),
+        "finish_before": finish.isoformat(), "finish": job.finish.isoformat(),
+        "published_slots": 0, "price_gap": None,
+    }
+    job.changes.append(change)
     return change

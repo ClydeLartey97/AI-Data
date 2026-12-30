@@ -99,7 +99,9 @@ found, the job runs as usual and the Control page says so. A job without
 
 The controller counts the work done itself, from the time the job has run and
 its power, because Slurm and Kubernetes start counting again after a pause. The
-plan is not told if the real job falls behind.
+app reads this count every 20 minutes. If the job is more than half an hour of
+work and one restart away from its plan, the app plans the rest again and says
+so.
 
 It reads `data/long-jobs.sqlite`. Set `LONG_JOBS_STORE` if that is somewhere
 else.

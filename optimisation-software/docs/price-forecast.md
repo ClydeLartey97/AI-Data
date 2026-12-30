@@ -71,7 +71,11 @@ the job would cost started at once. The deadline never moves. Each change is
 kept with its reason, shown in the menu on every page, and sent as a
 notification on a Mac.
 
-The app assumes the job followed its plan. It does not start or pause it.
+The app does not start or pause the job, and assumes it followed its plan. If it
+did not, enter the hours really done under "How much is done" and the rest is
+planned again. A cluster controller that is following the plan does this by
+itself. If the rest no longer fits before the deadline, it runs without pauses
+and the page says how much will be left.
 
 ## Run it again
 

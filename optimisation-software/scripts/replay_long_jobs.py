@@ -74,11 +74,13 @@ def replay(task) -> dict[str, float | None]:
             state = ("not started" if not on[:past].any()
                      else "running" if on[past - 1] > 0 else "paused")
             plan = long_jobs.cheapest(prices_now, left, job, state)
-            if len(kw) and (plan is None or long_jobs.electricity(
-                    kw[past:] - plan.kw, prices_now) < least):
+            # The plan stops short of the deadline, to keep some time free.
+            new = plan and long_jobs.spread_out(plan, len(prices_now))
+            if len(kw) and (new is None or long_jobs.electricity(
+                    kw[past:] - new["kw"], prices_now) < least):
                 continue
-            kw, done, on = (np.concatenate([old[:past], new]) for old, new in (
-                (kw, plan.kw), (done, plan.work), (on, plan.running)))
+            kw, done, on = (np.concatenate([old[:past], new[name]]) for old, name in (
+                (kw, "kw"), (done, "work"), (on, "running")))
             kept[risk].append(day)
         found[risk] = (long_jobs.electricity(kw, flat)
                        if abs(done.sum() - work) < 1e-6 else None)

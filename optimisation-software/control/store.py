@@ -28,7 +28,7 @@ create table if not exists samples (at text primary key, power_kw real not null,
     limit_kw real, price real, running integer not null,
     waiting integer not null);
 create table if not exists progress (job_id text primary key,
-    at text not null, hours_left real not null);
+    plan_id text not null, at text not null, hours_left real not null);
 create index if not exists actions_job on actions (job_id);
 create index if not exists actions_open on actions (status);
 """
@@ -85,10 +85,16 @@ class Store:
         return ((datetime.fromisoformat(rows[0]["at"]), rows[0]["hours_left"])
                 if rows else None)
 
-    def save_progress(self, job_id: str, now: datetime,
+    def save_progress(self, job_id: str, plan_id: str, now: datetime,
                       hours_left: float) -> None:
-        self._write("insert or replace into progress values (?, ?, ?)",
-                    (job_id, _text(now), hours_left))
+        self._write("insert or replace into progress values (?, ?, ?, ?)",
+                    (job_id, plan_id, _text(now), hours_left))
+
+    def plans_followed(self, since: datetime) -> dict[str, float]:
+        """Work left in each saved plan a job was following after `since`."""
+        rows = self._read("select * from progress where at >= ? order by at",
+                          (_text(since),))
+        return {row["plan_id"]: row["hours_left"] for row in rows}
 
     def samples(self, since: datetime) -> list[dict]:
         return self._read("select * from samples where at >= ? order by at",

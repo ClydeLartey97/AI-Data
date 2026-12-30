@@ -63,6 +63,24 @@ def test_nothing_changes_while_prices_stay_the_same():
     assert job.kw == before and job.unseen == 0 and not job.changes
 
 
+@pytest.mark.parametrize("work, slots, spare", [
+    (100, 672, 10),  # 5% of the work
+    (4, 48, 1),      # at least half an hour
+    (100, 208, 2),   # a quarter of the 4 hours there are to play with
+    (24, 48, 0),     # no time at all
+])
+def test_time_is_kept_free_before_the_deadline(work, slots, spare):
+    assert rules.spare_slots(work, slots) == spare
+
+
+def test_a_plan_leaves_that_time_free_even_when_the_last_hours_are_cheapest():
+    prices = np.resize(100.0, 1488)
+    prices[270:340] = np.linspace(10, 1, 70)  # the last hours are cheapest
+    job = rules.make(_job(work_hours=25, power_levels=[]), _month(START, 30, prices),
+                     START)
+    assert job.deadline - job.finish == timedelta(hours=1)
+
+
 def test_a_plan_moves_to_new_cheap_hours_and_keeps_the_deadline():
     job, prices = _planned()
     now = START + timedelta(hours=24)
@@ -93,6 +111,66 @@ def test_the_deadline_holds_through_a_week_of_surprises():
             assert sum(job.work) == pytest.approx(job.work_hours, abs=1e-6)
             assert job.finish <= job.deadline
         assert job.status == "finished"
+
+
+@pytest.mark.parametrize("share", [0.0, 0.4, 0.9, 1.3])
+def test_the_rest_is_planned_again_from_what_is_really_done(share):
+    job, prices = _planned()
+    later = START + timedelta(hours=60, minutes=10)
+    expected = rules.due(job, later)
+    assert 1 < expected < 25
+    before = job.finish
+    month = _month(START + timedelta(hours=60), 30, prices[120:])
+    change = rules.report(job, expected * share, month, {}, later)
+    assert sum(job.work) == pytest.approx(40)
+    assert rules.due(job, later) == pytest.approx(expected * share, abs=0.5)
+    assert job.finish <= job.deadline and not job.short
+    assert change["reported"] == pytest.approx(expected * share, abs=0.01)
+    assert change["finish_before"] == before.isoformat()
+    # It is right from then on, so the same report changes nothing.
+    assert rules.report(job, rules.due(job, later), month, {}, later) is None
+
+
+def test_work_done_before_the_plan_ran_it_is_counted():
+    job, prices = _planned()
+    first = job.stamp(int(np.flatnonzero(job.running)[0]))
+    if first <= START + timedelta(hours=1):  # make it a plan that waits
+        job.work[:4], job.running[:4], job.kw[:4] = [0.0] * 4, [0.0] * 4, [0.0] * 4
+    later = START + timedelta(hours=2, minutes=20)
+    rules.report(job, 1.5, _month(START + timedelta(hours=2), 30, prices[4:]), {}, later)
+    assert sum(job.work) == pytest.approx(40)
+    assert job.finish <= job.deadline
+
+
+def test_a_job_too_far_behind_runs_without_pauses_and_says_what_is_left():
+    job, prices = _planned(days=2, work_hours=40)
+    later = START + timedelta(hours=20, minutes=10)
+    month = _month(START + timedelta(hours=20), 30, prices[40:])
+    change = rules.report(job, 0, month, {}, later)
+    assert job.short == pytest.approx(40 - 28) and change["short"] == job.short
+    assert all(job.running[40:]) and not any(job.running[:40])
+    assert job.finish == job.deadline
+    assert rules.update(job, month, {}, later) is None  # and it stays that way
+
+
+def test_a_job_that_is_done_early_is_finished():
+    job, prices = _planned()
+    later = START + timedelta(hours=60)
+    rules.report(job, 40, _month(later, 30, prices[120:]), {}, later)
+    assert job.status == "finished" and job.finish <= later + timedelta(minutes=30)
+    assert sum(job.work) == pytest.approx(40)
+
+
+@pytest.mark.parametrize("done, hours, status, words", [
+    (41, 5, "planned", "from 0 to 40"), (float("nan"), 5, "planned", "from 0 to 40"),
+    (5, 24 * 8, "planned", "deadline has passed"),
+    (5, 5, "stopped", "no longer kept"), (5, 0.1, "planned", "has not started")])
+def test_reports_that_make_no_sense_are_refused(done, hours, status, words):
+    job, prices = _planned()
+    job.status = status
+    with pytest.raises(ValueError, match=words):
+        rules.report(job, done, _month(START, 30, prices), {},
+                     START + timedelta(hours=hours))
 
 
 def test_past_half_hours_take_the_published_price():
@@ -178,6 +256,51 @@ def test_a_stopped_job_is_left_alone_and_a_removed_one_is_gone(shelf):
     assert page.listing()["jobs"] == []
     with pytest.raises(ValueError, match="no saved job"):
         page.post("/api/v1/long-jobs/seen", {"id": saved["id"]})
+
+
+def test_a_job_that_has_fallen_behind_is_planned_again_and_told(shelf):
+    clock, told = shelf
+    saved = page.post("/api/v1/long-jobs/save", GIVEN)["job"]
+    store = page.control.Store(page.control.store_path())
+    clock["now"] = START + timedelta(hours=48, minutes=10)
+    due = page.listing()["jobs"][0]["work_done"]
+    assert due > 3
+    # A count that is close, or old, changes nothing.
+    store.save_progress("7", saved["id"], clock["now"], 40 - due + 0.4)
+    assert page.check() == 0
+    store.save_progress("7", saved["id"], clock["now"] - timedelta(hours=1), 39)
+    assert page.check() == 0
+    store.save_progress("7", saved["id"], clock["now"], 39)
+    store.close()
+    assert page.check() == 1 and told == ["Week of work"]
+    job = page.listing()["jobs"][0]
+    assert job["work_done"] == pytest.approx(1, abs=0.5) and job["unseen"] == 1
+    assert job["changes"][0]["reported"] == 1 and job["finish"] <= job["deadline"]
+    assert page.check() == 0
+
+
+def test_real_progress_can_be_given_by_hand(shelf):
+    clock, _ = shelf
+    saved = page.post("/api/v1/long-jobs/save", GIVEN)["job"]
+    clock["now"] = START + timedelta(hours=48, minutes=10)
+    page.post("/api/v1/long-jobs/report", {"id": saved["id"], "done_hours": 0})
+    job = page.listing()["jobs"][0]
+    assert job["work_done"] == 0 and job["unseen"] == 0 and len(job["changes"]) == 1
+    for wrong in (None, "2", True, -1, 41):
+        with pytest.raises(ValueError):
+            page.post("/api/v1/long-jobs/report", {"id": saved["id"], "done_hours": wrong})
+
+
+def test_a_notice_says_what_happened(monkeypatch):
+    sent = []
+    monkeypatch.setattr(page.sys, "platform", "darwin")
+    monkeypatch.setattr(page.subprocess, "run", lambda args, **_: sent.append(args[-2]))
+    job, prices = _planned(days=2)
+    later = START + timedelta(hours=20, minutes=10)
+    month = _month(START + timedelta(hours=20), 30, prices[40:])
+    page.notify(job, rules.report(job, 0, month, {}, later))
+    assert "0 hours are done, not" in sent[0]
+    assert sent[0].endswith("About 12 hours will be left at the deadline.")
 
 
 def test_the_view_adds_up(shelf):

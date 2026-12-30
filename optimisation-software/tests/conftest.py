@@ -20,3 +20,9 @@ def _own_prices(tmp_path, monkeypatch):
 def _own_runs(tmp_path, monkeypatch):
     """Nor must training runs on it, which correct its estimates."""
     monkeypatch.setenv("TRAINING_RUNS", str(tmp_path / "runs"))
+
+
+@pytest.fixture(autouse=True)
+def _own_controller(tmp_path, monkeypatch):
+    """Nor may a controller that is running on it."""
+    monkeypatch.setenv("CONTROL_STORE", str(tmp_path / "control.sqlite"))
