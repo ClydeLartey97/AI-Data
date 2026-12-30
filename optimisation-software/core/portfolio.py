@@ -4,18 +4,20 @@ Schedules several jobs without going over the facility's power capacity. It
 maximises operator utility, then minimises carbon, cost and delay in that
 order. Cost and carbon budgets are hard limits, not weights.
 
-Uses bounded exhaustive search, so the answer is exact and repeatable. If the
-search space is over the configured limit it refuses rather than falling back
-to a heuristic.
+The answer is exact and repeatable. The search leaves out a group of schedules
+only when the least it could cost, or emit, is already more than the best plan
+found. If it has to try more than the configured limit it refuses rather than
+falling back to a heuristic.
 """
 from __future__ import annotations
 
 import math
+from bisect import bisect_left
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from core.energy import (EnergyDispatchResult, SiteEnergyProfile,
-                         dispatch_energy)
+from core.energy import (EnergyDispatchResult, SiteDispatcher,
+                         SiteEnergyProfile, SiteScore, dispatch_energy)
 from core.evidence import WORK_UNITS
 from core.planner import (PERIOD_HOURS, PlanOption, PlanningCandidate,
                           PlanningRequest, enumerate_options)
@@ -129,6 +131,9 @@ class PortfolioPolicy:
     capacities: tuple[SiteCapacity, ...]
     max_total_cost: float | None = None
     max_total_carbon_kg: float | None = None
+    #: The most schedules to try. Up to this many possible schedules, every tie
+    #: is compared. With more, the first of any that cost the same is kept, and
+    #: the search refuses if it has to try more than this.
     max_search_combinations: int = 1_000_000
     energy_profiles: tuple[SiteEnergyProfile, ...] = ()
     energy_priority: str = "renewable"
@@ -336,6 +341,419 @@ def _dependency_order(jobs: list[PortfolioJob]) -> list[PortfolioJob]:
     return ordered
 
 
+def _site_loads(assignments: list[PortfolioAssignment],
+                profiles: dict[tuple[str, str], SiteEnergyProfile]):
+    """Each site's energy profile with the average power each job draws from
+    it, by job and half hour."""
+    loads: dict[tuple[str, str], dict[str, dict[datetime, float]]] = {
+        key: {} for key in profiles}
+    for assignment in assignments:
+        candidate = assignment.option.candidate
+        key = candidate.market, candidate.location
+        job = loads[key].setdefault(assignment.job.job_id, {})
+        for _, _, timestamp, power, hours in _occupied_slots(
+                assignment.option, profiles[key]):
+            job[timestamp] = job.get(timestamp, 0.0) + power * hours / PERIOD_HOURS
+    return [(profile, loads[key]) for key, profile in sorted(profiles.items())]
+
+
+#: How far a bound may be from the true figure through rounding. A schedule is
+#: only left out when it is worse by more than this, relative to the best.
+ROUNDING = 1e-9
+
+
+#: With a battery every later half hour depends on the ones before, so each
+#: schedule takes this many times longer to work out and counts as this many.
+TRIES_PER_BATTERY_SCHEDULE = 20
+
+
+class _Placement:
+    """One start time for one job, with what the search needs to know."""
+
+    __slots__ = ("option", "site", "slots", "loads", "span", "alone",
+                 "start", "finish", "rate", "own", "least")
+
+    def __init__(self, option: PlanOption, site: tuple[str, str]) -> None:
+        self.option, self.site = option, site
+        #: (usage key, base load, power, site limit)
+        self.slots: list[tuple[tuple, float, float, float]] = []
+        #: Average power by interval number, for the energy dispatch.
+        self.loads: dict[int, float] = {}
+        #: First and last interval.
+        self.span = (0, -1)
+        #: Figures with no other job running, once worked out.
+        self.alone: SiteScore | None = None
+        #: In hours, for the bounds.
+        self.start = option.start_time.timestamp() / 3600
+        self.finish = option.finish_time.timestamp() / 3600
+        self.rate = option.candidate.hardware_cost_per_hour
+        #: The least this can come to while it runs, and that together with
+        #: the wait before it and the jobs that follow it.
+        self.own = self.least = 0.0
+
+
+class _Search:
+    """Looks for the best schedule, jobs in dependency order.
+
+    `measure` is the first thing the policy ranks on after utility, if it can
+    be bounded: "cost", "carbon" or None. With it, placements are tried
+    cheapest first and a branch stops when nothing left in it can win. Without
+    it, every schedule is tried.
+    """
+
+    def __init__(self, options_by_job, policy: PortfolioPolicy,
+                 capacity: dict[tuple[str, str], SiteCapacity],
+                 profiles: dict[tuple[str, str], SiteEnergyProfile],
+                 search_bound: int) -> None:
+        self.policy, self.profiles = policy, profiles
+        self.sites = {key: SiteDispatcher(profile)
+                      for key, profile in sorted(profiles.items())}
+        self.jobs = [job for job, _ in options_by_job]
+        #: Whether trying every schedule would go over the limit.
+        self.limited = search_bound > policy.max_search_combinations
+        self.most_tries = policy.max_search_combinations // (
+            TRIES_PER_BATTERY_SCHEDULE if any(
+                profile.battery is not None for profile in profiles.values()) else 1)
+        self.time_counts = any(candidate.hardware_cost_per_hour
+                               for job in self.jobs
+                               for candidate in job.candidates)
+        self.hardware = False
+        self.considered = self.tried = 0
+        self.best_assignments: list[PortfolioAssignment] | None = None
+        self.best_head: tuple | None = None
+        self.best_tail: tuple | None = None
+        self.best_measure = math.inf
+
+        self.placements = [
+            [self._placement(option, capacity) for option in options]
+            for _, options in options_by_job]
+        number = {job.job_id: index for index, job in enumerate(self.jobs)}
+        self.depends = [tuple(number[name] for name in job.depends_on)
+                        for job in self.jobs]
+        # Jobs with nowhere to go can never add to the utility.
+        self.can_run: list[bool] = []
+        for index, needed in enumerate(self.depends):
+            self.can_run.append(bool(self.placements[index])
+                                and all(self.can_run[other] for other in needed))
+
+        self.measure = self._measure()
+        #: Jobs whose bound is counted with the last job they depend on.
+        self.followers: list[list[int]] = [[] for _ in self.jobs]
+        self.roots: list[int] = []
+        for index, needed in enumerate(self.depends):
+            (self.followers[max(needed)] if needed else self.roots).append(index)
+        self.starts: list[list[float]] = [[] for _ in self.jobs]
+        self.least_from: list[list[float]] = [[] for _ in self.jobs]
+        self.wait_rate = [0.0] * len(self.jobs)
+        self.earliest = [job.earliest_start.timestamp() / 3600 for job in self.jobs]
+        if self.measure:
+            self._bound()
+        self.usage: dict[tuple, float] = {}
+        self.chosen: list[_Placement | None] = [None] * len(self.jobs)
+
+    # ---- What can be known before searching -------------------------------
+
+    def _placement(self, option: PlanOption, capacity) -> _Placement:
+        site = option.candidate.market, option.candidate.location
+        profile = self.profiles.get(site)
+        found = _Placement(option, site)
+        limit = capacity[site]
+        numbers = self.sites[site].index if profile is not None else {}
+        slots = _occupied_slots(option, profile)
+        for market, location, timestamp, power, hours in slots:
+            base = (profile.facility_at(timestamp).base_load_kw
+                    if profile is not None else 0.0)
+            found.slots.append(((market, location, timestamp), base, power,
+                                limit.limit_at(timestamp) + 1e-9))
+            if profile is not None:
+                interval = numbers[timestamp]
+                found.loads[interval] = (found.loads.get(interval, 0.0)
+                                         + power * hours / PERIOD_HOURS)
+        if found.loads:
+            found.span = min(found.loads), max(found.loads)
+        return found
+
+    def _measure(self) -> str | None:
+        policy = self.policy
+        if self.profiles:
+            if policy.energy_priority == "cost":
+                return "cost"
+            if ((policy.energy_priority != "carbon" or policy.price_only)
+                    and any(profile.battery is not None or any(
+                        source.physical and (source.renewable or source.carbon_free)
+                        for source in profile.sources)
+                        for profile in self.profiles.values())):
+                return None  # ranks on the share of clean energy
+        # With no clean supply that share is 0 for every schedule, and carbon
+        # is 0 for every schedule when it is not known.
+        return "cost" if policy.price_only else "carbon"
+
+    def _site_bound(self, site: tuple[str, str]):
+        """For each interval, supply and its unit cost, cheapest first.
+
+        Filling a job's demand from this alone never comes to more than its
+        share when jobs run together: the cheapest supply is counted for every
+        job, and it does not matter in which order the site really uses it.
+        """
+        dispatcher, cost = self.sites[site], self.measure == "cost"
+        battery = dispatcher.battery
+
+        def unit(supply) -> float:
+            return supply.cost_per_mwh / 1000 if cost else supply.carbon_g_per_kwh / 1000
+
+        stored = None
+        if battery is not None:
+            # What is in the battery costs at least the cheapest thing that
+            # could have been put there.
+            initial = (battery.initial_cost_per_mwh if cost
+                       else battery.initial_carbon_g_per_kwh) / 1000
+            stored = min([initial] + [
+                unit(supply) / dispatcher.efficiency
+                for slot in dispatcher.slots for supply in slot.charging
+            ]) / dispatcher.efficiency
+        bounds = []
+        for slot in dispatcher.slots:
+            left = {}
+            if battery is None:
+                need = slot.base_need
+                for supply in (*slot.must_take, *slot.dispatchable):
+                    used = min(need, supply.energy_kwh)
+                    need -= used
+                    left[supply.source_id] = supply.energy_kwh - used
+            steps = [(unit(supply), left.get(supply.source_id, supply.energy_kwh))
+                     for supply in (*slot.must_take, *slot.dispatchable)]
+            if stored is not None:
+                steps.append((stored, battery.max_discharge_kw
+                              * dispatcher.period_hours))
+            bounds.append(sorted(step for step in steps if step[1] > 0))
+        return bounds
+
+    def _bound(self) -> None:
+        """Work out the least each placement, and what follows it, can cost."""
+        site_bounds = {site: self._site_bound(site) for site in self.sites}
+
+        def alone(placement: _Placement) -> float:
+            option = placement.option
+            if not self.profiles:
+                return (option.cost if self.measure == "cost"
+                        else _carbon(option, self.policy.price_only))
+            total = 0.0
+            bounds = site_bounds[placement.site]
+            for interval, power in placement.loads.items():
+                need = power * PERIOD_HOURS
+                for price, supply in bounds[interval]:
+                    if need <= supply:
+                        total += need * price
+                        break
+                    total += supply * price
+                    need -= supply
+            return total
+
+        self.hardware = self.time_counts and self.measure == "cost"
+        for index in range(len(self.jobs) - 1, -1, -1):
+            placements = self.placements[index]
+            # A job that waits for one other knows how long it waited. With
+            # more, the last to finish is not known here, so waiting is free.
+            if self.hardware and len(self.depends[index]) <= 1:
+                self.wait_rate[index] = min(
+                    (item.rate for item in placements), default=0.0)
+            for item in placements:
+                item.own = alone(item) + (
+                    item.rate * (item.finish - item.start) if self.hardware else 0.0)
+                item.least = (item.own + self.wait_rate[index] * item.start
+                              + sum(self._least(child, item.finish)
+                                    for child in self.followers[index]))
+            # Rounded so that ties go to the earliest.
+            placements.sort(key=lambda item: (
+                round(item.least, 10), item.option.delay_hours, item.start,
+                item.option.candidate.key))
+            by_start = sorted(placements, key=lambda item: item.start)
+            self.starts[index] = [item.start for item in by_start]
+            least, found = math.inf, []
+            for item in reversed(by_start):
+                least = min(least, item.least)
+                found.append(least)
+            self.least_from[index] = found[::-1]
+
+    def _least(self, index: int, ready: float) -> float:
+        """The least a job and its followers can come to from `ready` on."""
+        if not self.can_run[index]:
+            return 0.0
+        place = bisect_left(self.starts[index], ready - ROUNDING)
+        if place == len(self.starts[index]):
+            return math.inf
+        return (self.least_from[index][place]
+                - self.wait_rate[index] * max(self.earliest[index], ready))
+
+    # ---- The search -------------------------------------------------------
+
+    def run(self) -> None:
+        self._place(0, 0.0, 0.0, 0.0, 0.0, 0.0, {
+            index: self._least(index, -math.inf) for index in self.roots
+        } if self.measure else {})
+
+    def _too_dear(self, least: float) -> bool:
+        """Whether `least` is worse than the best plan found. In a search too
+        big to try every tie, being no better is enough."""
+        margin = ROUNDING * max(1.0, abs(self.best_measure))
+        return least > self.best_measure + (-margin if self.limited else margin)
+
+    def _over(self, cost: float, carbon: float) -> bool:
+        policy = self.policy
+        return ((policy.max_total_cost is not None
+                 and cost > policy.max_total_cost + 1e-12)
+                or (policy.max_total_carbon_kg is not None
+                    and carbon > policy.max_total_carbon_kg + 1e-12))
+
+    def _place(self, index: int, utility: float, cost: float, carbon: float,
+               delay: float, spent: float, waiting: dict[int, float]) -> None:
+        """Try every place for one job, and for those after it.
+
+        `spent` is the least the jobs placed so far come to. `waiting` is the
+        least still to come, by job.
+        """
+        self.tried += 1
+        if self.limited and self.tried > self.most_tries:
+            raise ValueError("finding the best schedule takes more than "
+                             "max_search_combinations tries")
+        reach = utility
+        for later in range(index, len(self.jobs)):
+            if self.can_run[later]:
+                reach += self.jobs[later].utility
+        if self.best_head is not None:
+            if reach < -self.best_head[0] - 1e-12:
+                return
+            if self._decided(reach) and self._too_dear(
+                    spent + sum(waiting.values())):
+                return
+        if index == len(self.jobs):
+            self._consider(utility, cost, carbon, delay)
+            return
+
+        job = self.jobs[index]
+        rest = {other: least for other, least in waiting.items() if other != index}
+        needed = [self.chosen[other] for other in self.depends[index]]
+        if all(item is not None for item in needed):
+            ready = max((item.option.finish_time for item in needed), default=None)
+            anchor = max([self.earliest[index]] + [item.finish for item in needed])
+            elsewhere = (spent + sum(rest.values())
+                         - self.wait_rate[index] * anchor)
+            usage = self.usage
+            for item in self.placements[index]:
+                if self._decided(reach) and self._too_dear(elsewhere + item.least):
+                    break  # they are in order, so the rest are no better
+                option = item.option
+                if ready is not None and option.start_time < ready:
+                    continue
+                next_cost, next_carbon = cost, carbon
+                if not self.profiles:
+                    next_cost += option.cost
+                    next_carbon += _carbon(option, self.policy.price_only)
+                    if self._over(next_cost, next_carbon):
+                        continue
+                if any(base + usage.get(key, 0.0) + power > limit
+                       for key, base, power, limit in item.slots):
+                    continue
+                next_spent, next_waiting = spent, rest
+                if self.measure:
+                    next_spent += item.own + (
+                        item.rate * (item.start - anchor) if self.hardware else 0.0)
+                    # Infinite if one no longer fits. That can only end in a
+                    # schedule that does less work.
+                    next_waiting = {**rest, **{
+                        child: self._least(child, item.finish)
+                        for child in self.followers[index]}}
+                before = [usage.get(key, 0.0) for key, _, _, _ in item.slots]
+                for key, _, power, _ in item.slots:
+                    usage[key] = usage.get(key, 0.0) + power
+                self.chosen[index] = item
+                self._place(index + 1, utility + job.utility, next_cost,
+                            next_carbon, delay + option.delay_hours,
+                            next_spent, next_waiting)
+                self.chosen[index] = None
+                for (key, _, _, _), value in zip(item.slots, before):
+                    usage[key] = value
+        if not job.mandatory:
+            self._place(index + 1, utility, cost, carbon, delay, spent, rest)
+
+    def _decided(self, reach: float) -> bool:
+        """Whether nothing left can do more work than the best plan found, so
+        that only the measure can beat it."""
+        return (self.measure is not None and self.best_head is not None
+                and reach <= -self.best_head[0])
+
+    def _scores(self) -> list[list[SiteScore]]:
+        """Each site's figures for the jobs placed. Jobs that never run at the
+        same time do not affect each other without a battery."""
+        found = []
+        for site, dispatcher in self.sites.items():
+            here = [(job.job_id, item) for job, item in zip(self.jobs, self.chosen)
+                    if item is not None and item.site == site]
+            spans = sorted(item.span for _, item in here)
+            if here and dispatcher.battery is None and all(
+                    one[1] < two[0] for one, two in zip(spans, spans[1:])):
+                for job_id, item in here:
+                    if item.alone is None:
+                        item.alone = dispatcher.score({job_id: item.loads})
+                found.append([item.alone for _, item in here])
+            else:
+                found.append([dispatcher.score(
+                    {job_id: item.loads for job_id, item in here})])
+        return found
+
+    def _consider(self, utility: float, cost: float, carbon: float,
+                  delay: float) -> None:
+        """Compare one whole schedule with the best so far."""
+        self.considered += 1
+        renewable = carbon_free = energy = 0.0
+        scores: list[list[SiteScore]] = []
+        if self.profiles:
+            scores = self._scores()
+            if not all(score.feasible for site in scores for score in site):
+                return
+            energy, renewable, carbon_free, cost, carbon = (
+                sum([sum([job[figure] for score in site for job in score.jobs])
+                     for site in scores]) for figure in range(5))
+            if self.policy.price_only:
+                carbon = 0.0
+            if self._over(cost, carbon):
+                return
+        placed = [(job, item.option) for job, item in zip(self.jobs, self.chosen)
+                  if item is not None]
+        # Plans rank on electricity plus hardware time. Limits on spending
+        # stay on electricity.
+        ranked_cost = cost + (sum(hardware_costs(
+            (job, option.candidate, option.finish_time)
+            for job, option in placed).values()) if self.time_counts else 0.0)
+        if self.profiles:
+            clean = renewable / energy if energy > 1e-12 else 0.0
+            free = carbon_free / energy if energy > 1e-12 else 0.0
+            head = (-utility, *{
+                "renewable": (-clean, -free, carbon, ranked_cost),
+                "carbon_free": (-free, -clean, carbon, ranked_cost),
+                "carbon": (carbon, -clean, -free, ranked_cost),
+                "cost": (ranked_cost, carbon, -clean, -free),
+            }[self.policy.energy_priority], energy)
+        else:
+            head = (-utility, carbon, ranked_cost)
+        if self.best_head is not None and head > self.best_head:
+            return
+        tail = (
+            sum([self.sites[site].score({
+                job.job_id: item.loads for job, item in zip(self.jobs, self.chosen)
+                if item is not None and item.site == site}).curtailed_kwh
+                for site in self.sites]),
+            delay,
+            tuple(sorted((job.job_id, option.start_time.isoformat(),
+                          option.candidate.key) for job, option in placed)),
+        )
+        if self.best_head is None or (head, tail) < (self.best_head, self.best_tail):
+            self.best_head, self.best_tail = head, tail
+            self.best_measure = carbon if self.measure == "carbon" else ranked_cost
+            self.best_assignments = [PortfolioAssignment(job, option)
+                                     for job, option in placed]
+
+
 def optimise_portfolio(jobs: list[PortfolioJob],
                        policy: PortfolioPolicy) -> PortfolioResult:
     """Return the exact capacity-feasible portfolio schedule."""
@@ -396,221 +814,21 @@ def optimise_portfolio(jobs: list[PortfolioJob],
                 raise ValueError(f"mandatory job {job.job_id!r} is infeasible: {reason}")
         options_by_job.append((job, options))
 
-    # Jobs are in a deterministic topological order. Within each dependency
-    # frontier, mandatory and high-utility work is considered first.
     search_bound = 1
     for job, options in options_by_job:
         search_bound *= len(options) + (0 if job.mandatory else 1)
-        if search_bound > policy.max_search_combinations:
-            raise ValueError(
-                "portfolio exact-search upper bound exceeds max_search_combinations"
-            )
 
-    time_counts = any(candidate.hardware_cost_per_hour
-                      for job in jobs for candidate in job.candidates)
-    remaining_utility = [0.0] * (len(options_by_job) + 1)
-    for index in range(len(options_by_job) - 1, -1, -1):
-        remaining_utility[index] = (
-            remaining_utility[index + 1] + options_by_job[index][0].utility
-        )
-
-    usage: dict[tuple[str, str, datetime], float] = {}
-    selected: list[PortfolioAssignment] = []
-    selected_by_job: dict[str, PortfolioAssignment] = {}
-    best_assignments: list[PortfolioAssignment] | None = None
+    search = _Search(options_by_job, policy, capacity, energy_profiles,
+                     search_bound)
+    search.run()
+    best_assignments = search.best_assignments
+    considered = search.considered
     best_dispatches: tuple[EnergyDispatchResult, ...] = ()
-    best_key: tuple | None = None
-    considered = 0
+    if best_assignments is not None and energy_profiles:
+        best_dispatches = tuple(
+            dispatch_energy(profile, loads) for profile, loads in
+            _site_loads(best_assignments, energy_profiles))
 
-    def recurse(index: int, utility: float, cost: float, carbon: float,
-                energy: float, delay: float) -> None:
-        nonlocal best_assignments, best_dispatches, best_key, considered
-        if best_key is not None and utility + remaining_utility[index] < -best_key[0] - 1e-12:
-            return
-        if index == len(options_by_job):
-            considered += 1
-            evaluated_cost = cost
-            evaluated_carbon = carbon
-            evaluated_carbon_free = 0.0
-            evaluated_renewable = 0.0
-            evaluated_curtailment = 0.0
-            evaluated_energy = energy
-            evaluated_dispatches: tuple[EnergyDispatchResult, ...] = ()
-            if energy_profiles:
-                loads_by_site: dict[
-                    tuple[str, str], dict[str, dict[datetime, float]]
-                ] = {key: {} for key in energy_profiles}
-                for assignment in selected:
-                    option = assignment.option
-                    site_key = (
-                        option.candidate.market, option.candidate.location,
-                    )
-                    loads = loads_by_site[site_key].setdefault(
-                        assignment.job.job_id, {}
-                    )
-                    for _, _, timestamp, power, hours in _occupied_slots(
-                        option, energy_profiles[site_key],
-                    ):
-                        average_power = power * hours / PERIOD_HOURS
-                        loads[timestamp] = (
-                            loads.get(timestamp, 0.0) + average_power
-                        )
-                dispatches = tuple(
-                    dispatch_energy(profile, loads_by_site[site_key])
-                    for site_key, profile in sorted(energy_profiles.items())
-                )
-                if not all(dispatch.feasible for dispatch in dispatches):
-                    return
-                evaluated_cost = sum(
-                    dispatch.ai_cost for dispatch in dispatches
-                )
-                evaluated_carbon = 0.0 if policy.price_only else sum(
-                    dispatch.ai_carbon_kg for dispatch in dispatches
-                )
-                evaluated_carbon_free = sum(
-                    dispatch.ai_carbon_free_kwh for dispatch in dispatches
-                )
-                evaluated_renewable = sum(
-                    dispatch.ai_renewable_kwh for dispatch in dispatches
-                )
-                evaluated_curtailment = sum(
-                    dispatch.curtailed_kwh for dispatch in dispatches
-                )
-                evaluated_energy = sum(
-                    dispatch.ai_energy_kwh for dispatch in dispatches
-                )
-                if (policy.max_total_cost is not None
-                        and evaluated_cost > policy.max_total_cost + 1e-12):
-                    return
-                if (policy.max_total_carbon_kg is not None
-                        and evaluated_carbon
-                        > policy.max_total_carbon_kg + 1e-12):
-                    return
-                evaluated_dispatches = dispatches
-            signature = tuple(sorted(
-                (assignment.job.job_id, assignment.option.start_time.isoformat(),
-                 assignment.option.candidate.key)
-                for assignment in selected
-            ))
-            renewable_match = (
-                evaluated_renewable / evaluated_energy
-                if evaluated_energy > 1e-12 else 0.0
-            )
-            carbon_free_match = (
-                evaluated_carbon_free / evaluated_energy
-                if evaluated_energy > 1e-12 else 0.0
-            )
-            # Plans rank on electricity plus hardware time. Limits on spending
-            # stay on electricity.
-            ranked_cost = evaluated_cost + (sum(hardware_costs(
-                (item.job, item.option.candidate, item.option.finish_time)
-                for item in selected).values()) if time_counts else 0.0)
-            energy_orders = {
-                "renewable": (
-                    -renewable_match, -carbon_free_match,
-                    evaluated_carbon, ranked_cost,
-                ),
-                "carbon_free": (
-                    -carbon_free_match, -renewable_match,
-                    evaluated_carbon, ranked_cost,
-                ),
-                "carbon": (
-                    evaluated_carbon, -renewable_match,
-                    -carbon_free_match, ranked_cost,
-                ),
-                "cost": (
-                    ranked_cost, evaluated_carbon,
-                    -renewable_match, -carbon_free_match,
-                ),
-            }
-            key = (
-                (
-                    -utility,
-                    *energy_orders[policy.energy_priority],
-                    evaluated_energy,
-                    evaluated_curtailment,
-                    delay,
-                    signature,
-                )
-                if energy_profiles else (
-                    -utility, evaluated_carbon, ranked_cost,
-                    delay, signature,
-                )
-            )
-            if best_key is None or key < best_key:
-                best_key = key
-                best_assignments = list(selected)
-                best_dispatches = evaluated_dispatches
-            return
-
-        job, options = options_by_job[index]
-        dependencies = [selected_by_job.get(job_id) for job_id in job.depends_on]
-        dependencies_ready = all(item is not None for item in dependencies)
-        earliest_dependency_finish = (
-            max(item.option.finish_time for item in dependencies if item is not None)
-            if dependencies else None
-        )
-        choices: list[PlanOption | None] = [
-            option for option in options
-            if dependencies_ready
-            and (earliest_dependency_finish is None
-                 or option.start_time >= earliest_dependency_finish)
-        ]
-        if not job.mandatory:
-            choices.append(None)
-        for option in choices:
-            if option is None:
-                recurse(index + 1, utility, cost, carbon, energy, delay)
-                continue
-            next_cost = cost if energy_profiles else cost + option.cost
-            next_carbon = (carbon if energy_profiles
-                           else carbon + _carbon(option, policy.price_only))
-            if not energy_profiles:
-                if (policy.max_total_cost is not None
-                        and next_cost > policy.max_total_cost + 1e-12):
-                    continue
-                if (policy.max_total_carbon_kg is not None
-                        and next_carbon > policy.max_total_carbon_kg + 1e-12):
-                    continue
-            site_key = (option.candidate.market, option.candidate.location)
-            energy_profile = energy_profiles.get(site_key)
-            slots = _occupied_slots(option, energy_profile)
-            if any(
-                (energy_profile.facility_at(timestamp).base_load_kw
-                 if energy_profile is not None else 0.0)
-                + usage.get((market, location, timestamp), 0.0) + power
-                > capacity[(market, location)].limit_at(timestamp) + 1e-9
-                for market, location, timestamp, power, _ in slots
-            ):
-                continue
-            for market, location, timestamp, power, _ in slots:
-                key = market, location, timestamp
-                usage[key] = usage.get(key, 0.0) + power
-            assignment = PortfolioAssignment(job, option)
-            selected.append(assignment)
-            selected_by_job[job.job_id] = assignment
-            recurse(
-                index + 1,
-                utility + job.utility,
-                next_cost,
-                next_carbon,
-                energy + sum(
-                    power * hours
-                    for _, _, _, power, hours in slots
-                ),
-                delay + option.delay_hours,
-            )
-            selected_by_job.pop(job.job_id)
-            selected.pop()
-            for market, location, timestamp, power, _ in slots:
-                key = market, location, timestamp
-                remaining = usage[key] - power
-                if remaining <= 1e-12:
-                    usage.pop(key)
-                else:
-                    usage[key] = remaining
-
-    recurse(0, 0.0, 0.0, 0.0, 0.0, 0.0)
     if best_assignments is None:
         raise ValueError("no capacity- and policy-feasible portfolio schedule")
 
@@ -744,26 +962,9 @@ def schedule_earliest(jobs: list[PortfolioJob],
 
     dispatches: tuple[EnergyDispatchResult, ...] = ()
     if energy_profiles:
-        loads_by_site: dict[
-            tuple[str, str], dict[str, dict[datetime, float]]
-        ] = {key: {} for key in energy_profiles}
-        for assignment in assignments:
-            option = assignment.option
-            site_key = option.candidate.market, option.candidate.location
-            loads = loads_by_site[site_key].setdefault(
-                assignment.job.job_id, {}
-            )
-            for _, _, timestamp, power, hours in _occupied_slots(
-                option, energy_profiles[site_key],
-            ):
-                loads[timestamp] = (
-                    loads.get(timestamp, 0.0)
-                    + power * hours / PERIOD_HOURS
-                )
         dispatches = tuple(
-            dispatch_energy(profile, loads_by_site[site_key])
-            for site_key, profile in sorted(energy_profiles.items())
-        )
+            dispatch_energy(profile, loads) for profile, loads in
+            _site_loads(assignments, energy_profiles))
         if not all(dispatch.feasible for dispatch in dispatches):
             raise ValueError("earliest baseline has unmet physical energy demand")
 
