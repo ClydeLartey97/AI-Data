@@ -261,10 +261,17 @@ function showParts(){if(!starting||!queueReady)return;var root=jobRoots()[0],mis
 function wattage(kw){return Number(kw)<1?short(Number(kw)*1000)+" W":short(kw)+" kW"}
 STARTS.forEach(function(part){var name=part[0];startList(name).addEventListener("change",function(){var root=jobRoots()[0],id=this.value;if(id==="new"){setUp(root,name,"new");return}
   picked[name]=true;var select=q(root,name);select.value=id;select.dispatchEvent(new Event("change",{bubbles:true}));showParts();startList(name).focus()})});
+function jobNamed(setup){return setup.name.toLowerCase().replace(/[^a-z0-9.]+/g,"-").replace(/^-|-$/g,"")||"job-1"}
+// A job still called after a model setup is renamed when it gets another one,
+// unless a job has that name already or waits for this one by name.
+function nameAfterSetup(root){var old=value(root,"job_id"),setup=SAVED.setup_id.filter(function(item){return item.id===value(root,"setup_id")})[0];
+  if(!setup||!SAVED.setup_id.some(function(item){return jobNamed(item)===old}))return;
+  var name=jobNamed(setup);if(jobRoots().some(function(other){return other!==root&&(value(other,"job_id")===name||value(other,"depends_on").split(",").map(function(id){return id.trim()}).indexOf(old)>=0)}))return;
+  if(value(root,"workflow_id")===old)q(root,"workflow_id").value=name;q(root,"job_id").value=name}
 document.getElementById("startJob").addEventListener("submit",async function(event){event.preventDefault();if(!queueReady)return;var root=jobRoots()[0],missing=missingParts();
   if(missing.length){missing.forEach(function(part){startList(part[0]).setAttribute("aria-invalid","true")});document.getElementById("startNote").textContent=askFor(missing);startList(missing[0][0]).focus();return}
   await root.estimate;if(!starting)return;if(root.estimateError||root.stuck){var fix=document.querySelector("#startFixes button");(fix||startList("setup_id")).focus();return}
-  var setup=SAVED.setup_id.filter(function(item){return item.id===value(root,"setup_id")})[0],id=setup.name.toLowerCase().replace(/[^a-z0-9.]+/g,"-").replace(/^-|-$/g,"")||"job-1";
+  var setup=SAVED.setup_id.filter(function(item){return item.id===value(root,"setup_id")})[0],id=jobNamed(setup);
   q(root,"job_id").value=q(root,"workflow_id").value=id;openPlan()});
 document.getElementById("startExample").addEventListener("click",function(){document.getElementById("timeframe").value="24";document.getElementById("workflowTemplate").value="training";showStart(false);document.getElementById("loadTemplate").click();openPlan()});
 function openPlan(){showStart(false);planModes={};priceLimits={};sectionCounts={};noPlan("Finding the cheapest way to run your jobs");document.getElementById("aLead").textContent="Planning…";updateOverview();buildPlan(true);scrollTo(0,0);document.getElementById("placementPolicy").focus({preventScroll:true})}
@@ -278,6 +285,7 @@ async function loadPairs(){try{var replies=await Promise.all(["/api/v1/devices",
 function setUp(root,name,id){saveQueue();var params=new URLSearchParams({market:"__MARKET_KEY__",location:"__LOCATION_KEY__",job:value(root,"job_id")});params.set("edit"+name.slice(0,-3),id||"new");location.href="/components?"+params.toString()}
 document.getElementById("jobs").addEventListener("click",function(event){var pencil=event.target.closest(".pair-edit");if(pencil){var root=pencil.closest("[data-job]"),name=pencil.dataset.edits;setUp(root,name,value(root,name))}});
 document.getElementById("jobs").addEventListener("change",function(event){var select=event.target,root=select.closest("[data-job]"),name=select.dataset.field;if(!root||!SAVED[name])return;
+  if(name==="setup_id")nameAfterSetup(root);
   if(select.value==="new"){select.value=select.dataset.last;setUp(root,name,"new");return}
   select.dataset.last=select.value;if(name==="dataset_id")q(root,"most_examples").value="";q(root,"evidence_profile_id").value="";q(root,"auto_evidence_profiles").checked=false;estimateJob(root)});
 function openJob(root,open){var body=root.querySelector(".job-body"),toggle=root.querySelector(".job-edit-toggle");body.hidden=!open;toggle.setAttribute("aria-expanded",String(open));toggle.textContent=open?"Close":"Edit"}
