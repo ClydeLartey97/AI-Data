@@ -132,6 +132,27 @@ def test_pairings_agree_with_the_estimate():
         mac.id, "example"]
 
 
+def test_known_datasets_run_from_minutes_to_months():
+    known = [item for item in saved.EXAMPLE_DATASETS if item.page]
+    assert len({item.id for item in saved.EXAMPLE_DATASETS}) == len(
+        saved.EXAMPLE_DATASETS)
+    for item in known:
+        assert item.licence and item.page.startswith("https://huggingface.co/datasets/")
+        copy = saved.parse_dataset(item.stored(), "saved-1")  # can be edited
+        assert copy.stored() == {**item.stored(), "id": "saved-1"}
+        # Shuffling the order of a web-sized dataset would fill the memory.
+        assert item.link is None or item.examples < 20_000_000
+    mac = saved.SavedDevice("mac", "Mac", "m5", 1, memory_gb=16)
+    setups = {setup.id: setup for setup in saved.EXAMPLE_SETUPS}
+    hours = [saved.estimate(mac, setups["example-small"], item)["runtime_hours"]
+             for item in known if item.link]
+    assert min(hours) < 1 and max(hours) > 24 * 30
+    hours = [saved.estimate(saved.EXAMPLE, setups["example-1b"], item)["runtime_hours"]
+             for item in known]
+    assert min(hours) < 1 and any(24 < each < 24 * 7 for each in hours)
+    assert any(24 * 7 < each < 24 * 30 for each in hours)
+
+
 def test_a_setup_can_use_part_of_a_device():
     device = saved.DEVICES.save(_raw())
     half = saved.estimate(device, _setup(accelerators=4), _data())

@@ -836,10 +836,11 @@ def test_devices_can_be_saved_used_changed_and_deleted(local_server):
                              "tokens_each": 1000})["dataset"]
     names = [row["name"] for row in
              _json(local_server + "/api/v1/datasets")[1]["datasets"]]
-    assert names == ["Notes", "Example text collection", "MusicCaps"]
+    assert names[:3] == ["Notes", "Example text collection", "MusicCaps"]
+    assert "FineWeb" in names
     names = [row["name"] for row in
              _json(local_server + "/api/v1/model-setups")[1]["setups"]]
-    assert names == ["Run", "Example training run", "Music fine-tune"]
+    assert names[:3] == ["Run", "Example training run", "Music fine-tune"]
     work = {"device_id": device["id"], "setup_id": setup["id"],
             "dataset_id": data["id"]}
     before = post("devices/estimate", work)["estimate"]

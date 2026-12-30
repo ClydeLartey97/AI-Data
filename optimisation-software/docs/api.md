@@ -455,6 +455,12 @@ and optionally `test_share` (0 to 0.5, held back for testing), a `note` and the
 name of the `file` it was counted from. A Hugging Face dataset also has a `link`,
 with its `dataset`, `config`, `split` and the `columns` to train on.
 
+The examples include well-known public datasets, from GSM8K (7,473 questions) to
+FineWeb (18.5 trillion tokens). Only their name, size, `licence` and `page` are
+kept, and no data is downloaded. The sizes come from Hugging Face or the
+dataset's own page, as noted in `hardware/saved.py`. Those with a `link` can be
+trained on from here. The web-sized ones are for planning only.
+
 `datasets/measure` reads CSV, TSV, JSONL, JSON, TXT and Parquet, and gives the
 number of `examples` and the estimated `tokens` in each column. `use` marks the
 columns that look like text. Tokens are estimated at four bytes each. The true
@@ -503,8 +509,8 @@ setup. If the job cannot run, `estimate` is null and `problem` says why.
 ## Training runs
 
 A fine-tuning job on this Mac can be started from Overview, on its schedule or
-straight away. It works on the MusicCaps example or on any text dataset added from
-a Hugging Face link, with these models:
+straight away. It works on the MusicCaps example, the known datasets that have a
+`link`, and any text dataset added from a Hugging Face link, with these models:
 
 | Name to download | Model | Files | Licence |
 |---|---|---|---|

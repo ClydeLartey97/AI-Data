@@ -112,7 +112,8 @@ function shelf(o){
   function button(text,action,name){var b=document.createElement("button");b.type="button";b.className="link";b.textContent=text;b.setAttribute("aria-label",text+" "+name);b.addEventListener("click",action);return b}
   function draw(){el(o.list).replaceChildren.apply(el(o.list),items.map(function(item){
     var row=document.createElement("div"),name=document.createElement("b"),about=document.createElement("span"),acts=document.createElement("span");
-    row.className="saved-row";name.textContent=item.name;about.textContent=item.description+(item.source==="detected"?". Found on this computer, not saved":item.source==="example"?". Example":"")+(item.note||item.goal?". "+(item.note||item.goal):"");
+    row.className="saved-row";name.textContent=item.name;about.textContent=item.description+(item.source==="detected"?". Found on this computer, not saved":item.source==="example"?". Example":"")+(item.note||item.goal?". "+(item.note||item.goal):"")+(item.licence?". Licence: "+item.licence:"");
+    if(item.page){var page=document.createElement("a");page.href=item.page;page.textContent="Its page";page.setAttribute("aria-label","The page for "+item.name);about.append(". ",page)}
     acts.append(button("Edit",function(){open(item)},item.name));
     if(item.source==="saved")acts.append(button("Delete",function(){remove(item)},item.name));
     row.append(name,about,acts);return row}))}
@@ -203,7 +204,7 @@ function shelf(o){
   ["sExamples","sTokens"].forEach(function(id){el(id).addEventListener("input",total)});
   el("cancelData").addEventListener("click",stop);
   shelf({form:"dataForm",status:"dataStatus",list:"dataList",title:"dataFormTitle",add:"newData",cancel:"cancelData",path:"/api/v1/datasets",many:"datasets",one:"dataset",noun:"dataset",
-    fill:function(d,saved){clear();used=saved?d.file:"";linked=saved&&d.link||null;el("fileStatus").textContent=used?"Counted from "+used+". Add a link or file to count again.":"";
+    fill:function(d,saved){clear();used=saved?d.file:"";linked=d&&d.link||null;el("fileStatus").textContent=used?"Counted from "+used+". Add a link or file to count again.":"";
       el("sName").value=saved?d.name:"";el("sExamples").value=d?d.examples:"";el("sTokens").value=d?d.tokens_each:"";
       el("sTest").value=d?Number((d.test_share*100).toPrecision(6)):5;el("sNote").value=saved?d.note:"";total()},
     read:function(){return{name:el("sName").value,examples:Number(el("sExamples").value),tokens_each:Number(el("sTokens").value),test_share:Number(el("sTest").value)/100,note:el("sNote").value,file:used,link:linked&&{dataset:linked.dataset,config:linked.config,split:linked.split,columns:found?found.columns.filter(function(c){return c.use}).map(function(c){return c.name}):linked.columns}}}});

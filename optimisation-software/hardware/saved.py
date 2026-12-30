@@ -176,6 +176,9 @@ class Dataset:
     #: Where training can read it on Hugging Face, and which columns to read.
     link: dict | None = None
     source: str = "saved"
+    #: For the examples: the licence it is published under and its web page.
+    licence: str = ""
+    page: str = ""
 
     @property
     def description(self) -> str:
@@ -189,6 +192,7 @@ class Dataset:
 
     def public(self) -> dict:
         return {**self.stored(), "source": self.source,
+                "licence": self.licence, "page": self.page,
                 "description": self.description}
 
 
@@ -198,7 +202,29 @@ EXAMPLE_SETUPS = (
     ModelSetup("example-small", "Music fine-tune", "qwen25-0.5b", "lora",
                passes=3, sequence_length=512,
                goal="Describe a piece of music in words", source="example"),
+    ModelSetup("example-1b", "1B model from scratch", "llama32-1b", "training",
+               passes=1, batch_size=64, source="example"),
+    ModelSetup("example-8b-lora", "8B fine-tune", "llama31-8b", "lora",
+               passes=1, batch_size=16, source="example"),
+    ModelSetup("example-70b-lora", "70B fine-tune", "llama31-70b", "lora",
+               passes=1, batch_size=16, source="example"),
 )
+
+
+def _known(key: str, name: str, examples: int, tokens_each: float, licence: str,
+           page: str, note: str = "", test_share: float = 0.01,
+           read: tuple[str, str, tuple[str, ...]] | None = None) -> Dataset:
+    """A published dataset. Only these figures are kept, never the data. `read`
+    is the config, split and columns training reads from Hugging Face."""
+    link = read and {"dataset": page, "config": read[0], "split": read[1],
+                     "columns": list(read[2])}
+    return Dataset(f"example-{key}", name, examples, tokens_each, test_share,
+                   note, link=link, source="example", licence=licence,
+                   page=f"https://huggingface.co/datasets/{page}")
+
+
+#: Share of a web-sized dataset held back for testing.
+WEB_TEST = 0.0001
 EXAMPLE_DATASETS = (
     Dataset("example", "Example text collection", 15_000_000, 1000, 0.01,
             "Made up for the example job.", source="example"),
@@ -206,6 +232,73 @@ EXAMPLE_DATASETS = (
     Dataset("example-music", "MusicCaps", 5521, 100, 0.05,
             "Music described in words, published by Google under CC BY-SA 4.0. "
             "The length is an estimate.", source="example"),
+    # Checked on 30 December 2026. Unless a line says otherwise, the examples
+    # are the row count in Hugging Face's size service, the length is its
+    # average for the columns read, at 4 characters a token, and the licence
+    # is the one on the dataset's page. Those with columns to read gave their
+    # last rows when asked, so all of each can be trained on from here.
+    _known("gsm8k", "GSM8K maths questions", 7_473, 130, "MIT", "openai/gsm8k",
+           test_share=0.05, read=("main", "train", ("question", "answer"))),
+    _known("dolly", "Dolly 15k instructions", 15_011, 196, "CC BY-SA 3.0",
+           "databricks/databricks-dolly-15k", test_share=0.05,
+           read=("default", "train", ("instruction", "context", "response"))),
+    _known("alpaca", "Alpaca instructions", 52_002, 130,
+           "CC BY-NC 4.0, not for commercial use", "tatsu-lab/alpaca",
+           test_share=0.05, read=("default", "train", ("text",))),
+    _known("ultrachat", "UltraChat 200k conversations", 207_865, 1498, "MIT",
+           "HuggingFaceH4/ultrachat_200k",
+           read=("default", "train_sft", ("messages",))),
+    _known("cnn", "CNN and Daily Mail articles", 287_113, 1082, "Apache 2.0",
+           "abisee/cnn_dailymail",
+           read=("3.0.0", "train", ("article", "highlights"))),
+    _known("openthoughts", "OpenThoughts 114k reasoning", 113_957, 4172,
+           "Apache 2.0", "open-thoughts/OpenThoughts-114k",
+           read=("default", "train", ("conversations",))),
+    _known("tinystories", "TinyStories", 2_119_719, 224, "CDLA Sharing 1.0",
+           "roneneldan/TinyStories", read=("default", "train", ("text",))),
+    _known("openmath", "OpenMathInstruct-2", 13_972_791, 270, "CC BY 4.0",
+           "nvidia/OpenMathInstruct-2",
+           read=("default", "train", ("problem", "generated_solution"))),
+    _known("wikipedia", "Wikipedia in English", 6_407_814, 787,
+           "CC BY-SA 3.0 and GFDL", "wikimedia/wikipedia",
+           "Every article on 1 November 2023.",
+           read=("20231101.en", "train", ("text",))),
+    _known("openwebtext", "OpenWebText", 8_013_769, 1230, "CC0 for the collection",
+           "Skylion007/openwebtext", read=("plain_text", "train", ("text",))),
+    # Length: the page gives 10 billion tokens.
+    _known("fineweb-10b", "FineWeb sample, 10 billion tokens", 14_868_862, 673,
+           "ODC-By 1.0", "HuggingFaceFW/fineweb",
+           read=("sample-10BT", "train", ("text",))),
+    # Too big to train on from here, so these have no columns to read. For C4
+    # the rows are the size service's estimate, close to the 364 million on
+    # Dolma's page, and Hugging Face only gives out the first 2.2 million.
+    _known("c4", "C4 in English", 364_680_038, 538, "ODC-By 1.0", "allenai/c4",
+           "Common Crawl web pages.", WEB_TEST),
+    # The page gives 825 GiB and no number of documents.
+    _known("pile", "The Pile", 221_460_000, 1000, "Depends on the part",
+           "EleutherAI/pile", "825 GiB of text, counted here in pieces of 1,000 "
+           "tokens, because its page does not say how many documents there are.",
+           WEB_TEST),
+    # The page gives 500 to 650 billion tokens, which this agrees with.
+    _known("refinedweb", "Falcon RefinedWeb", 968_000_015, 559, "ODC-By 1.0",
+           "tiiuae/falcon-refinedweb", test_share=WEB_TEST),
+    # The page gives 1.2 trillion tokens and no number of documents.
+    _known("redpajama", "RedPajama 1T", 1_200_000_000, 1000, "Depends on the part",
+           "togethercomputer/RedPajama-Data-1T",
+           "1.2 trillion tokens, counted here in pieces of 1,000, because its "
+           "page does not say how many documents there are.", WEB_TEST),
+    # Length: the page gives 1.3 trillion tokens.
+    _known("fineweb-edu", "FineWeb-Edu", 1_525_223_056, 852, "ODC-By 1.0",
+           "HuggingFaceFW/fineweb-edu", test_share=WEB_TEST),
+    # Both from the page: 4,367 million documents, 3,059 billion tokens.
+    _known("dolma", "Dolma", 4_367_000_000, 700, "ODC-By 1.0", "allenai/dolma",
+           test_share=WEB_TEST),
+    # Both from the page: 3 billion documents, 4 trillion tokens.
+    _known("dclm", "DCLM-Baseline", 3_000_000_000, 1333, "CC BY 4.0",
+           "mlfoundations/dclm-baseline-1.0", test_share=WEB_TEST),
+    # Length: the page gives 18.5 trillion tokens.
+    _known("fineweb", "FineWeb", 25_886_364_489, 715, "ODC-By 1.0",
+           "HuggingFaceFW/fineweb", test_share=WEB_TEST),
 )
 #: Used by the example job until a device is chosen.
 EXAMPLE = SavedDevice("example", "Example GPU cluster", "h100-sxm", 64,

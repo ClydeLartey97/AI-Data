@@ -64,8 +64,9 @@ def problem(device: SavedDevice, setup: ModelSetup, data: Dataset,
         return (f"{models.CATALOGUE[setup.model].name} cannot be trained from "
                 f"here yet. Available: {names}.")
     if data.id not in files.DATASETS and not data.link:
-        return ("To train from here, add the data from a Hugging Face link. The "
-                "MusicCaps example works too.")
+        return ("This data can be planned with but not trained on from here. Add "
+                "data from a Hugging Face link, or use an example such as "
+                "MusicCaps or GSM8K.")
     if data.link and setup.batch_size > stream.MOST_ROWS:
         return f"Data from a link needs batches of {stream.MOST_ROWS} or fewer."
     if _practice():

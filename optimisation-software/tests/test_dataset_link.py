@@ -196,8 +196,10 @@ def test_suggested_changes_fit_and_match_the_estimate():
     mac = next(item for item in devices if item.id == "detected-1")
     setups, datasets = saved.EXAMPLE_SETUPS, saved.EXAMPLE_DATASETS
     found = saved.changes(mac, devices, setups[1], setups, datasets[0], datasets)
-    assert [row["id"] for row in found["dataset_id"]] == ["example-music"]
-    assert found["dataset_id"][0]["hours"] == pytest.approx(
+    assert {row["id"] for row in found["dataset_id"]} == {
+        item.id for item in datasets[1:]}
+    music = next(row for row in found["dataset_id"] if row["id"] == "example-music")
+    assert music["hours"] == pytest.approx(
         saved.estimate(mac, setups[1], datasets[1])["runtime_hours"])
     assert found["setup_id"] == []  # the 8B model does not fit 16 GB
     hours = [row["hours"] for row in found["device_id"]]
