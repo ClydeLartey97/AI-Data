@@ -14,7 +14,7 @@ Apple's figures are never used for them.
 
 | Part | What it is | Apple's |
 |---|---|---|
-| `training` | How real training differs from the published figures | From 25 runs of five models on one M5 |
+| `training` | How real training differs from the published figures | From 79 runs of eight models on one M5 |
 | `trainer` | The program that trains a model on the chip | `training/mlx_trainer.py` |
 | `scan` | A one-minute test of a computer's own chip | `hardware/quick_scan.py` |
 | `meter` | Reads the energy used | `hardware/mac_power.py` |

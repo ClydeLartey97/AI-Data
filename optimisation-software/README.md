@@ -131,12 +131,12 @@ Five open models were fine-tuned with LoRA on the 16 GB M5 on 29 December 2026, 
 
 | Model | Passes, batch size | Time | Estimated now | Speed | Electricity | For a million tokens | Average power |
 |---|---|---|---|---|---|---|---|
-| SmolLM2 360M | 2, 8 | 10.7 min | 11.1 min | 1,675 tokens/s | 2.02 Wh | 1.80 Wh | 11.3 W |
-| Qwen2.5 0.5B | 3, 8 | 17.6 min | 18.4 min | 1,502 tokens/s | 3.54 Wh | 2.16 Wh | 12.1 W |
-| Qwen3 0.6B | 2, 8 | 13.1 min | 13.7 min | 1,340 tokens/s | 2.74 Wh | 2.51 Wh | 12.5 W |
-| TinyLlama 1.1B | 2, 8 | 20.4 min | 19.9 min | 1,011 tokens/s | 5.04 Wh | 3.94 Wh | 14.8 W |
-| SmolLM2 1.7B | 2, 4 | 30.1 min | 29.6 min | 598 tokens/s | not measured | not measured | not measured |
-| SmolLM2 1.7B | 2, 2 | 33.0 min | 33.0 min | 546 tokens/s | 8.33 Wh | 7.45 Wh | 15.2 W |
+| SmolLM2 360M | 2, 8 | 10.7 min | 10.9 min | 1,675 tokens/s | 2.02 Wh | 1.80 Wh | 11.3 W |
+| Qwen2.5 0.5B | 3, 8 | 17.6 min | 18.5 min | 1,502 tokens/s | 3.54 Wh | 2.16 Wh | 12.1 W |
+| Qwen3 0.6B | 2, 8 | 13.1 min | 13.9 min | 1,340 tokens/s | 2.74 Wh | 2.51 Wh | 12.5 W |
+| TinyLlama 1.1B | 2, 8 | 20.4 min | 20.2 min | 1,011 tokens/s | 5.04 Wh | 3.94 Wh | 14.8 W |
+| SmolLM2 1.7B | 2, 4 | 30.1 min | 30.2 min | 598 tokens/s | not measured | not measured | not measured |
+| SmolLM2 1.7B | 2, 2 | 33.0 min | 33.7 min | 546 tokens/s | 8.33 Wh | 7.45 Wh | 15.2 W |
 
 The app shows a range around each time. Once 8 runs have finished on a computer, the range is how close 8 in 10 of its latest estimates were. Until then it is a wider judgement.
 
@@ -144,9 +144,13 @@ The app shows a range around each time. Once 8 runs have finished on a computer,
 
 The figures for long texts and for memory were then corrected, and eight more runs tested the new ones. Five were within 6% on time, and two were 8% and 11% out. The last took 19% less time than estimated, because the part of OpenWebText it used had shorter texts than usual. Once the length of the text is known, all eight were within 7%. One, Qwen2.5 0.5B in batches of 8, needed 18% more memory than estimated, so the memory rule was corrected once more. Three more runs in batches of 8 then used 10% to 11% more than the new rule said. The app keeps 15% spare before it starts a run.
 
+On the afternoon of 30 December, 33 more runs added three models and compared sizes within each family: SmolLM2 135M, 360M and 1.7B, Qwen2.5 0.5B and 1.5B, and Qwen3 0.6B and 1.7B. The size of a model mattered far more than its family. SmolLM2 135M took 24% less time than estimated, because each layer had been given the same extra time however narrow it was. It now depends on the width of the layer. Predicting each of the eight models from the other seven was 12% out on average and 20% at worst, against 18% and 45% before. In 14 runs that were not used to set the new figures, the time was usually 4% out and at worst 14%, and memory was within 6%. The worst was SmolLM2 1.7B on GSM8K in batches of 4, which was as slow both times it ran. The reason is not known. Batches that need more than about 7 GB have not been tested, because this Mac did not have that much free.
+
+The same job, SmolLM2 360M on GSM8K for 2 passes, ran at 05:30, 16:02 and 17:30 that day. It took 27.1, 26.9 and 27.4 minutes, used 4.91, 4.95 and 4.93 Wh, and ended with the same error on the test examples. The day-ahead prices were £10.88, £150.89 and £150.10 per MWh. The prices traded in those half-hours were about £40, £147 and £144.
+
 The app gave a range before 32 runs, counting the batch size tests below, and 26 of them ended inside it. It aims for 8 in 10.
 
-The estimates were set from these runs, so this shows how well one formula fits all five, not how well it would do on a new model. Predicting each model from the other four in short tests was within 14% on time. A later run on other text, SmolLM2 360M on GSM8K for 2 passes, took 28.5 minutes. Started again from Long jobs, it waited 52 minutes for its start time and took 27.1 minutes against an estimate of 28.1. Maths text has about 2.8 characters to a token, against 4 or more for prose, so the app now uses a counted length for each dataset it can stream. Electricity is the GPU of the whole Mac and the CPU of the training program, without memory, storage or the power supply.
+The estimates were set from these runs, so the table shows how well one formula fits these models, not how well it would do on a new one. A later run on other text, SmolLM2 360M on GSM8K for 2 passes, took 28.5 minutes. Started again from Long jobs, it waited 52 minutes for its start time and took 27.1 minutes against an estimate of 28.1. Maths text has about 2.8 characters to a token, against 4 or more for prose, so the app now uses a counted length for each dataset it can stream. Electricity is the GPU of the whole Mac and the CPU of the training program, without memory, storage or the power supply.
 
 ### What batch size changes
 

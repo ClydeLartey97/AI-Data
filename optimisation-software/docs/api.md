@@ -507,10 +507,10 @@ sites are opened.
 - `basis` says where training speed and power come from: `scan` for a scan of
   this chip, `similar` for an Apple chip using the M5's figures, or null for
   the catalogue.
-- On Apple chips each layer adds as much time as 12 million more parameters
-  would, wider models draw more power, and so do batches with fewer tokens in
-  them. These come from five models trained on
-  one M5, so they are a starting point for other Apple chips.
+- On Apple chips each layer adds as much time as 24,000 more parameters would
+  for each value of the model's width. Wider models draw more power, and so do
+  batches with fewer tokens in them. These come from eight models trained on one
+  M5, so they are a starting point for other Apple chips.
 - A separate CPU is added at 30% of its working range, which is an assumption.
   It adds power but does not change the runtime.
 
