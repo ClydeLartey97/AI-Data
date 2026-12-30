@@ -45,8 +45,11 @@ class Trainer:
         if self.data.get("link"):
             self._load_stream()
             return
-        # A job can use only the first part of a dataset.
-        examples = files.EXAMPLES[self.data["id"]]()[:self.data["examples"]]
+        # A job that uses part of a dataset takes rows spread over all of it. The
+        # first rows can be unlike the rest: Wikipedia's are far longer.
+        examples = files.EXAMPLES[self.data["id"]]()
+        used = min(self.data["examples"], len(examples))
+        examples = [examples[at * len(examples) // used] for at in range(used)]
         random.Random(0).shuffle(examples)
         held = round(len(examples) * self.data["test_share"])
         self._prompt, self._answer = examples[0] if held else examples[-1]
@@ -57,21 +60,28 @@ class Trainer:
         self.tokens = sum(map(len, rows)) * self.setup["passes"]
 
     def _load_stream(self) -> None:
-        """Rows come from Hugging Face in blocks of a few batches. The last
-        rows are held back for testing."""
+        """Rows come from Hugging Face in blocks of a few batches, spread over
+        the whole dataset. The last of them are held back for testing."""
         link, size = self.data["link"], self.setup["batch_size"]
         first, readable = fetch(link, 0, 1)
         total = min(self.data["examples"], readable)
+        self._spread = (readable, total)
         held = round(total * self.data["test_share"])
         self._block = MOST_ROWS // size * size
         self._stream = Stream(link, self._block)
         self._parts = {"train": (0, total - held), "test": (total - held, held)}
         self.train_steps, self.test_steps = (
             -(-count // size) for _, count in self._parts.values())
-        text = fetch(link, total - held, 1)[0][0] if held else first[0]
+        text = fetch(link, self._row(total - held), 1)[0][0] if held else first[0]
         self._prompt = " ".join(text.split()[:24])
         self._ready: tuple = (None, [])
         self.tokens = 0  # counted as they are read
+
+    def _row(self, at: int) -> int:
+        """Where a block that is `at` rows into the part used starts in the whole
+        dataset. Blocks never overlap, because the whole is never the smaller."""
+        whole, used = self._spread
+        return at * whole // used
 
     def _streamed(self, part: str, number: int, index: int) -> list[list[int]]:
         """One batch. Blocks are in a new order each pass, except that a short
@@ -88,7 +98,7 @@ class Trainer:
                 return None
             full = part == "train" and at < count // block
             start = (self._order[number][at] if full else at) * block
-            return begin + start, min(block, count - start)
+            return self._row(begin + start), min(block, count - start)
 
         at, batch = divmod(index, block // size)
         here = place(at)

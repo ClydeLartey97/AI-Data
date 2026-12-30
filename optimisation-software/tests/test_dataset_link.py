@@ -194,6 +194,28 @@ def test_every_row_is_used_once_a_pass(monkeypatch, total, size):
     assert trainer.tokens == 2 * total
 
 
+@pytest.mark.parametrize("size, whole, used", [(8, 100_000, 1780), (3, 1001, 1000), (16, 50_000, 40)])
+def test_part_of_a_dataset_is_taken_from_all_through_it(monkeypatch, size, whole, used):
+    def fetch(link, start, count):
+        assert start + count <= whole
+        return [str(row) for row in range(start, start + count)], whole
+    monkeypatch.setattr(stream, "fetch", fetch)
+    monkeypatch.setattr("training.mlx_trainer.fetch", fetch)
+    trainer = Trainer({"setup": {"batch_size": size}, "data": {
+        "link": LINK, "examples": used, "test_share": 0.05}}, None)
+    trainer._order = {}
+    trainer._encode = lambda text, _: [int(text)]
+    trainer._load_stream()
+    learned = [row[0] for i in range(trainer.train_steps)
+               for row in trainer._streamed("train", 1, i)]
+    tested = [row[0] for i in range(trainer.test_steps)
+              for row in trainer._streamed("test", 1, i)]
+    # No row is used twice, or both learned from and tested on.
+    assert len(set(learned + tested)) == len(learned + tested) == used
+    if used > 1000:  # enough blocks to reach every fifth of it
+        assert {row * 5 // whole for row in learned + tested} == {0, 1, 2, 3, 4}
+
+
 # ---- ways out for a job that cannot run
 
 def test_suggested_changes_fit_and_match_the_estimate():
