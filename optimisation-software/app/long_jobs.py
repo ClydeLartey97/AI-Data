@@ -14,7 +14,7 @@ import sys
 import threading
 import time
 import uuid
-from dataclasses import replace
+from dataclasses import fields, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -39,6 +39,8 @@ CHECK_EVERY = 20 * 60
 #: How far a job on a cluster may be from its plan, in hours of work, before the
 #: rest is planned again.
 OFF_PLAN = 0.5
+#: Prices this close, in £ per MWh, are taken to be the same.
+SAME_PRICE = 1.0
 #: The controller's count is used only while it is this fresh.
 COUNT_LASTS = timedelta(minutes=10)
 #: What a training job names, and how long it takes to carry on after a pause.
@@ -121,7 +123,10 @@ def _open() -> sqlite3.Connection:
 def _read(kept: sqlite3.Connection, job_id: str | None = None) -> list[rules.LongJob]:
     rows = kept.execute("SELECT body FROM job WHERE ? IS NULL OR id = ? "
                         "ORDER BY created DESC", (job_id, job_id)).fetchall()
-    return [rules.LongJob(**json.loads(body)) for (body,) in rows]
+    # A plan saved by a newer version can have more in it.
+    known = {part.name for part in fields(rules.LongJob)}
+    return [rules.LongJob(**{key: value for key, value in json.loads(body).items()
+                             if key in known}) for (body,) in rows]
 
 
 def _write(kept: sqlite3.Connection, job: rules.LongJob) -> None:
@@ -204,7 +209,21 @@ def sections(job: rules.LongJob) -> list[dict]:
             rows.append({"start": job.stamp(slot).isoformat(), "hours": job.work[slot]})
         last = slot
     rows[-1]["hours"] += job.short
+    if job.early:
+        rows[0]["start"] = min(job.early, rows[0]["start"])
     return rows
+
+
+def _starts(job: rules.LongJob, month) -> datetime:
+    """When the job would start. A plan is made of whole half-hours, so one that
+    begins with the next half-hour starts at once, unless the price now is higher."""
+    first, now = datetime.fromisoformat(sections(job)[0]["start"]), _now()
+    if not now < first <= rules.next_slot(now):
+        return first
+    price = next((row[1] for row in reversed(_prices(job, month))
+                  if row[0] <= now.timestamp() < row[0] + rules.SLOT.total_seconds()), None)
+    then = job.price[int((first - job.start) / rules.SLOT)]
+    return now if price is not None and price <= then + SAME_PRICE else first
 
 
 def _prices(job: rules.LongJob, month) -> list[list]:
@@ -228,6 +247,8 @@ def _start(job: rules.LongJob, month, published: dict, picked) -> None:
     job.status, now = "planned", _now()
     if rules.due(job, now) > 0:  # part of the plan has gone by
         rules.report(job, 0.0, month, published, now)
+    begins = _starts(job, month).astimezone(timezone.utc)
+    job.early = begins.isoformat() if begins <= now else ""
     run = training_runs.start(job.name, *found, estimate, sections(job),
                               _prices(job, month), "GBP", kept["pue"], "GB", days=31)
     job.training, job.run_id = kept, run["id"]
@@ -253,6 +274,8 @@ def view(job: rules.LongJob, month) -> dict:
         "hardware_more": job.hourly_cost * waited, "waited_hours": waited,
         "work_done": rules.due(job, _now()), "short": job.short,
         "running_hours": float(sum(job.running)) / 2,
+        "starts": _starts(job, month).isoformat(),
+        "starts_now": _starts(job, month) <= _now(),
         "basis": _basis(job, month), "runs": _runs(job),
         "changes": job.changes[::-1], "unseen": job.unseen,
         "training": job.training, "run": _run(job),
@@ -410,6 +433,8 @@ def check() -> int:
             if not _follow_run(job, left):
                 _write(kept, job)
                 continue
+            if job.early and _now() < job.start:
+                continue  # it is running before its plan begins
             if job_id in left:
                 done = min(job.work_hours, max(0.0, job.work_hours - left[job_id]))
                 if (abs(done - rules.due(job, _now())) > OFF_PLAN + job.restart_hours

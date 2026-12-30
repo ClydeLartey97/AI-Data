@@ -66,6 +66,8 @@ class LongJob:
     training: dict | None = None
     #: The training run that follows this plan.
     run_id: str = ""
+    #: When the run started, if that was before the plan's first half-hour.
+    early: str = ""
 
     @property
     def start(self) -> datetime:
@@ -144,21 +146,23 @@ def spare_slots(work: float, slots: int, miss: float = 0.0) -> int:
 def cheapest(prices: np.ndarray, work: float, job: LongJob, state: str
              ) -> long_plan.LongPlan | None:
     """The cheapest plan for the rest of a job, electricity and hardware time
-    together. Running straight away is always one of the options."""
+    together. Running straight away is always one of the options, and is picked
+    unless waiting saves a little."""
     prices = prices[:len(prices) - spare_slots(work, len(prices), job.miss)]
     options = [len(prices)]
     if job.hourly_cost:
         first = int(np.ceil(work / 0.5))
         options += [first + extra for extra in (0, 1, 2, 4, 8, 16, 32)]
         options += list(range(first, len(prices), 48))
-    found = []
+    found, now = [], None
     for end in sorted({end for end in options if end <= len(prices)}):
         plan = long_plan.plan(prices[:end], work, job.power_kw, levels=job.levels,
                               restart_hours=job.restart_hours, state=state)
         if plan is not None:
             found.append(plan)
     if state != "paused" and work <= len(prices) * 0.5 + 1e-9:
-        found.append(long_plan.run_now(prices, work, job.power_kw))
+        now = long_plan.run_now(prices, work, job.power_kw)
+        found.append(now)
     if not found:
         return None
 
@@ -166,7 +170,15 @@ def cheapest(prices: np.ndarray, work: float, job: LongJob, state: str
         return (plan.cost(prices)
                 + job.hourly_cost * 0.5 * (plan.finish_slot + 1))
 
-    return min(found, key=total)
+    best = min(found, key=total)
+    if now is not None and total(now) - total(best) < little(total(now)):
+        return now
+    return best
+
+
+def little(cost: float) -> float:
+    """A saving too small to wait for, on a job that costs this much."""
+    return min(LEAST_SAVING / 2, LEAST_SHARE * abs(cost))
 
 
 def spread_out(plan: long_plan.LongPlan, slots: int) -> dict[str, np.ndarray]:

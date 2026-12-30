@@ -1,6 +1,7 @@
 """Saved long jobs: planning, replanning and the server."""
 from __future__ import annotations
 
+import json
 import re
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -366,6 +367,45 @@ def test_a_training_job_uses_the_estimate_and_starts_on_its_plan(trained):
     assert page.listing()["jobs"][0]["run"]["status"] == "waiting"
     with pytest.raises(ValueError, match="already started"):
         trained["send"]("start", {"id": job["id"]})
+
+
+@pytest.mark.parametrize("now, later, at_once", [(50, 50, True), (30, 50, True),
+                                                 (50.5, 50, True), (90, 50, False)])
+def test_a_job_not_worth_holding_back_starts_at_once(trained, now, later, at_once):
+    """Unless the half-hour now under way costs more than the next one."""
+    trained["clock"]["prices"] = np.array([float(now)] + [float(later)] * 1487)
+    job = trained["send"]("save", TRAIN)["job"]
+    slot = START + timedelta(minutes=30)
+    assert job["runs"][0]["start"] == slot.isoformat() and len(job["runs"]) == 1
+    assert job["starts_now"] is at_once
+    trained["send"]("start", {"id": job["id"]})
+    begins = datetime.fromisoformat(trained["started"][0][1][0]["start"])
+    assert begins == (trained["clock"]["now"] if at_once else slot)
+    # A check before the plan's first half-hour must not make it wait again.
+    trained["run"].update(status="running", progress=0.01)
+    trained["clock"]["now"] += timedelta(minutes=10)
+    assert page.check() == 0
+    assert all(rows[0]["start"] == begins.isoformat() for rows in trained["followed"])
+    trained["clock"]["now"] = slot + timedelta(minutes=31)
+    trained["run"].update(progress=0.05)
+    page.check()
+    assert trained["followed"][-1][0]["start"] == begins.isoformat()
+
+
+def test_the_earlier_of_two_equal_times_is_picked():
+    prices = np.full(1488, 80.0)
+    prices[1:3] = 10.0
+    job = rules.make(_job(work_hours=0.5, power_levels=[]), _month(START, 30, prices), START)
+    assert np.flatnonzero(np.array(job.work) > 0).tolist() == [0]
+
+
+def test_a_plan_saved_by_a_newer_version_can_still_be_read(shelf):
+    job = page.post("/api/v1/long-jobs/save", GIVEN)["job"]
+    with page._open() as kept:
+        body = json.loads(kept.execute("SELECT body FROM job").fetchone()[0])
+        kept.execute("UPDATE job SET body = ?", (json.dumps({**body, "new": 1}),))
+        kept.commit()
+    assert page.listing()["jobs"][0]["id"] == job["id"]
 
 
 def test_a_run_that_falls_behind_gets_a_new_plan(trained):
