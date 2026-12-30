@@ -710,7 +710,9 @@ def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset,
         work *= maker.model_time.get(setup.model, 1.0)
         # Never more than the chip draws flat out.
         chip = replace(chip, tdp_watts=min(
-            device.chip.tdp_watts, chip.tdp_watts * known.width_power(maker, shape.hidden)))
+            device.chip.tdp_watts,
+            chip.tdp_watts * known.width_power(maker, shape.hidden)
+            * known.batch_power(maker, setup.batch_size * length)))
     result = estimate_device(
         WorkloadSpec(model_key=setup.model,
                      task="training" if setup.trains else "inference",

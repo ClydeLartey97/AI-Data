@@ -502,7 +502,8 @@ sites are opened.
   this chip, `similar` for an Apple chip using the M5's figures, or null for
   the catalogue.
 - On Apple chips each layer adds as much time as 12 million more parameters
-  would, and wider models draw more power. Both come from five models trained on
+  would, wider models draw more power, and so do batches with fewer tokens in
+  them. These come from five models trained on
   one M5, so they are a starting point for other Apple chips.
 - A separate CPU is added at 30% of its working range, which is an assumption.
   It adds power but does not change the runtime.
@@ -651,7 +652,7 @@ one job, by electricity plus hardware time. Send the `device_id`, `setup_id`,
 
 The model, the data, the number of passes and the training method are never changed.
 The example device is only used if the job already names it. A larger
-batch takes less time and more memory.
+batch takes less time and power, and more memory.
 
 ## Long jobs
 

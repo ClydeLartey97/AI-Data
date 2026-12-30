@@ -146,6 +146,20 @@ Those 11 runs were then used to correct the figures for long texts and for memor
 
 The estimates were set from these runs, so this shows how well one formula fits all five, not how well it would do on a new model. Predicting each model from the other four in short tests was within 14% on time. A later run on other text, SmolLM2 360M on GSM8K for 2 passes, took 28.5 minutes. Started again from Long jobs, it waited 52 minutes for its start time and took 27.1 minutes against an estimate of 28.1. Maths text has about 2.8 characters to a token, against 4 or more for prose, so the app now uses a counted length for each dataset it can stream. Electricity is the GPU of the whole Mac and the CPU of the training program, without memory, storage or the power supply.
 
+### What batch size changes
+
+`scripts/test_batch_sizes.py` trains the same model on the same text with only the batch size changed (MusicCaps, one pass, the same learning rate, 30 December 2026). The error is on examples held back from training, and lower is better:
+
+| Batch size | SmolLM2 360M electricity | SmolLM2 360M error | Qwen2.5 0.5B electricity | Qwen2.5 0.5B error |
+|---|---|---|---|---|
+| 2 | 1.38 Wh | 1.668 | 1.49 Wh | 1.761 |
+| 4 | 1.21 Wh | 1.668 | 1.27 Wh | 1.739 |
+| 8 | 1.02 Wh | 1.680 | 1.16 Wh | 1.718 |
+| 16 | 0.95 Wh | 1.705 | 1.13 Wh | 1.721 |
+| 32 | 0.92 Wh | 1.730 | not enough free memory | |
+
+Larger batches used up to a third less electricity. SmolLM2 learned a little less from them, while Qwen2.5 did best at 8. So the app shows cheaper batch sizes but never picks one by itself. Each size was run once, and a different learning rate could change the errors.
+
 ## Pages
 
 Eight local pages and a versioned JSON API. The links are along the top, in three groups: run, compare and set up. Most pages open with one sentence to fill in and give one answer. The workings are in rows under it that open when clicked, and each row shows its current value when closed. On price charts, blue is the cheapest third of half-hours and orange the most expensive third.

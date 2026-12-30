@@ -37,6 +37,9 @@ class Training:
     #: How much more power the chip draws for each 1,000 values wider a model is.
     #: Wider models keep more of the chip busy.
     width_power: float
+    #: How fast power falls as batches get bigger: the tokens in a batch to this
+    #: power, upside down. Small batches keep the CPU busier.
+    batch_power: float
     #: Seconds to start up, and to load each GB of a model.
     load_start: float
     load_per_gb: float
@@ -72,11 +75,12 @@ class Maker:
 MAKERS = {maker.name: maker for maker in (
     Maker(
         "Apple",
-        # From 39 runs of five models of 0.36 to 1.7 billion parameters on one M5
+        # From 46 runs of five models of 0.36 to 1.7 billion parameters on one M5
         # on 29 and 30 Dec 2026, so it is a starting point for other Apple chips.
         # Power was 11.7 W at 900 to 1,000 wide and 15 W at 2,048.
         training=Training(layer_params=0.012e9, speed=1.77, power=0.45,
-                          width_power=0.24, load_start=1.5, load_per_gb=0.7,
+                          width_power=0.19, batch_power=0.085,
+                          load_start=1.5, load_per_gb=0.7,
                           batch_tokens=64, length_work=0.0002,
                           batch_memory=0.456, vocabulary_memory=0.0056,
                           model_time={

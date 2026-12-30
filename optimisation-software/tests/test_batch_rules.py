@@ -5,7 +5,7 @@ from dataclasses import replace
 
 import pytest
 
-from hardware import known, makers, saved
+from hardware import catalogue, known, makers, saved
 
 SETUP = saved.ModelSetup(id="saved-1", name="Setup", model="smollm2-360m", method="lora",
                          batch_size=8, sequence_length=512)
@@ -49,6 +49,15 @@ def test_rows_are_never_longer_than_the_limit():
 def test_batches_like_the_scans_take_the_scans_time():
     length, size = known.SCAN_LENGTH, known.SCAN_BATCH
     assert known.batch_work(APPLE, length, length, length ** 2, size) == pytest.approx(1)
+
+
+def test_small_batches_draw_more_power_but_never_more_than_the_chip_can():
+    assert known.batch_power(APPLE, known.SCAN_LENGTH * known.SCAN_BATCH) == 1
+    small, large = (_estimate(replace(SETUP, batch_size=size)) for size in (2, 32))
+    assert large["it_power_kw"] < small["it_power_kw"] < 1.5 * large["it_power_kw"]
+    tiny = _estimate(replace(SETUP, model="smollm2-1.7b", batch_size=1),
+                     replace(DATA, tokens_each=1, spread=0.0))
+    assert tiny["it_power_kw"] - tiny["cpu_power_kw"] <= catalogue.get("m5").tdp_watts / 1000
 
 
 def test_a_model_that_has_not_been_tested_uses_the_shared_rule():

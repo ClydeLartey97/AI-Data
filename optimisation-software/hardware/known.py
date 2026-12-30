@@ -256,6 +256,9 @@ SCAN_PARAMS, SCAN_LAYERS, SCAN_PART = 0.49e9, 24, 4 / 6
 #: of the text are counted (`batch_work`). From 25 runs of five models on one M5
 #: on 29 and 30 Dec 2026.
 REAL_SHARE = 1.12
+#: The same for power, once the model's width and the batch are counted. From 46
+#: runs on the same M5.
+REAL_POWER = 1.055
 #: The scan's batches: this many examples of this many tokens, with no padding.
 SCAN_BATCH, SCAN_LENGTH = 8, 128
 #: The width of the scan's model.
@@ -285,6 +288,11 @@ def width_power(maker: makers.Training, hidden: int) -> float:
     return 1 + maker.width_power * (hidden - SCAN_HIDDEN) / 1000
 
 
+def batch_power(maker: makers.Training, tokens: float) -> float:
+    """The power drawn with this many tokens in a batch against the scan's."""
+    return (SCAN_BATCH * SCAN_LENGTH / max(tokens, 1.0)) ** maker.batch_power
+
+
 def for_training(chip: catalogue.Device) -> tuple[catalogue.Device, str | None]:
     """The chip with its speed and power in training put right, and where they
     came from: "scan", "similar" or None for the catalogue's own."""
@@ -299,14 +307,16 @@ def for_training(chip: catalogue.Device) -> tuple[catalogue.Device, str | None]:
         kind = next((item for item in reversed(kinds)
                      if item.memory_gb == chip.memory_gb), kinds[-1])
         found = figures(scans, kind)
-        teraflops = (6 * SCAN_PARAMS * SCAN_PART * REAL_SHARE
+        teraflops = (6 * SCAN_PARAMS * SCAN_PART
                      * found["training_tokens_per_second"] / 1e12)
+        watts = found["training_watts"]
         if measured:
-            teraflops *= layer_work(measured, SCAN_PARAMS, SCAN_LAYERS)
+            teraflops *= REAL_SHARE * layer_work(measured, SCAN_PARAMS, SCAN_LAYERS)
+            watts *= REAL_POWER
         # The estimate takes its own allowance off for losses, and a scan has them in.
         teraflops /= WorkloadSpec.system_efficiency
         return replace(chip, mfu=teraflops / kind.count / chip.peak_tflops_bf16,
-                       tdp_watts=found["training_watts"] / kind.count), "scan"
+                       tdp_watts=watts / kind.count), "scan"
     if measured:
         return replace(chip, mfu=chip.mfu * measured.speed,
                        tdp_watts=chip.tdp_watts * measured.power), "similar"

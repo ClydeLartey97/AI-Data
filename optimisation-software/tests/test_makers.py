@@ -52,7 +52,7 @@ def test_filling_in_a_place_changes_only_that_makers_estimates(monkeypatch):
     nvidia, amd = _device(_chip("NVIDIA")), _device(_chip("AMD"))
     before = [saved.estimate(device, SETUP, DATA) for device in (nvidia, amd)]
     figures = replace(makers.MAKERS["Apple"].training, layer_params=0.0, speed=2.0,
-                      width_power=0.0, power=0.5, batch_tokens=0.0,
+                      width_power=0.0, batch_power=0.0, power=0.5, batch_tokens=0.0,
                       length_work=0.0, model_time={})
     monkeypatch.setitem(makers.MAKERS, "NVIDIA",
                         makers.Maker("NVIDIA", training=figures))
