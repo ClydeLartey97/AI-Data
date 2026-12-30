@@ -91,6 +91,9 @@ JOBS = (
     ("qwen3-1.7b", "example-gsm8k", 1, 4, 512, 5),
     ("smollm2-360m", "example-gsm8k", 1, 4, 512, 5),
     ("qwen3-0.6b", "example-gsm8k", 1, 4, 512, 5),
+    # Four examples at once needed more memory than was free for these two.
+    ("qwen25-1.5b", "example-gsm8k", 1, 2, 512, 5),
+    ("qwen3-1.7b", "example-gsm8k", 1, 2, 512, 5),
     ("smollm2-135m", "example-dolly", 1, 2, 512, 5),
     ("qwen25-1.5b", "example-dolly", 1, 2, 512, 5),
     ("qwen3-1.7b", "example-dolly", 1, 2, 512, 5),
