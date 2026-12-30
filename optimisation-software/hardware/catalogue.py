@@ -39,6 +39,30 @@ def _d(key, name, vendor, kind, tflops, mem, bw, tdp, idle, link, mfu,
     return d
 
 
+#: How fast each GPU core of an Apple chip is: tokens a second reading text with
+#: the same 7B model at 8 bits, from the public results in llama.cpp discussion
+#: 4167 on GitHub (read 30 Dec 2026). The middle one where a chip has several.
+#: From M1 to M4 a chip is usually within 3% of the others in its generation, core
+#: for core. The M5 has AI hardware in every core, so each is about 3 times as fast.
+#: Training goes over the text forwards and backwards, so this is a guide to it.
+_APPLE_CORE = {
+    "m1": 15.1, "m1-pro": 16.8, "m1-max": 16.9, "m1-ultra": 16.3,
+    "m2": 18.3, "m2-pro": 18.1, "m2-max": 17.9, "m2-ultra": 16.6,
+    "m3": 18.8, "m3-max": 18.9,
+    "m4": 22.4, "m4-pro": 22.7, "m4-max": 22.4,
+    "m5": 71.5, "m5-pro": 79.6, "m5-max": 78.6,
+}
+
+#: The share of its peak the M5 reaches here. Every other Apple chip follows from it.
+_M5_CORES, _M5_TFLOPS, _M5_MFU = 10, 18.4, 0.22
+
+
+def _apple(key, cores, tflops):
+    """The share of its peak an Apple chip reaches, from its speed against the M5."""
+    speed = _APPLE_CORE[key] * cores / (_APPLE_CORE["m5"] * _M5_CORES)
+    return round(speed * _M5_TFLOPS * _M5_MFU / tflops, 4)
+
+
 _DEVICES = [
     # ---- NVIDIA Blackwell -------------------------------------------------
     _d("b200", "B200", _NV, "GPU", 2250, 192, 8000, 1000, 120, NVL, 0.40,
@@ -154,34 +178,35 @@ _DEVICES = [
     # ---- Apple Silicon ----------------------------------------------------
     # Apple publishes core counts and sometimes bandwidth, but not GPU
     # throughput or power, so these are community-benchmarked estimates.
-    _d("m1", "M1", _APPLE, "SoC", 2.6, 16, 68, 20, 2, UNI, 0.18,
+    # Each is the most GPU cores the chip is sold with. `_FEWER_CORES` has the rest.
+    _d("m1", "M1", _APPLE, "SoC", 2.6, 16, 68, 20, 2, UNI, _apple("m1", 8, 2.6),
        "LPDDR4X", "Consumer", "community benchmarks", prov=Provenance.ESTIMATED),
-    _d("m1-pro", "M1 Pro", _APPLE, "SoC", 5.2, 32, 200, 30, 3, UNI, 0.19,
+    _d("m1-pro", "M1 Pro", _APPLE, "SoC", 5.2, 32, 200, 30, 3, UNI, _apple("m1-pro", 16, 5.2),
        "LPDDR5", "Consumer", "community benchmarks", prov=Provenance.ESTIMATED),
-    _d("m1-max", "M1 Max", _APPLE, "SoC", 10.4, 64, 400, 60, 4, UNI, 0.20,
+    _d("m1-max", "M1 Max", _APPLE, "SoC", 10.4, 64, 400, 60, 4, UNI, _apple("m1-max", 32, 10.4),
        "LPDDR5", "Consumer", "community benchmarks", prov=Provenance.ESTIMATED),
-    _d("m1-ultra", "M1 Ultra", _APPLE, "SoC", 21, 128, 800, 90, 7, UNI, 0.20,
+    _d("m1-ultra", "M1 Ultra", _APPLE, "SoC", 21, 128, 800, 90, 7, UNI, _apple("m1-ultra", 64, 21),
        "LPDDR5", "Workstation", "community benchmarks", prov=Provenance.ESTIMATED),
-    _d("m2", "M2", _APPLE, "SoC", 3.6, 24, 100, 20, 2, UNI, 0.20,
+    _d("m2", "M2", _APPLE, "SoC", 3.6, 24, 100, 20, 2, UNI, _apple("m2", 10, 3.6),
        "LPDDR5", "Consumer", "community benchmarks",
        "Memory is the hard limit long before compute is.", Provenance.ESTIMATED),
-    _d("m2-pro", "M2 Pro", _APPLE, "SoC", 6.8, 32, 200, 32, 3, UNI, 0.21,
+    _d("m2-pro", "M2 Pro", _APPLE, "SoC", 6.8, 32, 200, 32, 3, UNI, _apple("m2-pro", 19, 6.8),
        "LPDDR5", "Consumer", "community benchmarks", prov=Provenance.ESTIMATED),
-    _d("m2-max", "M2 Max", _APPLE, "SoC", 13.6, 96, 400, 62, 4, UNI, 0.21,
+    _d("m2-max", "M2 Max", _APPLE, "SoC", 13.6, 96, 400, 62, 4, UNI, _apple("m2-max", 38, 13.6),
        "LPDDR5", "Consumer", "community benchmarks", prov=Provenance.ESTIMATED),
-    _d("m2-ultra", "M2 Ultra", _APPLE, "SoC", 27.2, 192, 800, 100, 8, UNI, 0.22,
+    _d("m2-ultra", "M2 Ultra", _APPLE, "SoC", 27.2, 192, 800, 100, 8, UNI, _apple("m2-ultra", 76, 27.2),
        "LPDDR5", "Workstation", "community benchmarks",
        "192 GB unified memory holds models needing several discrete GPUs, at a "
        "fraction of the power - the interesting Apple case.", Provenance.ESTIMATED),
-    _d("m3", "M3", _APPLE, "SoC", 4.1, 24, 100, 22, 2, UNI, 0.21,
+    _d("m3", "M3", _APPLE, "SoC", 4.1, 24, 100, 22, 2, UNI, _apple("m3", 10, 4.1),
        "LPDDR5", "Consumer", "community benchmarks", prov=Provenance.ESTIMATED),
-    _d("m3-max", "M3 Max", _APPLE, "SoC", 14.2, 128, 400, 78, 5, UNI, 0.22,
+    _d("m3-max", "M3 Max", _APPLE, "SoC", 14.2, 128, 400, 78, 5, UNI, _apple("m3-max", 40, 14.2),
        "LPDDR5", "Consumer", "community benchmarks", prov=Provenance.ESTIMATED),
-    _d("m4", "M4", _APPLE, "SoC", 4.6, 32, 120, 22, 2, UNI, 0.22,
+    _d("m4", "M4", _APPLE, "SoC", 4.6, 32, 120, 22, 2, UNI, _apple("m4", 10, 4.6),
        "LPDDR5X", "Consumer", "community benchmarks", prov=Provenance.ESTIMATED),
-    _d("m4-pro", "M4 Pro", _APPLE, "SoC", 9.2, 64, 273, 45, 3, UNI, 0.23,
+    _d("m4-pro", "M4 Pro", _APPLE, "SoC", 9.2, 64, 273, 45, 3, UNI, _apple("m4-pro", 20, 9.2),
        "LPDDR5X", "Consumer", "community benchmarks", prov=Provenance.ESTIMATED),
-    _d("m4-max", "M4 Max", _APPLE, "SoC", 18.4, 128, 546, 90, 5, UNI, 0.23,
+    _d("m4-max", "M4 Max", _APPLE, "SoC", 18.4, 128, 546, 90, 5, UNI, _apple("m4-max", 40, 18.4),
        "LPDDR5X", "Workstation", "community benchmarks", prov=Provenance.ESTIMATED),
     _d("m5", "M5", _APPLE, "SoC", 18.4, 32, 153, 25.9, 2, UNI, 0.22,
        "LPDDR5X", "Consumer", "Apple M5 announcement (memory and bandwidth)",
@@ -189,17 +214,17 @@ _DEVICES = [
        "four times the M4 figure here. The 25.9 W is measured at full load for "
        "the chip alone, without memory. Idle power is an estimate.",
        Provenance.ESTIMATED),
-    _d("m5-pro", "M5 Pro", _APPLE, "SoC", 36.8, 64, 307, 45, 3, UNI, 0.23,
+    _d("m5-pro", "M5 Pro", _APPLE, "SoC", 36.8, 64, 307, 45, 3, UNI, _apple("m5-pro", 20, 36.8),
        "LPDDR5X", "Workstation", "Apple M5 Pro and M5 Max announcement (memory and bandwidth)",
        "Apple gives GPU compute only as over four times the M4 Pro, so the peak is "
        "four times the M4 Pro figure here. Power is the M4 Pro estimate, not a "
        "measurement.", Provenance.ESTIMATED),
-    _d("m5-max", "M5 Max (40-core GPU)", _APPLE, "SoC", 73.6, 128, 614, 90, 5, UNI, 0.23,
+    _d("m5-max", "M5 Max (40-core GPU)", _APPLE, "SoC", 73.6, 128, 614, 90, 5, UNI, _apple("m5-max", 40, 73.6),
        "LPDDR5X", "Workstation", "Apple MacBook Pro specifications (memory and bandwidth)",
        "Apple gives GPU compute only as over four times the M4 Max, so the peak is "
        "four times the M4 Max figure here. Power is the M4 Max estimate, not a "
        "measurement.", Provenance.ESTIMATED),
-    _d("m5-max-32", "M5 Max (32-core GPU)", _APPLE, "SoC", 58.9, 36, 460, 72, 5, UNI, 0.23,
+    _d("m5-max-32", "M5 Max (32-core GPU)", _APPLE, "SoC", 58.9, 36, 460, 72, 5, UNI, _apple("m5-max", 32, 58.9),
        "LPDDR5X", "Workstation", "Apple MacBook Pro specifications (memory and bandwidth)",
        "Sold with 36 GB only. Peak and power are 32/40 of the 40-core figures here, "
        "which are estimates.", Provenance.ESTIMATED),
@@ -214,7 +239,42 @@ _DEVICES = [
        "AMX gives usable BF16 throughput, still far below any GPU."),
 ]
 
-CATALOGUE: dict[str, Device] = {d.key: d for d in _DEVICES}
+#: Apple sells most chips with fewer GPU cores too, under the same name: the chip,
+#: its most cores, and for each smaller one its cores, most memory and bandwidth.
+#: The 9-core M2 is in the iPad Air. The M5 Max has its own entry above.
+_FEWER_CORES = {
+    "m1": (8, ((7, 16, 68),)), "m1-pro": (16, ((14, 32, 200),)),
+    "m1-max": (32, ((24, 64, 400),)), "m1-ultra": (64, ((48, 128, 800),)),
+    "m2": (10, ((8, 24, 100), (9, 8, 100))), "m2-pro": (19, ((16, 32, 200),)),
+    "m2-max": (38, ((30, 96, 400),)), "m2-ultra": (76, ((60, 192, 800),)),
+    "m3": (10, ((8, 24, 100),)), "m3-max": (40, ((30, 96, 300),)),
+    "m4": (10, ((8, 32, 120),)), "m4-pro": (20, ((16, 64, 273),)),
+    "m4-max": (40, ((32, 36, 410),)), "m5-pro": (20, ((16, 64, 307),)),
+}
+
+
+def _with_fewer_cores(devices):
+    """The same list, with each smaller version after the full one. A core counts
+    the same in both, so speed and power follow the number of cores."""
+    out = []
+    for device in devices:
+        out.append(device)
+        most, smaller = _FEWER_CORES.get(device.key, (0, ()))
+        for cores, memory, bandwidth in smaller:
+            out.append(_d(
+                f"{device.key}-{cores}", f"{device.name} ({cores}-core GPU)",
+                device.vendor, device.kind,
+                round(device.peak_tflops_bf16 * cores / most, 2), memory, bandwidth,
+                round(device.tdp_watts * cores / most, 1), device.idle_watts,
+                device.interconnect, device.mfu, device.memory_type, device.tier,
+                device.source, f"Peak and power are {cores}/{most} of the "
+                f"{most}-core figures here, which are estimates.", device.provenance))
+        if smaller:
+            device.name = f"{device.name} ({most}-core GPU)"
+    return out
+
+
+CATALOGUE: dict[str, Device] = {d.key: d for d in _with_fewer_cores(_DEVICES)}
 
 
 def get(key: str) -> Device:

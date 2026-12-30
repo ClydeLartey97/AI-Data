@@ -65,7 +65,7 @@ def test_apple_detection_keeps_only_non_identifying_hardware_evidence():
     result = LocalDetector(runner=_runner(payload), platform_name="Darwin").detect()
     assert len(result.devices) == 1
     device = result.devices[0]
-    assert device.catalog_key == "m2"
+    assert device.catalog_key == "m2-8"
     assert device.memory_gb == 8
     public = json.dumps(result.public_dict())
     assert "must-not-leak" not in public

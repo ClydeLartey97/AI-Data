@@ -9,6 +9,7 @@ import pytest
 
 from app import scans as app_scans
 from hardware import catalogue, known, providers, saved
+from hardware.resolve import decode_bandwidth
 from hardware.known import Hardware
 
 M5 = Hardware("Apple M5", 16.0, 10)
@@ -199,3 +200,32 @@ def test_the_two_kinds_of_m5_max_are_told_apart():
     assert providers.catalogue_key("Apple M5 Max", 40) == "m5-max"
     assert providers.catalogue_key("Apple M5 Max") == "m5-max"
     assert providers.catalogue_key("Apple M5", 10) == "m5"
+
+
+@pytest.mark.parametrize("key, against_m5", [
+    ("m1", 0.164), ("m1-max-24", 0.568), ("m2-8", 0.206), ("m2-ultra", 1.746),
+    ("m3-max", 1.059), ("m4-pro-16", 0.513), ("m5-pro", 2.173), ("m5-max", 4.394)])
+def test_apple_chips_are_as_fast_against_the_m5_as_in_the_public_test(key, against_m5):
+    """The shares are from llama.cpp discussion 4167 on GitHub."""
+    speed = catalogue.get(key).achievable_tflops / catalogue.get("m5").achievable_tflops
+    assert speed == pytest.approx(against_m5, rel=0.04)
+
+
+def test_the_m5_is_what_the_other_apple_chips_are_set_from():
+    assert catalogue.get("m5").achievable_tflops == pytest.approx(18.4 * 0.22)
+
+
+def test_versions_with_fewer_cores_follow_the_full_chip():
+    full, ipad = catalogue.get("m2"), catalogue.get("m2-9")
+    assert (full.name, ipad.name) == ("M2 (10-core GPU)", "M2 (9-core GPU)")
+    assert ipad.achievable_tflops == pytest.approx(full.achievable_tflops * 0.9, rel=0.01)
+    assert ipad.tdp_watts == pytest.approx(full.tdp_watts * 0.9)
+    assert ipad.memory_gb == 8 and ipad.memory_type == full.memory_type
+    assert providers.catalogue_key("Apple M2", 9) == "m2-9"
+    assert providers.catalogue_key("Apple M2") == "m2"
+
+
+def test_fewer_cores_with_the_same_memory_use_the_measured_bandwidth():
+    assert decode_bandwidth(catalogue.get("m2-8")) == decode_bandwidth(catalogue.get("m2"))
+    slower = decode_bandwidth(catalogue.get("m3-max-30"))
+    assert (slower.value, slower.provenance) == (300, "ESTIMATED")

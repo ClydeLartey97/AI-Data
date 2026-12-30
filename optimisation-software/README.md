@@ -138,6 +138,8 @@ Five open models were fine-tuned with LoRA on the 16 GB M5 on 29 December 2026, 
 | SmolLM2 1.7B | 2, 4 | 30.1 min | 30.2 min | 598 tokens/s | not measured | not measured | not measured |
 | SmolLM2 1.7B | 2, 2 | 33.0 min | 33.7 min | 546 tokens/s | 8.33 Wh | 7.45 Wh | 15.2 W |
 
+For other Apple chips, the time is the M5's, scaled by how fast each chip read text with the same model in [public results](https://github.com/ggml-org/llama.cpp/discussions/4167). From M1 to M4, a chip predicted from the rest of its generation and its number of GPU cores was usually within 3% of its own result, and at worst 15% out. M5 chips differ more, from 5% to 27%, so each uses its own result. Reading is only part of training, and no Apple chip except the M5 has been tested on training yet.
+
 The app shows a range around each time. Once 8 runs have finished on a computer, the range is how close 8 in 10 of its latest estimates were. Until then it is a wider judgement.
 
 `scripts/test_estimates.py` tests the estimates on 40 short runs with other mixes of model, dataset and settings, and writes each estimate down before its run. The last 22 were not used to set the figures they were tested with. In the first 11 of those, times were usually within 6% of the estimate and at worst 12% out. Memory was within 11% on ten and 20% too low on one, Qwen3 0.6B in batches of 8.

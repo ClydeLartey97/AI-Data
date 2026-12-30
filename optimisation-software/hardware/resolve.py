@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from hardware.catalogue import CATALOGUE
 from hardware.derive import (CATALOGUE_REFERENCE_CORES, DERIVED, M2_FAMILY,
                              MEASURED_ANCHORS, MEASURED_M2, PROVENANCE_RANK,
                              DerivationRefused, derive_family)
@@ -217,7 +218,12 @@ def decode_bandwidth(device) -> Figure:
     under the catalogue's own label. The pages and `core.estimator` both call
     this, so they give the same runtime.
     """
-    resolved = resolve(device.key, measured=MEASURED,
+    # An Apple chip sold with fewer GPU cores has the same memory if its published
+    # bandwidth is the same, so it uses the full one's figure.
+    key, _, cores = device.key.rpartition("-")
+    full = CATALOGUE.get(key) if cores.isdigit() else None
+    same = full is not None and full.memory_bandwidth_gbs == device.memory_bandwidth_gbs
+    resolved = resolve(key if same else device.key, measured=MEASURED,
                        catalogue_device=device).bandwidth_gbs
     if resolved.known:
         return resolved
