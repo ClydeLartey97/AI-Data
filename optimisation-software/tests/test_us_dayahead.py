@@ -82,3 +82,20 @@ def test_us_planner_explains_when_both_sources_fail(monkeypatch):
     with pytest.raises(RuntimeError, match="ERCOT: day-ahead prices unavailable "
                        r"\(403 Forbidden\), and the replay failed too"):
         markets.load_market("ERCOT", "houston", planner=True, now=NOW)
+
+
+def test_us_plan_starts_in_the_current_half_hour(monkeypatch):
+    """The price of the hour that has begun is still asked for."""
+    asked = []
+    prices = {NOW + timedelta(hours=h): 40.0 + h for h in range(20)}
+
+    def fetch(self, start, end):
+        asked.append(start)
+        return {when: price for when, price in prices.items() if when >= start}
+    monkeypatch.setattr(markets._US_MARKETS["ERCOT"].adapter,
+                        "day_ahead_prices", fetch)
+    context = markets.load_market("ERCOT", "houston", planner=True,
+                                  now=NOW + timedelta(minutes=45))
+    assert asked == [NOW]
+    assert context.series[0].timestamp == NOW + timedelta(minutes=30)
+    assert context.series[0].price == 40.0

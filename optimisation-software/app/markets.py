@@ -92,6 +92,11 @@ def _aligned_hour(value: datetime) -> datetime:
     return value.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
 
 
+def _aligned_half_hour(value: datetime) -> datetime:
+    value = value.astimezone(timezone.utc)
+    return value.replace(minute=value.minute // 30 * 30, second=0, microsecond=0)
+
+
 def _join_gb_region(region_key: str, start: datetime,
                     end: datetime) -> list[GridDataPoint]:
     region_id, _ = REGIONS[region_key]
@@ -192,7 +197,7 @@ def forward_series(prices: dict[datetime, float], start: datetime
 
 
 def _load_us(key: str, location: str, *, days: int, planner: bool,
-             current: datetime) -> MarketContext:
+             current: datetime, begins: datetime) -> MarketContext:
     """A US market. Planner mode uses the day-ahead prices published from
     now on and falls back to the replay, saying why. Carbon comes from
     EIA-930, which only covers the past, so planning ahead is on price."""
@@ -223,7 +228,7 @@ def _load_us(key: str, location: str, *, days: int, planner: bool,
         try:
             forward = forward_series(
                 adapter.day_ahead_prices(current, current + timedelta(hours=48)),
-                current)
+                begins)
         except (requests.RequestException, OSError, ValueError) as error:
             forward = []
             fallback_reason = f"day-ahead prices unavailable ({error})"
@@ -285,12 +290,15 @@ def _load_market(market: str, location: str, *, days: int, planner: bool,
     cached GB history, but only seven days for CAISO because OASIS queries
     are limited.
     """
-    current = _aligned_hour(now or datetime.now(timezone.utc))
+    now = now or datetime.now(timezone.utc)
+    current = _aligned_hour(now)
+    #: A plan starts in the current half-hour, not at the top of the hour.
+    begins = _aligned_half_hour(now)
     key = market.upper()
 
     if key in _US_MARKETS:
         return _load_us(key, location, days=days, planner=planner,
-                        current=current)
+                        current=current, begins=begins)
 
     if key != "GB":
         raise ValueError(f"unsupported market {market!r}")
@@ -299,7 +307,7 @@ def _load_market(market: str, location: str, *, days: int, planner: bool,
     fallback_reason = ""
     if planner:
         try:
-            forward = gb_forward_series(location_key, current)
+            forward = gb_forward_series(location_key, begins)
         except (DayAheadError, CarbonIntensityError, OSError, ValueError) as error:
             forward, fallback_reason = [], f"day-ahead prices unavailable ({error})"
         hours = len(forward) / 2

@@ -120,3 +120,14 @@ def test_planner_says_when_it_ranks_on_price_alone(monkeypatch):
     assert context.signal_mode.endswith(
         "Carbon forecast not available, so plans rank on price alone and "
         "carbon is not shown.")
+
+
+def test_a_plan_starts_in_the_current_half_hour(monkeypatch):
+    prices = {NOW + timedelta(hours=h): 80.0 + h for h in range(18)}
+    carbon = {NOW + timedelta(minutes=30 * i): 120.0 for i in range(36)}
+    _patch(monkeypatch, prices, carbon)
+    for minutes, begins in ((29, 0), (30, 30), (59, 30)):
+        context = markets.load_market("GB", "national", planner=True,
+                                      now=NOW + timedelta(minutes=minutes))
+        assert context.series[0].timestamp == NOW + timedelta(minutes=begins)
+        assert context.series[0].price == 80.0
