@@ -532,11 +532,14 @@ straight away. It works on the MusicCaps example, the known datasets that have a
 
 | Name to download | Model | Files | Licence |
 |---|---|---|---|
+| `smollm2-135m` | SmolLM2 135M | 0.3 GB | Apache 2.0 |
 | `smollm2-360m` | SmolLM2 360M | 0.7 GB | Apache 2.0 |
 | `qwen25-0.5b` | Qwen2.5 0.5B | 1.0 GB | Apache 2.0 |
 | `qwen3-0.6b` | Qwen3 0.6B | 1.5 GB | Apache 2.0 |
 | `tinyllama-1.1b` | TinyLlama 1.1B Chat | 2.2 GB | Apache 2.0 |
+| `qwen25-1.5b` | Qwen2.5 1.5B | 3.1 GB | Apache 2.0 |
 | `smollm2-1.7b` | SmolLM2 1.7B | 3.4 GB | Apache 2.0 |
+| `qwen3-1.7b` | Qwen3 1.7B | 4.1 GB | Apache 2.0 |
 
 Linked data is read a hundred rows at a time as it is needed, held in memory and
 never saved. This needs a network connection for the whole run. If Hugging Face

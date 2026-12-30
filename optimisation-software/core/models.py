@@ -159,12 +159,14 @@ CATALOGUE.update({m.key: m for m in [
     _m("llama4-maverick", "Llama 4 Maverick", "Llama", 400.0, 17.0, "MoE, 128 experts"),
 
     # Small models that can be trained on a laptop
+    _m("smollm2-135m", "SmolLM2 135M", "SmolLM", 0.135),
     _m("smollm2-360m", "SmolLM2 360M", "SmolLM", 0.36),
     _m("smollm2-1.7b", "SmolLM2 1.7B", "SmolLM", 1.71),
     _m("tinyllama-1.1b", "TinyLlama 1.1B Chat", "Llama", 1.1),
 
     # Qwen 3
     _m("qwen3-0.6b", "Qwen3 0.6B", "Qwen", 0.6),
+    _m("qwen3-1.7b", "Qwen3 1.7B", "Qwen", 1.72),
     _m("qwen3-4b", "Qwen3 4B", "Qwen", 4.0),
     _m("qwen3-8b", "Qwen3 8B", "Qwen", 8.2),
     _m("qwen3-14b", "Qwen3 14B", "Qwen", 14.8),
@@ -279,12 +281,15 @@ ARCHITECTURES: dict[str, Architecture] = {
     "mixtral-8x7b": Architecture(32, 4096, 32, 8),
     "mixtral-8x22b": Architecture(56, 6144, 48, 8),
     "qwen25-0.5b":  Architecture(24, 896, 14, 2),
+    "qwen25-1.5b":  Architecture(28, 1536, 12, 2),
     "qwen25-7b":    Architecture(28, 3584, 28, 4),
     "qwen25-14b":   Architecture(48, 5120, 40, 8),
     "qwen25-32b":   Architecture(64, 5120, 40, 8),
     "qwen25-72b":   Architecture(80, 8192, 64, 8),
     "qwen3-0.6b":   Architecture(28, 1024, 16, 8, head_size=128),
+    "qwen3-1.7b":   Architecture(28, 2048, 16, 8, head_size=128),
     "qwen3-8b":     Architecture(36, 4096, 32, 8),
+    "smollm2-135m": Architecture(30, 576, 9, 3),
     "smollm2-360m": Architecture(32, 960, 15, 5),
     "smollm2-1.7b": Architecture(24, 2048, 32, 32),
     "tinyllama-1.1b": Architecture(22, 2048, 32, 4),
@@ -324,8 +329,9 @@ def estimate_architecture(params_b: float) -> Architecture:
 
 #: Words a model knows, in thousands, from its published configuration. Only the
 #: models this app trains, and the usual size today for the rest.
-VOCABULARY = {"smollm2-360m": 49.2, "smollm2-1.7b": 49.2, "tinyllama-1.1b": 32.0,
-              "qwen25-0.5b": 151.9, "qwen3-0.6b": 151.9}
+VOCABULARY = {"smollm2-135m": 49.2, "smollm2-360m": 49.2, "smollm2-1.7b": 49.2,
+              "tinyllama-1.1b": 32.0, "qwen25-0.5b": 151.9, "qwen25-1.5b": 151.9,
+              "qwen3-0.6b": 151.9, "qwen3-1.7b": 151.9}
 USUAL_VOCABULARY = 128.0
 
 #: Tokens a model makes of the same text against the others. TinyLlama knows fewer

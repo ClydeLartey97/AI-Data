@@ -83,6 +83,19 @@ JOBS = (
     ("qwen3-0.6b", "example-dolly", 1, 8, 512, 3),
     ("qwen25-0.5b", "example-wikipedia", 1, 8, 512, 3),
     ("tinyllama-1.1b", "example-dolly", 1, 8, 512, 3),
+    # The same two jobs on different sizes from the same three families, to see
+    # whether the family changes the time or only the size. SmolLM2 135M, Qwen2.5
+    # 1.5B and Qwen3 1.7B were new, so nothing had been set from them.
+    ("smollm2-135m", "example-gsm8k", 1, 4, 512, 5),
+    ("qwen25-1.5b", "example-gsm8k", 1, 4, 512, 5),
+    ("qwen3-1.7b", "example-gsm8k", 1, 4, 512, 5),
+    ("smollm2-360m", "example-gsm8k", 1, 4, 512, 5),
+    ("qwen3-0.6b", "example-gsm8k", 1, 4, 512, 5),
+    ("smollm2-135m", "example-dolly", 1, 2, 512, 5),
+    ("qwen25-1.5b", "example-dolly", 1, 2, 512, 5),
+    ("qwen3-1.7b", "example-dolly", 1, 2, 512, 5),
+    ("smollm2-360m", "example-dolly", 1, 2, 512, 5),
+    ("qwen25-0.5b", "example-dolly", 1, 2, 512, 5),
     # Added on the afternoon of 30 December: bigger batches of longer texts, a
     # larger model, and data not used before. The last three repeat a job above
     # for a different length of time, to see how much the same work varies.
