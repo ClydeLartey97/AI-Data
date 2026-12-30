@@ -150,8 +150,11 @@ def test_every_model_that_can_be_trained_is_pinned_and_known(key):
     assert models.CATALOGUE[key].name == source["name"]
     assert source["licence"] == "Apache 2.0"
     assert len(source["url"].rstrip("/").split("/")[-1]) == 40
-    assert {"config.json", "tokenizer.json", "model.safetensors"} <= {
-        name for name, _, _ in source["files"]}
+    names = {name for name, _, _ in source["files"]}
+    parts = sum(name.startswith("model-0") for name in names)  # larger models are split
+    weights = ({f"model-{at:05}-of-{parts:05}.safetensors" for at in range(1, parts + 1)}
+               | {"model.safetensors.index.json"}) if parts else {"model.safetensors"}
+    assert {"config.json", "tokenizer.json"} | weights <= names
     assert all(size > 0 and len(check) in (40, 64) for _, size, check in source["files"])
 
 
