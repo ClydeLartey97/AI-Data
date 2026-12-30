@@ -1,0 +1,23 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+		A1 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
+		A2 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrainingTest.swift; sourceTree = "<group>"; };
+		A3 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = PowerTest.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B1 = {isa = PBXBuildFile; fileRef = A1; };
+		B2 = {isa = PBXBuildFile; fileRef = A2; };
+		C1 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B1, B2); runOnlyForDeploymentPostprocessing = 0; };
+		D1 = {isa = PBXGroup; children = (A1, A2, D2); sourceTree = "<group>"; };
+		D2 = {isa = PBXGroup; children = (A3); name = Products; sourceTree = "<group>"; };
+		E1 = {isa = PBXNativeTarget; buildConfigurationList = F2; buildPhases = (C1); buildRules = (); dependencies = (); name = PowerTest; productName = PowerTest; productReference = A3; productType = "com.apple.product-type.application"; };
+		F1 = {isa = XCConfigurationList; buildConfigurations = (G1); defaultConfigurationName = Release; };
+		F2 = {isa = XCConfigurationList; buildConfigurations = (G2); defaultConfigurationName = Release; };
+		G1 = {isa = XCBuildConfiguration; name = Release; buildSettings = {SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 18.0; SWIFT_VERSION = 5.0; SWIFT_OPTIMIZATION_LEVEL = "-O"; }; };
+		G2 = {isa = XCBuildConfiguration; name = Release; buildSettings = {CODE_SIGN_STYLE = Automatic; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_KEY_CFBundleDisplayName = "Training speed test"; INFOPLIST_KEY_UILaunchScreen_Generation = YES; INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"; INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES; PRODUCT_BUNDLE_IDENTIFIER = "com.threex.powertest"; PRODUCT_NAME = PowerTest; TARGETED_DEVICE_FAMILY = "1,2"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; }; };
+		H1 = {isa = PBXProject; buildConfigurationList = F1; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en); mainGroup = D1; productRefGroup = D2; targets = (E1); };
+	};
+	rootObject = H1;
+}
