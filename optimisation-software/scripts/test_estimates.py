@@ -69,6 +69,16 @@ JOBS = (
     ("smollm2-360m", "example-alpaca", 2, 8, 256, 6),
     ("qwen3-0.6b", "example-music", 1, 4, 512, 5),
     ("tinyllama-1.1b", "example-cnn", 1, 2, 512, 7),
+    # Added after the figures for long texts and for memory were set again from
+    # all of the runs above.
+    ("qwen3-0.6b", "example-wikipedia", 1, 2, 1024, 7),
+    ("tinyllama-1.1b", "example-ultrachat", 1, 1, 1024, 7),
+    ("smollm2-360m", "example-cnn", 1, 4, 1024, 7),
+    ("qwen25-0.5b", "example-openwebtext", 1, 1, 2048, 7),
+    ("qwen25-0.5b", "example-dolly", 1, 8, 512, 6),
+    ("smollm2-360m", "example-alpaca", 1, 32, 256, 5),
+    ("qwen3-0.6b", "example-tinystories", 1, 8, 256, 5),
+    ("tinyllama-1.1b", "example-gsm8k", 1, 8, 256, 6),
 )
 
 
