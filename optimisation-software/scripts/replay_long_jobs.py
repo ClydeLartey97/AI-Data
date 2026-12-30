@@ -7,12 +7,14 @@ are used, later days are estimated from what was known then, and the rest of the
 job is planned again. The figures are electricity cost against starting at once
 and running without a pause. "Known in advance" is the best any plan could do.
 
-The demand weights used on a day are learned only from days before it.
+The weights used on a day are learned only from days before it. Wind forecasts
+are used from the time there were enough of them to learn from.
 """
 from __future__ import annotations
 
 import sys
 from concurrent.futures import ProcessPoolExecutor
+from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -32,20 +34,17 @@ LEVELS, RESTART, KW = (0.85, 0.7, 0.6), 0.25, 100.0
 RELEARN_DAYS = 90
 
 
-def estimate(history: np.ndarray, first: date, days: int, inputs, weights
+def estimate(history: np.ndarray, first: date, days: int, inputs, model
              ) -> tuple[np.ndarray, float]:
-    price, spread = pf.usual_pattern(history, first, days)
-    recent, coming = inputs
-    covered = np.isfinite(coming[:days]).all(axis=1)
-    count = len(covered) if covered.all() else int(np.argmin(covered))
-    signal = pf.demand_signal(recent, coming[:count], first) if count else None
-    if signal is not None:
-        price = pf.moved_by_demand(price, spread, signal, weights)
-    return price, spread
+    (recent, coming), (windy, wind) = inputs
+    made = pf.forecast(history, first, days, recent, coming, model,
+                       recent_wind=None if model.wind_weights is None else windy,
+                       coming_wind=wind)
+    return made.price, pf.usual_pattern(history, first, 1)[1]
 
 
 def replay(task) -> dict[str, float | None]:
-    prices, begun, inputs, work, weights = task
+    prices, begun, inputs, work, model = task
     # `prices` starts 56 days before the job does.
     days = len(prices) - pf.HISTORY_DAYS
     real = prices[pf.HISTORY_DAYS:]
@@ -54,7 +53,7 @@ def replay(task) -> dict[str, float | None]:
              "known in advance": long_plan.plan(flat, work, KW, levels=LEVELS,
                                                 restart_hours=RESTART).cost(flat)}
     made = [estimate(prices[day + 1:day + 1 + pf.HISTORY_DAYS],
-                     begun + timedelta(days=day + 1), days - day - 1, inputs[day], weights)
+                     begun + timedelta(days=day + 1), days - day - 1, inputs[day], model)
             if day + 1 < days else (np.empty((0, pf.SLOTS)), 0.0) for day in range(days)]
     kept = {name: [] for name in RISKS}
     for risk, share in RISKS.items():
@@ -91,31 +90,23 @@ def replay(task) -> dict[str, float | None]:
 def main() -> None:
     first, prices = train.load_prices()
     demand = train.load_demand(first, len(prices))
-    begin = pf.HISTORY_DAYS
-    samples = {}
-    for day in range(begin, len(prices) - pf.DEMAND_DAYS + 1):
-        when = first + timedelta(days=day)
-        made, spread = pf.usual_pattern(prices[day - pf.HISTORY_DAYS:day], when,
-                                        pf.DEMAND_DAYS)
-        recent, coming = train.inputs_for(day, first, demand)
-        signal = (pf.demand_signal(recent, coming, when)
-                  if np.isfinite(coming).all() else None)
-        if signal is not None:
-            miss = (prices[day:day + pf.DEMAND_DAYS] - made) / spread
-            samples[day] = (pf.terms(signal), np.clip(miss, -train.MOST_MISS,
-                                                      train.MOST_MISS))
+    wind = train.load_wind(first, len(prices))
+    _, samples, windy = train.examples(first, prices, demand, wind)
     start = (train.FIRST_SCORED - first).days
-    weights = {day: train.fit(samples, day - 1)
-               for day in range(start, len(prices), RELEARN_DAYS)}
+    kept = pf.load_model()
+    models = {day: replace(kept, weights=train.fit(samples, day - 1),
+                           wind_weights=train.learned_at(windy, day, train.FEWEST_WIND))
+              for day in range(start, len(prices), RELEARN_DAYS)}
     with ProcessPoolExecutor(6) as pool:
         for work, days, step in JOBS:
             tasks = []
             for day in range(start, len(prices) - days, step):
-                known = max(at for at in weights if at <= day)
+                known = max(at for at in models if at <= day)
                 tasks.append((prices[day - pf.HISTORY_DAYS:day + days],
                               first + timedelta(days=day),
-                              [train.inputs_for(day + i + 1, first, demand)
-                               for i in range(days - 1)], work, weights[known]))
+                              [(train.inputs_for(day + i + 1, first, demand),
+                                train.wind_for(day + i + 1, wind))
+                               for i in range(days - 1)], work, models[known]))
             rows = list(pool.map(replay, tasks, chunksize=4))
             now = np.array([row["at once"] for row in rows])
             print(f"\n{work} h of work in {days} days, {len(rows)} past jobs at "

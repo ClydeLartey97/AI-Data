@@ -17,6 +17,8 @@ def _own_prices(tmp_path, monkeypatch):
     """Nor may tests read or change the copy of published prices."""
     monkeypatch.setenv("GB_DAY_AHEAD_COPY", str(tmp_path / "day-ahead.json"))
     monkeypatch.setenv("GB_DEMAND_COPY", str(tmp_path / "demand.json"))
+    monkeypatch.setenv("GB_WIND_COPY", str(tmp_path / "wind.json"))
+    monkeypatch.setenv("FORECAST_RECORD", str(tmp_path / "forecasts.sqlite"))
 
 
 @pytest.fixture(autouse=True)

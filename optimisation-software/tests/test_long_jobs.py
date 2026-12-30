@@ -401,6 +401,22 @@ def test_a_stopped_run_can_be_started_again_from_the_beginning(trained):
     assert datetime.fromisoformat(again[0]["start"]) > trained["clock"]["now"]
 
 
+def test_you_are_told_when_a_run_fails_but_not_when_you_stop_it(trained, monkeypatch):
+    said = []
+    monkeypatch.setattr(page, "tell", lambda title, text: said.append((title, text)))
+    job = trained["send"]("save", TRAIN)["job"]
+    trained["send"]("start", {"id": job["id"]})
+    trained["run"].update(status="failed", message="The Mac restarted.")
+    page.check()
+    page.check()
+    assert said == [("Mine", "The training stopped at 0%. The Mac restarted. "
+                             "Open Long jobs to start it again.")]
+    trained["send"]("start", {"id": job["id"]})
+    trained["run"].update(status="stopped", message="You stopped it.")
+    page.check()
+    assert len(said) == 1
+
+
 def test_only_training_jobs_can_be_started(trained):
     job = trained["send"]("save", GIVEN)["job"]
     with pytest.raises(ValueError, match="not for a training job"):

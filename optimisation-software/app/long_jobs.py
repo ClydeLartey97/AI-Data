@@ -5,6 +5,7 @@ it, and the run follows the plan, later changes included.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sqlite3
@@ -23,11 +24,13 @@ from app import control, gb_month, template
 from app.theme import THEME_BOOTSTRAP, THEME_CONTROL, THEME_CSS, product_nav
 from core import long_jobs as rules
 from core import price_forecast as pf
+from core import track_record
 from hardware import saved
 from training import runs as training_runs
 
 _PAGE = template.load("long.html")
 DEFAULT_PATH = Path(__file__).resolve().parents[1] / "data" / "long-jobs.sqlite"
+RECORD_PATH = DEFAULT_PATH.with_name("forecasts.sqlite")
 ROUTES = {f"/api/v1/long-jobs/{name}" for name in ("plan", "save", "seen", "stop", "remove",
                                                "report", "start")}
 #: Prices come out once a day and demand forecasts a few times.
@@ -65,7 +68,37 @@ class _Month:
                     raise PricesUnavailable(
                         f"GB prices could not be fetched: {error}") from error
                 self._at = time.monotonic()
+                with contextlib.suppress(sqlite3.Error, OSError):
+                    with _record() as kept:
+                        track_record.keep(kept, self._held[0], _now())
             return self._held
+
+
+def _record() -> contextlib.closing:
+    """Every day's forecast as it was made."""
+    path = Path(os.environ.get("FORECAST_RECORD") or RECORD_PATH)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return contextlib.closing(sqlite3.connect(path, timeout=10))
+
+
+def record() -> dict | None:
+    """How the forecasts kept so far have done."""
+    try:
+        with _record() as kept:
+            return track_record.score(kept, MONTH.get()[1])
+    except (sqlite3.Error, OSError):
+        return None
+
+
+def keep_forecast() -> None:
+    """Make today's forecast if nobody has opened the page to make it. Prices
+    for the next day are out by about noon."""
+    now = _now()
+    due = now.date() + timedelta(days=2 if now.hour >= 13 else 1)
+    with _record() as kept:
+        last = track_record.newest(kept)
+    if last is None or last < due:
+        MONTH.get()
 
 
 MONTH = _Month()
@@ -105,16 +138,19 @@ def _basis(job: rules.LongJob, month) -> list[dict]:
         hours = job.running[slot] / 2
         day = (month.basis(slot + offset)
                if job.estimated[slot] and 0 <= slot + offset < len(month) else None)
-        key = (-1, False) if day is None else (pf.score_group(day.ahead), day.uses_demand)
+        key = ((-1, 0) if day is None else  # the best based come first
+               (pf.score_group(day.ahead), -day.uses_demand - day.uses_wind))
         row = groups.setdefault(key, {"hours": 0.0, "confidence": "published"}
                                 if day is None else {
             "hours": 0.0, "confidence": day.confidence, "basis": day.basis,
             "days_ahead": day.score.get("days_ahead"), "miss": day.score["average_miss"],
             "found": day.score["share_of_possible"]})
         row["hours"] += hours
-    for (group, _), row in groups.items():
+    for (group, used), row in groups.items():
         if group >= 0:
             first, stop = pf.SCORE_GROUPS[group]
+            if used == -2:
+                stop = min(stop, pf.WIND_DAYS)
             row["days_ahead"] = [first + 1, stop]
     return [groups[key] for key in sorted(groups)]
 
@@ -238,7 +274,8 @@ def listing() -> dict:
     if not jobs:
         return {"jobs": [], "note": ""}
     month, _, note = MONTH.get()
-    return {"jobs": [view(job, month) for job in jobs], "note": note}
+    return {"jobs": [view(job, month) for job in jobs], "note": note,
+            "record": record()}
 
 
 def unseen() -> dict:
@@ -272,7 +309,7 @@ def post(path: str, given: object, picked=None) -> dict:
             job.id = uuid.uuid4().hex[:12]
             with _LOCK, _open() as kept:
                 _write(kept, job)
-        return {"job": view(job, month), "note": note}
+        return {"job": view(job, month), "note": note, "record": record()}
     if not isinstance(given, dict) or not isinstance(given.get("id"), str):
         raise ValueError("id must be the id of a saved job")
     if action == "report":
@@ -302,9 +339,7 @@ def post(path: str, given: object, picked=None) -> dict:
 
 
 def notify(job: rules.LongJob, change: dict) -> None:
-    """A notification on a Mac. The page and the menu show it everywhere."""
-    if sys.platform != "darwin":
-        return
+    """Say that a plan changed. The page and the menu show it as well."""
     text = (f"The plan was changed to save about £{change['saved']:,.2f} more. "
             if "reported" not in change else
             f"{change['reported']:g} hours are done, not {change['due']:g}, "
@@ -312,10 +347,17 @@ def notify(job: rules.LongJob, change: dict) -> None:
     text += (f"About {change['short']:g} hours will be left at the deadline."
              if change.get("short") else
              f"It finishes {job.finish:%a %d %b at %H:%M} UTC.")
+    tell(job.name, text)
+
+
+def tell(title: str, text: str) -> None:
+    """A notification on a Mac."""
+    if sys.platform != "darwin":
+        return
     try:
         subprocess.run(["/usr/bin/osascript", "-e", "on run argv", "-e",
                         "display notification (item 1 of argv) with title (item 2 of argv)",
-                        "-e", "end run", text, job.name],
+                        "-e", "end run", text, title],
                        timeout=10, capture_output=True, check=False)
     except (OSError, subprocess.SubprocessError):
         pass
@@ -341,6 +383,9 @@ def _follow_run(job: rules.LongJob, left: dict[str, float]) -> bool:
         left[job.id] = job.work_hours * (1 - run["progress"])
         return True
     job.status = "finished" if run["status"] == "finished" else "stopped"
+    if run["status"] == "failed":
+        tell(job.name, f"The training stopped at {run['progress']:.0%}. "
+             f"{run['message']} Open Long jobs to start it again.")
     return False
 
 
@@ -384,6 +429,7 @@ def keep_updated() -> None:
     def loop() -> None:
         while True:
             try:
+                keep_forecast()
                 check()
             except Exception as error:  # the next check may work
                 print(f"  long jobs: {error}", flush=True)

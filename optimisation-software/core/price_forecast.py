@@ -2,7 +2,7 @@
 
 Published prices stop at the end of today or tomorrow. After that this gives a
 price for every half-hour, a range it is likely to fall in, and what it is based
-on. Three things go into it:
+on. Four things go into it:
 
 * The usual pattern. How far each half-hour has been above or below the week's
   average over the last 28 days, weekdays and weekends apart, around a price
@@ -11,6 +11,8 @@ on. Three things go into it:
   is higher or lower than recent days, the price is moved by as much as past
   prices moved. How much that is was learned from forecasts as they were
   published at the time, not from what demand turned out to be.
+* The wind forecast. NESO publishes one for the next 13 days. Windy days are
+  cheaper, and how much cheaper is learned the same way.
 * Past misses. The range at each distance ahead is how far off this same method
   was on past days it had not seen.
 
@@ -39,6 +41,9 @@ LEVEL_KEPT = 0.95
 #: Demand forecasts are made two days before the first day forecast, and reach
 #: this many days from it.
 DEMAND_DAYS = 13
+#: Wind forecasts are used for this many days. Past a week they did not help.
+WIND_DAYS = 7
+#: Past days with a forecast that are needed, out of the last 28.
 FEWEST_DEMAND_DAYS = 24
 #: Hours of the day that are fitted together.
 BLOCKS = np.arange(SLOTS) // 8
@@ -95,20 +100,34 @@ def demand_signal(recent: np.ndarray, coming: np.ndarray, first: date
                      for ahead, row in enumerate(coming)])
 
 
-def terms(signal: np.ndarray) -> np.ndarray:
-    """What the fit uses: the signal, the signal with its size counted twice,
+def wind_signal(recent: np.ndarray, coming: np.ndarray) -> np.ndarray | None:
+    """How much windier each half-hour in `coming` is than the last week, in
+    tenths of what the wind farms can produce. Both are averages for blocks of
+    four hours. `recent` is the next-day forecast for each of the 28 days
+    before, with gaps as NaN."""
+    known = np.isfinite(recent).all(axis=1)
+    if known.sum() < FEWEST_DEMAND_DAYS or not known[-LEVEL_DAYS:].any():
+        return None
+    week = recent[-LEVEL_DAYS:][known[-LEVEL_DAYS:]].mean()
+    return np.repeat((coming - week) * 10, SLOTS // coming.shape[1], axis=1)
+
+
+def terms(demand: np.ndarray, wind: np.ndarray | None = None) -> np.ndarray:
+    """What the fit uses: each signal, each signal with its size counted twice,
     so big differences can matter more, and a constant."""
-    return np.stack([signal, signal * np.abs(signal) / 5, np.ones_like(signal)], -1)
+    rows = [demand, demand * np.abs(demand) / 5, np.ones_like(demand)]
+    if wind is not None:
+        rows += [wind, wind * np.abs(wind) / 5]
+    return np.stack(rows, -1)
 
 
-def moved_by_demand(made: np.ndarray, spread: float, signal: np.ndarray,
-                    weights: np.ndarray) -> np.ndarray:
-    """The pattern forecast with the demand forecast taken into account.
-    `weights` is [group of days, block of hours, term]."""
+def moved(made: np.ndarray, spread: float, inputs: np.ndarray,
+          weights: np.ndarray) -> np.ndarray:
+    """The pattern forecast with other forecasts taken into account. `inputs`
+    comes from `terms`, and `weights` is [group of days, block of hours, term]."""
     moved = made.copy()
-    inputs = terms(signal)
     for group, (start, stop) in enumerate(FIT_GROUPS):
-        stop = min(stop, len(signal), len(made))
+        stop = min(stop, len(inputs), len(made))
         for block in range(BLOCKS[-1] + 1):
             hours = BLOCKS == block
             rows = inputs[start:stop][:, hours]
@@ -118,8 +137,11 @@ def moved_by_demand(made: np.ndarray, spread: float, signal: np.ndarray,
 
 @dataclass(frozen=True)
 class Model:
+    #: For the demand forecast alone, and for demand and wind together.
     weights: np.ndarray
-    #: [with demand or not, score group, block, quantile], in spreads.
+    wind_weights: np.ndarray
+    #: [pattern, with demand, or with wind too; score group, block, quantile],
+    #: in spreads.
     ranges: np.ndarray
     #: One row for each score group; see `scripts/train_price_forecast.py`.
     scores: tuple[dict, ...]
@@ -129,8 +151,13 @@ class Model:
 @lru_cache(maxsize=1)
 def load_model(path: Path = MODEL_PATH) -> Model:
     kept = json.loads(Path(path).read_text())
-    return Model(np.array(kept["weights"]), np.array(kept["ranges"]),
+    return Model(np.array(kept["weights"]), np.array(kept["wind_weights"]),
+                 np.array(kept["ranges"]),
                  tuple(kept["scores"]), kept["trained"])
+
+
+#: The names of the scores, by what a day's price is based on.
+KINDS = ("pattern", "with_demand", "with_wind")
 
 
 def score_group(ahead: int) -> int:
@@ -146,6 +173,7 @@ class DayBasis:
     ahead: int
     uses_demand: bool
     score: dict
+    uses_wind: bool = False
 
     @property
     def confidence(self) -> str:
@@ -153,6 +181,9 @@ class DayBasis:
 
     @property
     def basis(self) -> str:
+        if self.uses_wind:
+            return ("The usual pattern of the last 28 days, moved by the national "
+                    "demand and wind forecasts for that day")
         if self.uses_demand:
             return ("The usual pattern of the last 28 days, moved by the national "
                     "demand forecast for that day")
@@ -173,10 +204,20 @@ class Forecast:
         return [start + timedelta(minutes=30 * i) for i in range(self.price.size)]
 
 
+def _whole_days(rows: np.ndarray | None, most: int) -> int:
+    """How many days from the first have no gaps."""
+    if rows is None or not len(rows):
+        return 0
+    whole = np.isfinite(rows[:most]).all(axis=1)
+    return len(whole) if whole.all() else int(np.argmin(whole))
+
+
 def forecast(history: np.ndarray, first: date, days: int,
              recent_demand: np.ndarray | None = None,
              coming_demand: np.ndarray | None = None,
-             model: Model | None = None) -> Forecast:
+             model: Model | None = None, *,
+             recent_wind: np.ndarray | None = None,
+             coming_wind: np.ndarray | None = None) -> Forecast:
     """Prices for `days` days from `first`, from what is known the day before."""
     if history.ndim != 2 or history.shape[1] != SLOTS or len(history) < HISTORY_DAYS:
         raise ValueError(f"needs {HISTORY_DAYS} whole days of prices")
@@ -186,21 +227,32 @@ def forecast(history: np.ndarray, first: date, days: int,
         raise ValueError(f"days must be 1 to {MOST_DAYS}")
     model = model or load_model()
     price, spread = usual_pattern(history, first, days)
-    covered = 0
-    if recent_demand is not None and coming_demand is not None and len(coming_demand):
-        coming = coming_demand[:min(days, DEMAND_DAYS)]
-        whole = np.isfinite(coming).all(axis=1)
-        covered = len(whole) if whole.all() else int(np.argmin(whole))
-        signal = demand_signal(recent_demand, coming[:covered], first) if covered else None
-        if signal is None:
-            covered = 0
+    covered = windy = 0
+    demand = wind = None
+    if recent_demand is not None:
+        covered = _whole_days(coming_demand, min(days, DEMAND_DAYS))
+        if covered:
+            demand = demand_signal(recent_demand, coming_demand[:covered], first)
+    if demand is None:
+        covered = 0
+    else:
+        usual = price
+        price = moved(usual, spread, terms(demand), model.weights)
+        if recent_wind is not None:
+            windy = _whole_days(coming_wind, min(covered, WIND_DAYS))
+            if windy:
+                wind = wind_signal(recent_wind, coming_wind[:windy])
+        if wind is None:
+            windy = 0
         else:
-            price = moved_by_demand(price, spread, signal, model.weights)
+            price[:windy] = moved(usual, spread, terms(demand[:windy], wind),
+                                  model.wind_weights)[:windy]
     bands = np.empty((len(QUANTILES), days, SLOTS))
     basis = []
     for ahead in range(days):
-        group, used = score_group(ahead), ahead < covered
-        bands[:, ahead] = price[ahead] + spread * model.ranges[int(used), group][BLOCKS].T
-        basis.append(DayBasis(first + timedelta(days=ahead), ahead, used,
-                              model.scores[group]["with_demand" if used else "pattern"]))
+        group = score_group(ahead)
+        used = (ahead < covered) + (ahead < windy)
+        bands[:, ahead] = price[ahead] + spread * model.ranges[used, group][BLOCKS].T
+        basis.append(DayBasis(first + timedelta(days=ahead), ahead, used > 0,
+                              model.scores[group][KINDS[used]], used > 1))
     return Forecast(first, price, bands[0], bands[1], tuple(basis))

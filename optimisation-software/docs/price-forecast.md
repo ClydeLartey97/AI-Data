@@ -11,6 +11,7 @@ has a range and says what it is based on.
 | Published prices | N2EX day-ahead auction, NESO data portal | today or tomorrow |
 | Last 56 days of prices | the same | all 30 days |
 | National demand forecast | NESO, 2 to 14 days ahead | about 14 days |
+| Wind forecast | NESO, embedded wind | 7 days |
 
 1. The usual pattern: how far each half-hour has been above or below the week's
    average in the last 28 days, weekdays and weekends apart. The price level
@@ -18,11 +19,16 @@ has a range and says what it is based on.
 2. The demand forecast: where demand is expected to be higher or lower than
    recent days, the price moves by as much as past prices did. The size of that
    move is learned from demand forecasts as they were published at the time.
-3. The range: how far off the method was on past days it had not seen. It is
+3. The wind forecast: windy days are cheaper. How much is learned the same way,
+   from wind forecasts as they were published. It covers the small wind farms on
+   local networks, as a share of the most they can make, and stands in for wind
+   across the country. Past a week it did not help, so it is not used there.
+4. The range: how far off the method was on past days it had not seen. It is
    set so that about 80% of real prices fall inside.
 
-It does not know about wind forecasts, power station failures or changes in gas
-prices, so it misses sudden spikes.
+It does not know about power station failures or changes in gas prices, so it
+misses sudden spikes. If the wind or demand forecast cannot be fetched, prices are
+estimated without it and the page says so.
 
 ## How good it is
 
@@ -32,15 +38,24 @@ cheapest quarter of hours it found, where 100% is knowing every price.
 
 | Days ahead | Average miss, per MWh | Share of the possible saving | Confidence shown |
 |---|---:|---:|---|
-| 1 | £18.5 | 86% | good |
-| 2 to 3 | £20.5 | 81% | good |
-| 4 to 7 | £24.2 | 71% | good |
+| 1 | £16.1 | 88% | good |
+| 2 to 3 | £18.0 | 83% | good |
+| 4 to 7 | £21.8 | 72% | good |
 | 8 to 13 | £29.5 | 66% | fair |
 | 14 to 31 | £34.2 | 54% | fair |
+
+The first three rows are from the 1,468 of those days, from 30 August 2022, that
+could be scored with wind. On the same days without wind they are £17.7 and 86%,
+£19.4 and 81%, and £22.5 and 71%.
 
 Prices near £35 out on average are not good enough to predict a bill to the
 pound a month ahead. They are good enough to tell cheap hours from dear ones,
 which is what the plan needs.
+
+The app also keeps each day's own forecast as it was made, in
+`data/forecasts.sqlite`, and checks it when the real prices come out. The results
+are under "How sure this is" on the Long jobs page. A forecast is never changed
+after it is kept.
 
 ## What long jobs save
 
@@ -50,22 +65,21 @@ curves in `core/power_modes.py`, and hardware time is not counted.
 
 | Job | Past jobs | Play it safe | Balanced | Biggest saving | Prices known in advance |
 |---|---:|---:|---:|---:|---:|
-| 24 h of work in 7 days | 97 | 39.7% | 41.0% | 41.2% | 46.8% |
-| 100 h in 14 days | 96 | 29.7% | 32.0% | 32.3% | 37.2% |
-| 200 h in 30 days | 71 | 33.0% | 35.0% | 35.0% | 42.2% |
-| 500 h in 30 days | 71 | 16.4% | 16.5% | 16.5% | 20.5% |
+| 24 h of work in 7 days | 97 | 41.4% | 42.3% | 42.6% | 46.8% |
+| 100 h in 14 days | 96 | 30.4% | 32.5% | 32.8% | 37.2% |
+| 200 h in 30 days | 71 | 33.6% | 35.3% | 35.4% | 42.2% |
+| 500 h in 30 days | 71 | 16.5% | 16.7% | 16.8% | 20.5% |
 
-No job missed its deadline, and plans changed 2 to 12 times each. One of the 71
-jobs in the third row cost more than starting at once: by 9% on play it safe, 19%
-on balanced and 25% on biggest saving. One 500-hour job cost up to 0.6% more on
-balanced and biggest saving, and none did on play it safe. The risk setting
+No job missed its deadline, and plans changed 2 to 13 times each. One of the 71
+jobs in the third row cost more than starting at once: by 12% on play it safe, 23%
+on balanced and 28% on biggest saving. No other job did. The risk setting
 raises estimated prices before planning, so a safer setting does more of the
 work while the price is known.
 
 ## Keeping a plan up to date
 
 A plan saved on the Long jobs page is checked every 20 minutes while the app is
-open. When new prices or demand forecasts come out, the rest of the job is
+open. When new prices or forecasts come out, the rest of the job is
 planned again. The new plan is used only if it saves at least 1p and 0.5% of what
 the job would cost started at once. The deadline never moves. Each change is
 kept with its reason, shown in the menu on every page, and sent as a
