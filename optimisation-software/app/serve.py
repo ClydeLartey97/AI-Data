@@ -44,7 +44,7 @@ from hardware.providers import LocalDetector, RedfishFleetProvider
 from hardware.calibration import load_profiles
 from hardware import apple_benchmark, inventory_store, scan as hardware_scan, telemetry
 from hardware.reference_language import catalogue_entry
-from training import results
+from training import own, results
 from training import runs as training_runs
 
 #: Market signals move on a half-hour boundary, so anything fresher than this
@@ -131,10 +131,20 @@ def _change_saved(path: str, payload) -> tuple[dict, int]:
         }, 200
     base = path.removesuffix("/delete")
     shelf, one, _, _ = _SHELVES[base]
+    before = next((item for item in shelf.load() if item.id == payload.get("id")), None)
+    if getattr(before, "own", None) and (path != base or payload.get("own") != before.own):
+        if training_runs.using(before.own):
+            raise ValueError("a training run is using this data. Stop it first, "
+                             "or wait until it has finished")
     if path != base:
         shelf.delete(payload.get("id"))
+        own.delete(getattr(before, "own", None))
         return {"api_version": api.API_VERSION, "deleted": True}, 200
-    return {"api_version": api.API_VERSION, one: shelf.save(payload).public()}, 201
+    new = shelf.save(payload)
+    old = getattr(before, "own", None)
+    if old and not (new.own and set(old["files"]) & set(new.own["files"])):
+        own.delete(old)  # a new file replaced it
+    return {"api_version": api.API_VERSION, one: new.public()}, 201
 
 
 #: Each kind of saved thing: where it is kept, its name in a reply for one and
@@ -752,18 +762,30 @@ def make_handler(days: int, job: Job, cache: _Cache, sim_cache: _Cache,
                 self.close_connection = True
                 self._send_json({"error": "invalid Content-Length"}, 400)
                 return
-            body = _Body(self.rfile, size)
+            body, asked = _Body(self.rfile, size), parse_qs(query)
+            copy = None
             try:
-                name = parse_qs(query).get("name", [""])[0]
+                if asked.get("keep") == ["1"]:
+                    own.tidy({name for item in saved_devices.DATASETS.load()
+                              if item.own for name in item.own["files"]})
+                    copy = own.Copy()
                 reply, status = {
                     "api_version": api.API_VERSION,
                     **dataset_file.measure(io.BufferedReader(body, 1 << 20),
-                                           name, size)}, 200
-            except dataset_file.DatasetFileError as exc:
+                                           asked.get("name", [""])[0], size,
+                                           copy and copy.row)}, 200
+                if copy:
+                    reply["copy"], copy = copy.finish(), None
+            except (dataset_file.DatasetFileError, saved_devices.DeviceError) as exc:
                 reply, status = {"error": str(exc)}, 422
             except ConnectionError:  # the page was closed or changed file
                 self.close_connection = True
                 return
+            except OSError as exc:  # a full disk, for one
+                reply, status = {"error": f"the copy could not be kept: {exc.strerror}"}, 422
+            finally:
+                if copy:
+                    copy.drop()
             # A browser only reads the reply once the whole file is sent.
             body.finish()
             self._send_json(reply, status)

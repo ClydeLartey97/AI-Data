@@ -1,5 +1,6 @@
 """Measures a dataset file: how many examples it has and how much text is in
-each column. The file is read once and is not kept.
+each column. The file is read once. It is kept only if the caller takes a copy of
+the text as it goes by.
 
 Tokens are estimated at four bytes of text each, which is usual for English.
 The true number depends on the model's own tokenizer.
@@ -34,8 +35,9 @@ class _Count:
     many have spaces, and the squared bytes of each row. The squares show how
     uneven the lengths are."""
 
-    def __init__(self) -> None:
+    def __init__(self, copy=None) -> None:
         self.examples = 0
+        self.copy = copy  # called with the text in each column of each row
         self.columns: dict[str, list[int]] = {}
 
     def add(self, name: str, size: int, filled: int, spaced: int,
@@ -62,6 +64,8 @@ class _Count:
             row = {"text": row}
         for name, value in row.items():
             self.text(str(name), value)
+        if self.copy:
+            self.copy({str(name): words(value) for name, value in row.items()})
 
     def result(self) -> dict:
         if not self.examples:
@@ -141,6 +145,12 @@ def _parquet(file, count: _Count) -> None:
     try:
         for batch in pq.ParquetFile(file).iter_batches(batch_size=1000):
             count.examples += batch.num_rows
+            if count.copy:
+                texts = [name for name, column in zip(batch.schema.names, batch.columns)
+                         if not (pa.types.is_binary(column.type)
+                                 or pa.types.is_large_binary(column.type))]
+                for row in batch.select(texts).to_pylist():
+                    count.copy({name: words(value) for name, value in row.items()})
             for name, column in zip(batch.schema.names, batch.columns):
                 if pa.types.is_string(column.type) or pa.types.is_large_string(column.type):
                     sizes = pc.cast(pc.binary_length(column), pa.int64())
@@ -156,8 +166,9 @@ def _parquet(file, count: _Count) -> None:
         raise DatasetFileError("this Parquet file could not be read") from exc
 
 
-def measure(stream, name: str, size: int) -> dict:
-    """Examples and text per column in `stream`, a binary file of `size` bytes."""
+def measure(stream, name: str, size: int, copy=None) -> dict:
+    """Examples and text per column in `stream`, a binary file of `size` bytes.
+    `copy` is called with the text of each example, by column."""
     kind = PurePath(name).suffix.lower()
     if kind not in FORMATS:
         raise DatasetFileError(
@@ -167,15 +178,15 @@ def measure(stream, name: str, size: int) -> dict:
         raise DatasetFileError("this file is empty")
     if size > MOST_BYTES:
         raise DatasetFileError("files can be up to 50 GB")
-    count = _Count()
+    count = _Count(copy)
     if kind == ".parquet":
         # Parquet keeps its index at the end, so it needs a file to look in.
         if shutil.disk_usage(tempfile.gettempdir()).free < size + 1_000_000_000:
             raise DatasetFileError("there is not enough free disk space to read this file")
-        with tempfile.TemporaryFile() as copy:
-            shutil.copyfileobj(stream, copy, 1 << 20)
-            copy.seek(0)
-            _parquet(copy, count)
+        with tempfile.TemporaryFile() as whole:
+            shutil.copyfileobj(stream, whole, 1 << 20)
+            whole.seek(0)
+            _parquet(whole, count)
         return count.result()
     if kind == ".json":
         if size > MOST_JSON_BYTES:

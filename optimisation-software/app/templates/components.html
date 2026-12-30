@@ -26,7 +26,7 @@ fieldset{border:0;margin:0 0 16px;padding:0;min-width:0}legend{padding:0;margin-
 
 <section class="sheet" id="datasets">
   <div class="section-head"><h2>Data</h2><button type="button" id="newData">Add a dataset</button></div>
-  <p class="note">Add a link or a file and its size is counted for you. Only the size is kept, not the data.</p>
+  <p class="note">Add a link or a file and its size is counted for you.</p>
   <div class="saved" id="dataList"></div>
   <form id="dataForm" class="saved-form hide">
     <h3 id="dataFormTitle">Add a dataset</h3>
@@ -34,6 +34,7 @@ fieldset{border:0;margin:0 0 16px;padding:0;min-width:0}legend{padding:0;margin-
     <p class="note">A public Hugging Face dataset, or one file on GitHub. Training reads the text from Hugging Face a little at a time, so the data is never saved to this computer. A GitHub file is only counted.</p>
     <div class="ctl file"><label for="sFile">Or a file on this computer</label><input id="sFile" type="file" multiple accept=".csv,.tsv,.jsonl,.ndjson,.json,.txt,.parquet"></div>
     <p class="note">CSV, TSV, JSONL, JSON, TXT or Parquet. Choose several if the dataset is split up. Without the file, type the size below.</p>
+    <label class="note"><input id="sKeep" type="checkbox" checked> Keep a copy of the text, so models can train on it. It stays on this computer and is deleted with the dataset. Files with up to 1 GB of text can be kept.</label>
     <p class="note" id="fileStatus" role="status"></p>
     <fieldset id="sColumnBox" class="hide"><legend>Columns the model will read</legend><div id="sColumns"></div></fieldset>
     <div class="controls">
@@ -170,12 +171,13 @@ function shelf(o){
       sequence_length:Number(el("mLength").value),precision:el("mPrec").value,accelerators:el("mUsed").value===""?null:Number(el("mUsed").value),goal:el("mGoal").value}}});
 })();
 (function(){
-  var file=el("sFile"),save=el("dataForm").querySelector("[type=submit]"),found=null,used="",linked=null,spread=0,turn=0,sending=null;
+  var file=el("sFile"),save=el("dataForm").querySelector("[type=submit]"),found=null,used="",linked=null,kept=null,spread=0,columns=null,turn=0,sending=null;
   function amount(tokens){return tokens>=1e9?nf(tokens/1e9)+" billion":tokens>=1e6?nf(tokens/1e6)+" million":nf(tokens)}
   function total(){var examples=Number(el("sExamples").value),tokens=examples*Number(el("sTokens").value);
     el("dataTotal").textContent=tokens>0?"One pass is about "+amount(tokens)+" tokens.":""}
   function stop(){turn++;if(sending)sending.abort();sending=null;save.disabled=false}
-  function clear(){stop();found=linked=null;file.value="";el("sLink").value="";el("sColumns").replaceChildren();el("sColumnBox").classList.add("hide")}
+  function chosen(before){return found?found.columns.filter(function(c){return c.use}).map(function(c){return c.name}):before}
+  function clear(){stop();found=linked=kept=null;file.value="";el("sLink").value="";el("sColumns").replaceChildren();el("sColumnBox").classList.add("hide")}
   function choose(){ // the ticked columns are what the model reads
     var tokens=found.columns.reduce(function(sum,c){return sum+(c.use?c.tokens:0)},0);el("sExamples").value=found.examples;
     el("sTokens").value=tokens?Math.max(1,Number((tokens/found.examples).toFixed(1))):"";spread=uneven();total()}
@@ -187,23 +189,24 @@ function shelf(o){
       box.addEventListener("change",function(){c.use=box.checked;choose()});label.append(box,c.name+", about "+nf(c.tokens/found.examples)+" tokens");return label}));
     el("sColumnBox").classList.toggle("hide",found.columns.length<2);choose()}
   function send(f,progress){return new Promise(function(resolve,reject){var r=sending=new XMLHttpRequest();
-    r.open("POST","/api/v1/datasets/measure?name="+encodeURIComponent(f.name));r.setRequestHeader("Content-Type","application/octet-stream");
+    r.open("POST","/api/v1/datasets/measure?name="+encodeURIComponent(f.name)+(el("sKeep").checked?"&keep=1":""));r.setRequestHeader("Content-Type","application/octet-stream");
     r.upload.onprogress=function(e){progress(e.loaded)};r.onerror=function(){reject(new Error(f.name+" could not be read"))};
     r.onload=function(){var reply;try{reply=JSON.parse(r.responseText)}catch(error){reply={}}
       if(r.status===200)resolve(reply);else reject(new Error(f.name+": "+(reply.error||"that did not work")))};r.send(f)})}
   file.addEventListener("change",async function(){var files=Array.from(file.files);stop();if(!files.length)return;
-    var mine=turn,size=files.reduce(function(sum,f){return sum+f.size},0),done=0,sum={examples:0,columns:[]};save.disabled=true;
-    found=linked=null;used="";el("sExamples").value=el("sTokens").value="";el("sColumnBox").classList.add("hide");total();
+    var mine=turn,size=files.reduce(function(sum,f){return sum+f.size},0),done=0,sum={examples:0,columns:[]},copies=[],keep=el("sKeep").checked;save.disabled=true;
+    found=linked=kept=null;used="";el("sExamples").value=el("sTokens").value="";el("sColumnBox").classList.add("hide");total();
     function say(loaded){if(mine===turn)el("fileStatus").textContent="Counting… "+Math.floor(100*Math.min(1,(done+loaded)/(size||1)))+"%"}
-    try{for(var i=0;i<files.length;i++){say(0);var part=await send(files[i],say);if(mine!==turn)return;done+=files[i].size;sum.examples+=part.examples;
+    try{for(var i=0;i<files.length;i++){say(0);var part=await send(files[i],say);if(mine!==turn)return;done+=files[i].size;sum.examples+=part.examples;if(part.copy)copies.push(part.copy);
         part.columns.forEach(function(c){var same=sum.columns.filter(function(x){return x.name===c.name})[0];
           if(same){same.tokens+=c.tokens;same.squares+=c.squares;same.use=same.use||c.use}else sum.columns.push(c)})}
       found=sum;used=files.length===1?files[0].name:files.length+" files, from "+files[0].name;used=used.slice(0,200);
-      el("fileStatus").textContent="Counted "+nf(sum.examples)+" examples in "+used+".";
+      if(copies.length===files.length)kept=copies;
+      el("fileStatus").textContent="Counted "+nf(sum.examples)+" examples in "+used+"."+(kept?" Models can train on it once it is saved.":keep?" It has too much text to keep a copy, so it can be planned with but not trained on.":" No copy was kept, so it can be planned with but not trained on.");
       if(!el("sName").value)el("sName").value=files[0].name.replace(/\.[^.]+$/,"").slice(0,80);show()}
     catch(error){if(mine!==turn)return;el("fileStatus").textContent=error.message}
     if(mine===turn){sending=null;save.disabled=false}});
-  async function count(){var url=el("sLink").value.trim();stop();if(!url)return;var mine=turn;save.disabled=true;found=linked=null;used="";file.value="";
+  async function count(){var url=el("sLink").value.trim();stop();if(!url)return;var mine=turn;save.disabled=true;found=linked=kept=null;used="";file.value="";
     el("sExamples").value=el("sTokens").value="";el("sColumnBox").classList.add("hide");total();el("fileStatus").textContent="Reading the size…";
     try{var response=await fetch("/api/v1/datasets/link",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:url})}),reply=await response.json();if(mine!==turn)return;
       if(!response.ok)throw new Error(reply.error.charAt(0).toUpperCase()+reply.error.slice(1)+".");found=reply;linked=reply.link||null;used=reply.source;
@@ -213,10 +216,10 @@ function shelf(o){
   ["sExamples","sTokens"].forEach(function(id){el(id).addEventListener("input",total)});
   el("cancelData").addEventListener("click",stop);
   shelf({form:"dataForm",status:"dataStatus",list:"dataList",title:"dataFormTitle",add:"newData",cancel:"cancelData",path:"/api/v1/datasets",many:"datasets",one:"dataset",noun:"dataset",
-    fill:function(d,saved){clear();used=saved?d.file:"";linked=d&&d.link||null;spread=d&&d.spread||0;el("fileStatus").textContent=used?"Counted from "+used+". Add a link or file to count again.":"";
+    fill:function(d,saved){clear();used=saved?d.file:"";linked=d&&d.link||null;kept=saved&&d.own?d.own.files:null;columns=saved&&d.own?d.own.columns:null;spread=d&&d.spread||0;el("fileStatus").textContent=used?"Counted from "+used+". Add a link or file to count again.":"";
       el("sName").value=saved?d.name:"";el("sExamples").value=d?d.examples:"";el("sTokens").value=d?d.tokens_each:"";
       el("sTest").value=d?Number((d.test_share*100).toPrecision(6)):5;el("sNote").value=saved?d.note:"";total()},
-    read:function(){return{name:el("sName").value,examples:Number(el("sExamples").value),tokens_each:Number(el("sTokens").value),test_share:Number(el("sTest").value)/100,note:el("sNote").value,spread:spread,file:used,link:linked&&{dataset:linked.dataset,config:linked.config,split:linked.split,columns:found?found.columns.filter(function(c){return c.use}).map(function(c){return c.name}):linked.columns}}}});
+    read:function(){return{name:el("sName").value,examples:Number(el("sExamples").value),tokens_each:Number(el("sTokens").value),test_share:Number(el("sTest").value)/100,note:el("sNote").value,spread:spread,file:used,own:kept&&{files:kept,columns:chosen(columns)},link:linked&&{dataset:linked.dataset,config:linked.config,split:linked.split,columns:chosen(linked.columns)}}}});
 })();
 (function(){ // scans of this computer
   var timer=null,NAMES={fp16_gflops:"matrix speed",bandwidth_gbs:"memory speed",training_tokens_per_second:"training speed",training_watts:"power in training"};

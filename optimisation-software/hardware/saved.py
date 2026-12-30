@@ -184,6 +184,8 @@ class Dataset:
     #: How uneven the lengths are: the standard deviation of their logarithm.
     #: 0 takes every example to be of average length.
     spread: float = 0.0
+    #: The copies kept on this computer to train on, and which columns to read.
+    own: dict | None = None
 
     def cut_length(self, limit: float) -> float:
         """The average length once examples over `limit` tokens are cut to it.
@@ -244,7 +246,8 @@ class Dataset:
         kept = {key: getattr(self, key) for key in (
             "id", "name", "examples", "tokens_each", "test_share", "note",
             "file", "link")}
-        return {**kept, "spread": self.spread} if self.spread else kept
+        return {**kept, **({"spread": self.spread} if self.spread else {}),
+                **({"own": self.own} if self.own else {})}
 
     def public(self) -> dict:
         return {**self.stored(), "source": self.source,
@@ -424,21 +427,37 @@ def parse_setup(raw: dict, setup_id: str) -> ModelSetup:
         precision, used, _text(raw, "goal", "what it should learn"))
 
 
+def _columns(raw: dict) -> list[str]:
+    columns = raw.get("columns")
+    if (not isinstance(columns, list) or not 1 <= len(columns) <= 50
+            or not all(isinstance(name, str) and 0 < len(name) <= 200
+                       for name in columns)):
+        raise DeviceError("choose at least one column for the model to read")
+    return list(columns)
+
+
+def _own(raw) -> dict | None:
+    if raw is None:
+        return None
+    names = raw.get("files") if isinstance(raw, dict) else None
+    if (not isinstance(names, list) or not 1 <= len(names) <= 100
+            or not all(isinstance(name, str) and re.fullmatch("[0-9a-f]{32}", name)
+                       for name in names)):
+        raise DeviceError("the copy of the file could not be read")
+    return {"files": list(names), "columns": _columns(raw)}
+
+
 def _link(raw) -> dict | None:
     if raw is None:
         return None
     if not isinstance(raw, dict):
         raise DeviceError("the dataset link could not be read")
     found = {key: raw.get(key) for key in ("dataset", "config", "split")}
-    columns = raw.get("columns")
     if (not all(isinstance(value, str) and 0 < len(value) <= 200
                 for value in found.values())
-            or not re.fullmatch(r"[\w.-]+(/[\w.-]+)?", found["dataset"])
-            or not isinstance(columns, list) or not 1 <= len(columns) <= 50
-            or not all(isinstance(name, str) and 0 < len(name) <= 200
-                       for name in columns)):
-        raise DeviceError("choose at least one column for the model to read")
-    return {**found, "columns": list(columns)}
+            or not re.fullmatch(r"[\w.-]+(/[\w.-]+)?", found["dataset"])):
+        raise DeviceError("the dataset link could not be read")
+    return {**found, "columns": _columns(raw)}
 
 
 def parse_dataset(raw: dict, dataset_id: str) -> Dataset:
@@ -461,7 +480,8 @@ def parse_dataset(raw: dict, dataset_id: str) -> Dataset:
         number("test_share", "the share held back", 0, 0.5, 0.05),
         _text(raw, "note", "the note"), _text(raw, "file", "the file name"),
         _link(raw.get("link")),
-        spread=number("spread", "how uneven the lengths are", 0, 5, 0.0))
+        spread=number("spread", "how uneven the lengths are", 0, 5, 0.0),
+        own=_own(raw.get("own")))
 
 
 def parse(raw: dict, device_id: str) -> SavedDevice:

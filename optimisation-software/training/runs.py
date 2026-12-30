@@ -27,7 +27,7 @@ import psutil
 from core import models
 from hardware import makers
 from hardware.saved import MOST_ROUNDS, Dataset, ModelSetup, SavedDevice
-from training import files, results, stream
+from training import files, own, results, stream
 
 PROJECT = Path(__file__).resolve().parents[1]
 ACTIVE = ("starting", "waiting", "running", "paused")
@@ -62,10 +62,13 @@ def problem(device: SavedDevice, setup: ModelSetup, data: Dataset,
         names = ", ".join(source["name"] for source in files.MODELS.values())
         return (f"{models.CATALOGUE[setup.model].name} cannot be trained from "
                 f"here yet. Available: {names}.")
-    if data.id not in files.DATASETS and not data.link:
+    if data.id not in files.DATASETS and not data.link and not data.own:
         return ("This data can be planned with but not trained on from here. Add "
-                "data from a Hugging Face link, or use an example such as "
-                "MusicCaps or GSM8K.")
+                "a file and keep a copy of it, use a Hugging Face link, or pick "
+                "an example such as MusicCaps or GSM8K.")
+    if data.own and not own.here(data.own):
+        return ("The copy of this data is no longer on this computer. Add the "
+                "file again on Components.")
     if data.link and setup.batch_size > stream.MOST_ROWS:
         return f"Data from a link needs batches of {stream.MOST_ROWS} or fewer."
     if _practice():
@@ -76,7 +79,7 @@ def problem(device: SavedDevice, setup: ModelSetup, data: Dataset,
     if missing := makers.not_installed(maker):
         return missing
     todo = files.missing(files.MODELS[setup.model],
-                         *([] if data.link else [files.DATASETS[data.id]]))
+                         *([] if data.link or data.own else [files.DATASETS[data.id]]))
     if todo:
         size = sum(row[2] for row in todo) / 1e6
         return (f"The model and data need downloading first ({size:,.0f} MB). "
@@ -210,6 +213,17 @@ def follow(run_id: str, sections, prices: list, days: float = 31) -> None:
 def find(run_id: str) -> dict | None:
     folder = root() / run_id
     return summary(folder) if run_id and (folder / "run.json").is_file() else None
+
+
+def using(copies: dict) -> bool:
+    """Whether a run that has not ended trains on these copies of a file."""
+    for run in _all():
+        if run["status"] in ACTIVE:
+            kept = json.loads((root() / run["id"] / "run.json").read_text(
+                encoding="utf-8"))["data"].get("own") or {}
+            if set(kept.get("files", ())) & set(copies["files"]):
+                return True
+    return False
 
 
 def _alive(folder: Path) -> bool:

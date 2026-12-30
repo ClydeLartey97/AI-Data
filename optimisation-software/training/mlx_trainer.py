@@ -6,7 +6,7 @@ import os
 import random
 from pathlib import Path
 
-from training import files
+from training import files, own
 from training.stream import MOST_ROWS, Stream, fetch
 
 os.environ.setdefault("HF_HUB_OFFLINE", "1")  # the files are already here
@@ -47,7 +47,10 @@ class Trainer:
             return
         # A job that uses part of a dataset takes rows spread over all of it. The
         # first rows can be unlike the rest: Wikipedia's are far longer.
-        examples = files.EXAMPLES[self.data["id"]]()
+        kept = self.data.get("own")
+        examples = own.examples(kept) if kept else files.EXAMPLES[self.data["id"]]()
+        if not examples:
+            raise ValueError("there is no text to train on in this data")
         used = min(self.data["examples"], len(examples))
         examples = [examples[at * len(examples) // used] for at in range(used)]
         random.Random(0).shuffle(examples)

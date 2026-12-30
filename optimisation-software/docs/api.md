@@ -453,7 +453,8 @@ does not change the figures.
 A dataset has a `name`, the number of `examples`, the average `tokens_each`,
 and optionally `test_share` (0 to 0.5, held back for testing), a `note` and the
 name of the `file` it was counted from. A Hugging Face dataset also has a `link`,
-with its `dataset`, `config`, `split` and the `columns` to train on.
+with its `dataset`, `config`, `split` and the `columns` to train on. One with a
+copy of its text on this computer has `own` instead.
 
 The examples include well-known public datasets, from GSM8K (7,473 questions) to
 FineWeb (18.5 trillion tokens). Only their name, size, `licence` and `page` are
@@ -465,8 +466,13 @@ trained on from here. The web-sized ones are for planning only.
 number of `examples` and the estimated `tokens` in each column. `use` marks the
 columns that look like text. Tokens are estimated at four bytes each. The true
 number depends on the model's tokenizer. The file is counted by the program on
-this computer and is not kept. Parquet needs `pyarrow`
-(`pip install -e ".[parquet]"`).
+this computer. Parquet needs `pyarrow` (`pip install -e ".[parquet]"`).
+
+With `&keep=1` the text of each example is also copied to `data/training/own`, so
+a model can train on it. The reply's `copy` is its name, or `null` if there was
+more than 1 GB of text. Save the dataset with `own`, holding the `files` (a list of
+those names) and the `columns` to read. The copy is deleted with the dataset, or
+after a day if no dataset was saved.
 
 Each column has `tokens`, its total, and `squares`, the sum of each example's
 tokens squared. Together they show how uneven the lengths are. The Components page
