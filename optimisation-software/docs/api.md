@@ -480,6 +480,12 @@ sites are opened.
 
 ### How a job is worked out
 
+- For training, `runtime_low_hours` and `runtime_high_hours` are the range around
+  `runtime_hours`. Once 8 runs have finished on the device, the range is how close
+  8 in 10 of the latest 40 were to today's estimate, and never less than 5%.
+  `range_runs` is how many runs that is. Before that it is a judgement: 25% with a
+  scan of the chip, 40% from a similar chip, 60% from published figures. Plans on
+  Long jobs keep time free for the longer end when the deadline allows it.
 - Tokens are examples x length x passes. Examples longer than the sequence
   length are cut to it.
 - Training uses the same formula as Plan work. LoRA is counted as two thirds of
@@ -506,7 +512,7 @@ job can be trained here, and `reason` says why not.
 
 `changes` lists what the job would take with a different `device_id`, `setup_id`
 or `dataset_id`, quickest first and only where it fits. Send `most_examples` to
-use only the first part of a dataset.
+use only part of a dataset. Its rows are then taken from all through the dataset.
 
 `fits` lists the setups that fit this device and the devices that fit this
 setup. If the job cannot run, `estimate` is null and `problem` says why.
@@ -622,6 +628,27 @@ if it exists, in the same form: `{"scans": [...]}`.
 Training estimates on Overview use the scans for the same chip. An Apple chip
 with no scan starts from the M5's figures. Other hardware uses the catalogue
 until it has scans. NVIDIA cards cannot be scanned from the app yet.
+
+## Best combination
+
+`POST /api/v1/combinations` ranks every saved device, batch size and way of running
+one job, by electricity plus hardware time. Send the `device_id`, `setup_id`,
+`dataset_id` and optional `most_examples` of the job, and as `request` what
+`/api/v1/portfolio` would be sent for it, with one job.
+
+| In the answer | Meaning |
+|---|---|
+| `best` | The one suggested. Waiting has to save at least 0.01 in the market's currency, and another device at least 1% as well |
+| `now` | Starting the job as asked straight away, with no plan |
+| `as_asked` | The best way to run it on the device asked for |
+| `batch` | A cheaper batch size, or null. It is never the one suggested, because it can change what the model learns |
+| `combinations` | All of them, cheapest first |
+| `left_out` | Devices the job does not fit, or would be late on |
+| `hardware_compared` | False if a device suggested in place of another has no cost of an hour set, so only electricity was compared |
+
+The model, the data, the number of passes and the training method are never changed.
+The example device is only used if the job already names it. A larger
+batch takes less time and more memory.
 
 ## Long jobs
 

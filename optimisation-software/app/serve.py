@@ -31,7 +31,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import urlopen
 
-from app import (api, components, control, dashboard, decisions, long_jobs, planner, scans, simulator,
+from app import (api, combinations, components, control, dashboard, decisions, long_jobs, planner, scans, simulator,
                  site, template, workloads)
 from app.markets import load_market, summarise_market
 from app.theme import THEME_BOOTSTRAP, THEME_CONTROL, THEME_CSS, product_nav
@@ -79,7 +79,7 @@ def _picked(payload: dict) -> tuple:
             raise ValueError(f"that {noun} is no longer saved")
         found.append(item)
     most = payload.get("most_examples")
-    if most is not None:  # only the first part of the dataset
+    if most is not None:  # only part of the dataset
         if isinstance(most, bool) or not isinstance(most, int) or most < 1:
             raise ValueError("most_examples must be a whole number above 0")
         found[2] = replace(found[2], examples=min(most, found[2].examples))
@@ -781,6 +781,7 @@ def make_handler(days: int, job: Job, cache: _Cache, sim_cache: _Cache,
             is_saved = (path.removesuffix("/delete") in _SHELVES
                         or path == "/api/v1/devices/estimate")
             is_link = path == "/api/v1/datasets/link"
+            is_combinations = path == "/api/v1/combinations"
             is_scan = path == "/api/v1/hardware-scan"
             is_control = path in control.CHANGES
             is_run = path in ("/api/v1/runs", "/api/v1/runs/stop")
@@ -793,7 +794,7 @@ def make_handler(days: int, job: Job, cache: _Cache, sim_cache: _Cache,
                     and not is_evidence_probe and not is_inventory_refresh
                     and not is_site_profile and not is_control
                     and not is_saved and not is_run and not is_link
-                    and not is_scan and not is_long):
+                    and not is_scan and not is_long and not is_combinations):
                 self.send_error(404, "Not found")
                 return
             if (is_control or is_run or is_link or is_scan
@@ -944,6 +945,18 @@ def make_handler(days: int, job: Job, cache: _Cache, sim_cache: _Cache,
                     query.setdefault("location", [str(payload.get("location", default))])
                 market, location = self._market_location(query)
                 context = get_context(market, location, planning=True, span=2)
+                if is_combinations:
+                    asked = payload.get("request")
+                    if not isinstance(asked, dict):
+                        raise ValueError("request must be what the planner is sent")
+                    _apply_site_profile(asked, context)
+                    self._send_json({"api_version": api.API_VERSION,
+                                     "currency": context.currency,
+                                     **combinations.rank(
+                                         asked, _picked(payload), _devices(),
+                                         lambda one: api.portfolio_response(
+                                             one, context, evidence_store.profile_map()))})
+                    return
                 if is_portfolio:
                     save = payload.pop("save_to_history", False)
                     if not isinstance(save, bool):
