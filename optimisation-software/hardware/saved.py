@@ -635,8 +635,8 @@ def _memory_gb(setup: ModelSetup, length: float, longest: float,
         tokens = setup.batch_size * longest
         words = models.VOCABULARY.get(model, models.USUAL_VOCABULARY)
         return (held + tokens * each / 1e9
-                + maker.batch_memory * (tokens / 1000) ** 0.5
-                + maker.vocabulary_memory * words * (tokens / 1000) ** 0.8)
+                + maker.batch_memory * (tokens / 1000) ** 0.4
+                + maker.vocabulary_memory * words * (tokens / 1000) ** 0.9)
     batch = setup.batch_size * length * each / 1e9
     return held + max(SPARE * held, batch)
 
@@ -725,7 +725,7 @@ def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset,
     if setup.trains and maker:
         params = models.CATALOGUE[setup.model].compute_params_b
         shape = models.architecture_for(setup.model, params)
-        work *= known.layer_work(maker, params * 1e9, shape.layers)
+        work *= known.layer_work(maker, params * 1e9, shape.layers, shape.hidden)
         work *= known.batch_work(maker, length, *data.rows(
             setup.sequence_length, setup.batch_size), setup.batch_size)
         work *= maker.model_time.get(setup.model, 1.0)

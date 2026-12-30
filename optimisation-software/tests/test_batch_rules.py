@@ -6,6 +6,7 @@ from dataclasses import replace
 import pytest
 
 from hardware import catalogue, known, makers, saved
+from training import files
 
 SETUP = saved.ModelSetup(id="saved-1", name="Setup", model="smollm2-360m", method="lora",
                          batch_size=8, sequence_length=512)
@@ -61,8 +62,7 @@ def test_small_batches_draw_more_power_but_never_more_than_the_chip_can():
 
 
 def test_a_model_that_has_not_been_tested_uses_the_shared_rule():
-    assert set(APPLE.model_time) == {"smollm2-360m", "smollm2-1.7b", "tinyllama-1.1b",
-                                     "qwen25-0.5b", "qwen3-0.6b"}
+    assert set(APPLE.model_time) == set(files.MODELS)
     assert all(0.8 < time < 1.25 for time in APPLE.model_time.values())
     assert APPLE.model_time.get("llama32-1b", 1.0) == 1.0
 

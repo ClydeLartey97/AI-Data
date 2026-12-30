@@ -253,9 +253,9 @@ def decide(scans: list[dict], hardware: Hardware, computer: str,
 #: full training that LoRA does (hardware/saved.py, METHODS).
 SCAN_PARAMS, SCAN_LAYERS, SCAN_PART = 0.49e9, 24, 4 / 6
 #: A real job's speed against the scan's, once padding, batch size and the length
-#: of the text are counted (`batch_work`). From 25 runs of five models on one M5
+#: of the text are counted (`batch_work`). From 79 runs of eight models on one M5
 #: on 29 and 30 Dec 2026.
-REAL_SHARE = 1.12
+REAL_SHARE = 1.24
 #: The same for power, once the model's width and the batch are counted. From 46
 #: runs on the same M5.
 REAL_POWER = 1.055
@@ -265,9 +265,10 @@ SCAN_BATCH, SCAN_LENGTH = 8, 128
 SCAN_HIDDEN = 896
 
 
-def layer_work(maker: makers.Training, params: float, layers: int) -> float:
+def layer_work(maker: makers.Training, params: float, layers: int,
+               hidden: int) -> float:
     """How much longer a model takes than its parameters alone suggest."""
-    return 1 + maker.layer_params * layers / params
+    return 1 + maker.layer_params * layers * hidden / params
 
 
 def batch_work(maker: makers.Training, tokens: float, padded: float,
@@ -311,7 +312,8 @@ def for_training(chip: catalogue.Device) -> tuple[catalogue.Device, str | None]:
                      * found["training_tokens_per_second"] / 1e12)
         watts = found["training_watts"]
         if measured:
-            teraflops *= REAL_SHARE * layer_work(measured, SCAN_PARAMS, SCAN_LAYERS)
+            teraflops *= REAL_SHARE * layer_work(
+                measured, SCAN_PARAMS, SCAN_LAYERS, SCAN_HIDDEN)
             watts *= REAL_POWER
         # The estimate takes its own allowance off for losses, and a scan has them in.
         teraflops /= WorkloadSpec.system_efficiency
