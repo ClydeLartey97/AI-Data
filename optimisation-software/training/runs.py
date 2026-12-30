@@ -288,7 +288,9 @@ def summary(folder: Path) -> dict:
         "next_start": state.get("next_start", run["sections"][0]["start"]),
         "sections": len(run["sections"]), "pauses": state.get("pauses", 0),
         "goal": run["setup"]["goal"], "model": run["setup"]["model"],
-        "model_name": models.CATALOGUE[run["setup"]["model"]].name,
+        # A run may be from a newer copy of the app, with a model this one lacks.
+        "model_name": (known.name if (known := models.CATALOGUE.get(
+            run["setup"]["model"])) else run["setup"]["model"]),
         "setup_name": run["setup"]["name"], "method": run["setup"]["method"],
         "passes": run["setup"]["passes"],
         "batch_size": run["setup"]["batch_size"], "device": run["device"],

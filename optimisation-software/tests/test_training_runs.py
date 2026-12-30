@@ -134,6 +134,16 @@ def test_a_run_without_an_energy_meter_has_no_energy(tmp_path):
     assert runs.history()[0]["joules"] is None
 
 
+def test_a_run_of_a_model_this_copy_lacks_is_still_shown(tmp_path):
+    worker, _, folder = _worker(tmp_path, [{"start": 1_000_000.0, "until": 1.0}])
+    worker.work()
+    run = runs._read(folder)
+    run["setup"]["model"] = "newer-1b"
+    runs._write(folder / "run.json", run)
+    assert runs.latest()["model_name"] == "newer-1b"
+    assert len(runs.history()) == 1
+
+
 def test_only_the_models_asked_for_are_downloaded(monkeypatch, capsys):
     got = []
     monkeypatch.setattr(files, "download", lambda source, name, *_: got.append(source["name"]))
