@@ -27,7 +27,7 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 from core.estimator import WorkloadSpec
-from hardware import catalogue
+from hardware import catalogue, makers
 from hardware.providers import catalogue_key
 
 DATA = Path(__file__).resolve().parents[1] / "data"
@@ -252,40 +252,27 @@ def decide(scans: list[dict], hardware: Hardware, computer: str,
 #: The scan's training burst: the model's parameters and layers, and the part of
 #: full training that LoRA does (hardware/saved.py, METHODS).
 SCAN_PARAMS, SCAN_LAYERS, SCAN_PART = 0.49e9, 24, 4 / 6
-#: On an Apple chip each layer takes as long as this many more parameters would,
-#: however small the layer is. Without it, small models with many layers look
-#: too fast and larger ones too slow. From five models of 0.36 to 1.7 billion
-#: parameters trained on one M5 on 29 Dec 2026, so it is a starting point
-#: for other Apple chips and is not used for other hardware.
-LAYER_PARAMS = 0.012e9
 #: A real job's speed against the scan's. Real text has uneven lengths, so some
-#: of each batch is padding. From the same five models.
+#: of each batch is padding. From five models trained on one M5 on 29 Dec 2026.
 REAL_SHARE = 0.91
-#: For Apple chips with no scan: speed against the catalogue's, once layers are
-#: counted, and power against the chip's flat out. From the same runs.
-APPLE_SPEED, APPLE_POWER = 1.44, 0.45
+#: The width of the scan's model.
+SCAN_HIDDEN = 896
 
 
-def layer_work(params: float, layers: int) -> float:
-    """How much longer a model takes on an Apple chip than its parameters alone
-    suggest."""
-    return 1 + LAYER_PARAMS * layers / params
+def layer_work(maker: makers.Training, params: float, layers: int) -> float:
+    """How much longer a model takes than its parameters alone suggest."""
+    return 1 + maker.layer_params * layers / params
 
 
-#: The width of the scan's model, and how much more power an Apple chip draws for
-#: each 1,000 values wider. From the same five models: 11.7 W at 900 to 1,000 wide
-#: and 15 W at 2,048. Wider models keep more of the GPU busy.
-SCAN_HIDDEN, WIDTH_POWER = 896, 0.24
-
-
-def width_power(hidden: int) -> float:
-    """The power a model draws on an Apple chip against the scan's model."""
-    return 1 + WIDTH_POWER * (hidden - SCAN_HIDDEN) / 1000
+def width_power(maker: makers.Training, hidden: int) -> float:
+    """The power a model draws against the scan's model."""
+    return 1 + maker.width_power * (hidden - SCAN_HIDDEN) / 1000
 
 
 def for_training(chip: catalogue.Device) -> tuple[catalogue.Device, str | None]:
     """The chip with its speed and power in training put right, and where they
     came from: "scan", "similar" or None for the catalogue's own."""
+    measured = makers.of(chip).training
     scans = [scan for scan in load()
              if {"training_tokens_per_second", "training_watts"} <= set(scan["figures"])
              and catalogue_key(scan["hardware"]["chip"],
@@ -298,17 +285,13 @@ def for_training(chip: catalogue.Device) -> tuple[catalogue.Device, str | None]:
         found = figures(scans, kind)
         teraflops = (6 * SCAN_PARAMS * SCAN_PART * REAL_SHARE
                      * found["training_tokens_per_second"] / 1e12)
-        if is_apple(chip):
-            teraflops *= layer_work(SCAN_PARAMS, SCAN_LAYERS)
+        if measured:
+            teraflops *= layer_work(measured, SCAN_PARAMS, SCAN_LAYERS)
         # The estimate takes its own allowance off for losses, and a scan has them in.
         teraflops /= WorkloadSpec.system_efficiency
         return replace(chip, mfu=teraflops / kind.count / chip.peak_tflops_bf16,
                        tdp_watts=found["training_watts"] / kind.count), "scan"
-    if is_apple(chip):
-        return replace(chip, mfu=chip.mfu * APPLE_SPEED,
-                       tdp_watts=chip.tdp_watts * APPLE_POWER), "similar"
+    if measured:
+        return replace(chip, mfu=chip.mfu * measured.speed,
+                       tdp_watts=chip.tdp_watts * measured.power), "similar"
     return chip, None
-
-
-def is_apple(chip: catalogue.Device) -> bool:
-    return chip.vendor == catalogue._APPLE

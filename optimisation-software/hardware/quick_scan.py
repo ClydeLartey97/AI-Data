@@ -15,7 +15,7 @@ import statistics
 import sys
 import time
 
-from hardware import known
+from hardware import known, makers
 from hardware.known import Hardware, ScanError
 from hardware.mac_power import EnergyMeter
 from hardware.providers import LocalDetector
@@ -46,16 +46,14 @@ def this_hardware() -> Hardware | None:
 
 def problem() -> str | None:
     """Why this computer cannot be scanned right now, or None."""
-    import importlib.util
-
     import psutil
 
-    if platform.system() != "Darwin" or platform.machine() != "arm64":
+    maker = makers.here()
+    if maker is None or not maker.scan:
         return ("This computer can't be scanned from the app yet. Only Macs with "
                 "an Apple chip can.")
-    if not importlib.util.find_spec("mlx") or not importlib.util.find_spec("mlx_lm"):
-        return ('The training library is not installed. Run: '
-                'pip install -e ".[apple]"')
+    if missing := makers.not_installed(maker):
+        return missing
     battery = psutil.sensors_battery()
     if battery is not None and not battery.power_plugged:
         return "Plug the Mac in first. It can run slower on battery."

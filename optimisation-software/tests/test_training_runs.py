@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from core import models
-from hardware import mac_power, saved
+from hardware import mac_power, makers, saved
 from tests.practice_trainer import Trainer
 from training import files, mlx_trainer, runs
 from training.worker import Stopped, Worker
@@ -308,11 +308,11 @@ def test_reasons_a_job_cannot_run_here(monkeypatch):
     assert runs.problem(MAC, SETUP, linked) is None
     assert "100 or fewer" in runs.problem(MAC, replace(SETUP, batch_size=128), linked)
     monkeypatch.delenv("TRAINING_TRAINER")
-    monkeypatch.setattr(runs.platform, "system", lambda: "Darwin")
-    monkeypatch.setattr(runs.platform, "machine", lambda: "arm64")
-    monkeypatch.setattr(runs.importlib.util, "find_spec", lambda name: None)
+    monkeypatch.setattr(makers.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(makers.platform, "machine", lambda: "arm64")
+    monkeypatch.setattr(makers.importlib.util, "find_spec", lambda name: None)
     assert "pip install" in runs.problem(MAC, SETUP, DATA)
-    monkeypatch.setattr(runs.importlib.util, "find_spec", lambda name: name)
+    monkeypatch.setattr(makers.importlib.util, "find_spec", lambda name: name)
     assert "1,003 MB" in runs.problem(MAC, SETUP, DATA)
 
 
@@ -424,6 +424,7 @@ def test_checking_for_the_energy_counters_gives_them_back(monkeypatch):
             opened.remove(self)
 
     monkeypatch.setattr(mac_power, "EnergyMeter", Meter)
+    monkeypatch.setattr(makers, "here", lambda: makers.MAKERS["Apple"])
     assert mac_power.available() and runs.power_method()
     assert opened == []
 

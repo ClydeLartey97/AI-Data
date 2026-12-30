@@ -11,11 +11,9 @@ try:
     import fcntl
 except ImportError:  # Windows, where runs cannot be started
     fcntl = None
-import importlib.util
 import json
 import math
 import os
-import platform
 import subprocess
 import sys
 import threading
@@ -27,7 +25,7 @@ from pathlib import Path
 import psutil
 
 from core import models
-from hardware import mac_power
+from hardware import makers
 from hardware.saved import MOST_ROUNDS, Dataset, ModelSetup, SavedDevice
 from training import files, results, stream
 
@@ -72,11 +70,11 @@ def problem(device: SavedDevice, setup: ModelSetup, data: Dataset,
         return f"Data from a link needs batches of {stream.MOST_ROWS} or fewer."
     if _practice():
         return None
-    if platform.system() != "Darwin" or platform.machine() != "arm64":
+    maker = makers.here()
+    if maker is None or not maker.trainer:
         return "Training from here needs a Mac with an Apple chip."
-    if not importlib.util.find_spec("mlx") or not importlib.util.find_spec("mlx_lm"):
-        return ('The training library is not installed. Run: '
-                'pip install -e ".[apple]"')
+    if missing := makers.not_installed(maker):
+        return missing
     todo = files.missing(files.MODELS[setup.model],
                          *([] if data.link else [files.DATASETS[data.id]]))
     if todo:
@@ -350,5 +348,8 @@ def latest() -> dict | None:
 
 
 def power_method() -> str | None:
-    return ("GPU of the whole Mac and CPU of the training program"
-            if mac_power.available() else None)
+    meter = makers.open_meter()
+    if meter is None:
+        return None
+    meter.close()
+    return makers.here().meter_reads

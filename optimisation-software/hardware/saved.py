@@ -22,7 +22,7 @@ from pathlib import Path
 
 from core import models
 from core.estimator import WorkloadSpec, estimate_device
-from hardware import catalogue, known
+from hardware import catalogue, known, makers
 
 DATA = Path(__file__).resolve().parents[1] / "data"
 MOST_SAVED = 100
@@ -114,10 +114,6 @@ MOST_ROUNDS = 20
 #: Loading before the first step, as a share of the run, and the power each
 #: stage uses against training. ESTIMATED, as in core/sections.py.
 LOADING_SHARE = 0.05
-#: Measured on an M5: seconds to start up and to load each GB of a model, and
-#: bytes held for each token in a batch. Most of those bytes are the model's
-#: scores for every word it knows.
-LOAD_START, LOAD_PER_GB, TOKEN_BYTES = 1.5, 0.7, 1_000_000
 LOADING_POWER, TESTING_POWER = 0.35, 0.6
 
 
@@ -557,7 +553,8 @@ def _used(device: SavedDevice, setup: ModelSetup) -> int:
     return used
 
 
-def _memory_gb(setup: ModelSetup, length: float, longest: float | None = None) -> float:
+def _memory_gb(setup: ModelSetup, length: float, longest: float,
+               maker: makers.Training | None) -> float:
     """Memory to train: the model, what is being trained, and one batch.
     `longest` is the longest example expected, on hardware where the memory for
     each token has been measured."""
@@ -571,8 +568,8 @@ def _memory_gb(setup: ModelSetup, length: float, longest: float | None = None) -
     # One saved layer input for each token in the batch, at two bytes a value.
     shape = models.architecture_for(model, params)
     each = shape.layers * shape.hidden * 2
-    if longest:
-        return held + setup.batch_size * longest * (each + TOKEN_BYTES) / 1e9
+    if maker:
+        return held + setup.batch_size * longest * (each + maker.token_bytes) / 1e9
     batch = setup.batch_size * length * each / 1e9
     return held + max(SPARE * held, batch)
 
@@ -626,15 +623,16 @@ def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset,
         # Tested once a round, which is every pass unless there are many.
         test = data.examples * length * data.test_share * rounds * TEST_PART
         work = train + test
-    apple = known.is_apple(device.chip)
+    # Measured on this maker's chips, or None.
+    maker = makers.of(device.chip).training
     chip, basis = known.for_training(device.chip) if setup.trains else (device.chip, None)
-    if setup.trains and apple:
+    if setup.trains and maker:
         params = models.CATALOGUE[setup.model].compute_params_b
         shape = models.architecture_for(setup.model, params)
-        work *= known.layer_work(params * 1e9, shape.layers)
+        work *= known.layer_work(maker, params * 1e9, shape.layers)
         # Never more than the chip draws flat out.
         chip = replace(chip, tdp_watts=min(
-            device.chip.tdp_watts, chip.tdp_watts * known.width_power(shape.hidden)))
+            device.chip.tdp_watts, chip.tdp_watts * known.width_power(maker, shape.hidden)))
     result = estimate_device(
         WorkloadSpec(model_key=setup.model,
                      task="training" if setup.trains else "inference",
@@ -650,14 +648,14 @@ def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset,
                     max(power, device.chip.tdp_watts * used / 1000))
     if setup.trains:
         loading = LOADING_SHARE
-        if apple:
+        if maker:
             weights = models.CATALOGUE[setup.model].weight_gb(setup.precision)
-            loading = min(loading, (LOAD_START + LOAD_PER_GB * weights)
+            loading = min(loading, (maker.load_start + maker.load_per_gb * weights)
                           / (hours * 3600))
         stages = _stages(rounds, setup.passes, train, test, loading)
     # The longest example is taken as twice the average, up to the limit.
-    needed = (_memory_gb(setup, length, min(2 * data.tokens_each, setup.sequence_length)
-                         if apple else None) if setup.trains
+    needed = (_memory_gb(setup, length, min(2 * data.tokens_each, setup.sequence_length),
+                         maker) if setup.trains
               else result.memory_required_gb)
     cpu_power = device.cpu_power_kw * used / device.count
     held = round(data.examples * data.test_share)

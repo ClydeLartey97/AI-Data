@@ -184,7 +184,8 @@ US carbon is at balancing-area level and is labelled that way. GB has one nation
 adapters/   market data, weather, per-plant availability
 control/    Slurm and Kubernetes controller
 core/       planning, energy dispatch, audit, backtest
-hardware/   catalogue, benchmarks, roofline model, scaling between chips
+hardware/   catalogue, benchmarks, roofline model, scaling between chips,
+            and one place for what is known about each chip maker (`makers.py`)
 app/        pages, charts, JSON API, local server
 tests/      offline tests
 ```

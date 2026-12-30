@@ -7,7 +7,6 @@ the sections in it are used from then on.
 from __future__ import annotations
 
 import fcntl
-import importlib
 import json
 import os
 import subprocess
@@ -17,7 +16,7 @@ import traceback
 from collections import deque
 from pathlib import Path
 
-from hardware.mac_power import EnergyMeter
+from hardware import makers
 from training.runs import _write
 
 #: A gap shorter than this is not worth stopping for.
@@ -234,9 +233,8 @@ class Worker:
 
 
 def _trainer(run: dict, folder: Path):
-    place = os.environ.get("TRAINING_TRAINER", "training.mlx_trainer:Trainer")
-    module, _, name = place.partition(":")
-    return getattr(importlib.import_module(module), name)(run, folder)
+    place = os.environ.get("TRAINING_TRAINER") or makers.here().trainer
+    return makers.load(place)(run, folder)
 
 
 def main(folder: Path) -> int:
@@ -244,10 +242,7 @@ def main(folder: Path) -> int:
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     if sys.platform == "darwin":  # keep the Mac awake until this ends
         subprocess.Popen(["/usr/bin/caffeinate", "-i", "-w", str(os.getpid())])
-    try:
-        meter = EnergyMeter()
-    except OSError:
-        meter = None
+    meter = makers.open_meter()
     run = json.loads((folder / "run.json").read_text(encoding="utf-8"))
     worker = Worker(folder, _trainer(run, folder), meter)
     try:
