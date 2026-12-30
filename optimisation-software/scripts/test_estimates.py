@@ -1,0 +1,192 @@
+#!/usr/bin/env python3
+"""Test the time, power and memory estimates on short training runs.
+
+    python scripts/test_estimates.py                  # what would be run
+    python scripts/test_estimates.py --run            # run them, one at a time
+    python scripts/test_estimates.py --run --until 04:45
+    python scripts/test_estimates.py --results        # the estimates against the runs
+
+Each job is a different mix of model, dataset and settings, cut to a few minutes.
+Its estimate is written to `data/runs/estimate-tests.jsonl` before the run starts and
+is not changed afterwards. Jobs already tested are skipped. The runs are on
+History like any other, and later estimates learn from them, so each line also
+keeps the estimate without what was learned.
+
+The Mac should be doing nothing else. Only models already on it are used.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from dataclasses import replace
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import numpy as np
+
+PROJECT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PROJECT))
+
+from app import serve  # noqa: E402
+from hardware import saved  # noqa: E402
+from training import runs  # noqa: E402
+
+RESULTS = PROJECT / "data" / "runs" / "estimate-tests.jsonl"
+#: Model, dataset, passes, batch size, longest example in tokens, and the
+#: minutes to aim for.
+JOBS = (
+    ("qwen25-0.5b", "example-gsm8k", 2, 4, 512, 6),
+    ("smollm2-360m", "example-tinystories", 1, 8, 512, 5),
+    ("qwen3-0.6b", "example-dolly", 1, 2, 512, 7),
+    ("smollm2-360m", "example-openmath", 2, 4, 512, 6),
+    ("qwen25-0.5b", "example-wikipedia", 1, 2, 512, 6),
+    ("smollm2-360m", "example-cnn", 1, 2, 1024, 7),
+    ("tinyllama-1.1b", "example-gsm8k", 1, 1, 256, 7),
+    ("qwen3-0.6b", "example-tinystories", 2, 4, 256, 6),
+    ("smollm2-360m", "example-gsm8k", 3, 1, 256, 6),
+    ("qwen25-0.5b", "example-music", 2, 8, 512, 5),
+    ("smollm2-360m", "example-ultrachat", 1, 4, 512, 6),
+    ("qwen25-0.5b", "example-openmath", 1, 1, 512, 6),
+    ("qwen3-0.6b", "example-cnn", 1, 2, 512, 6),
+    ("smollm2-360m", "example-openwebtext", 1, 2, 1024, 7),
+    ("tinyllama-1.1b", "example-tinystories", 1, 2, 256, 7),
+    ("qwen25-0.5b", "example-dolly", 3, 4, 256, 6),
+    ("smollm2-360m", "example-fineweb-10b", 1, 8, 256, 5),
+    ("qwen3-0.6b", "example-openmath", 1, 1, 512, 7),
+    ("smollm2-360m", "example-music", 4, 16, 256, 5),
+    ("qwen25-0.5b", "example-fineweb-10b", 2, 2, 512, 6),
+)
+
+
+def job(device, model: str, dataset: str, passes: int, batch: int, longest: int,
+        minutes: float) -> tuple:
+    """The setup, the part of the dataset that takes about `minutes`, and the
+    estimate for them."""
+    setup = saved.ModelSetup(f"test-{model}", f"Estimate test, {model}", model, "lora",
+                             passes=passes, batch_size=batch, sequence_length=longest,
+                             goal="Test the estimates")
+    data = next(item for item in saved.available_datasets() if item.id == dataset)
+    tried = replace(data, examples=1000, test_share=0.05)
+    hours = saved.estimate(device, setup, tried)["runtime_hours"]
+    count = min(data.examples, max(100, round(1000 * minutes / 60 / hours, -1)))
+    data = replace(tried, examples=int(count))
+    return setup, data, saved.estimate(device, setup, data)
+
+
+def read() -> list[dict]:
+    if not RESULTS.is_file():
+        return []
+    return [json.loads(line) for line in RESULTS.read_text().splitlines() if line]
+
+
+def busy() -> bool:
+    run = runs.latest()
+    return run is not None and run["status"] in runs.ACTIVE
+
+
+def run_all(until: datetime) -> None:
+    device = next(item for item in serve._devices() if item.source == "detected")
+    done = {tuple(row["job"]) for row in read()}
+    for asked in JOBS:
+        if asked in done:
+            continue
+        while busy():
+            time.sleep(3)
+        if datetime.now() + timedelta(minutes=1.3 * asked[-1] + 1) > until:
+            print(f"stopping before {until:%H:%M}", flush=True)
+            return
+        time.sleep(15)  # let the chip and the memory settle
+        setup, data, estimate = job(device, *asked)
+        learned = estimate.get("learned") or {}
+        applied = learned.get("applied")
+        try:
+            run = runs.start("estimate-test", device, setup, data, estimate, None, [], "GBP")
+        except runs.RunError as error:
+            print(f"{asked[0]} on {asked[1]}: not run. {error}", flush=True)
+            continue
+        row = {"job": asked, "run": run["id"], "examples": data.examples,
+               "seconds": estimate["runtime_hours"] * 3600,
+               "watts": estimate["it_power_kw"] * 1000, "tokens": estimate["tokens"],
+               "memory_gb": estimate["memory_required_gb"],
+               "learned_time": learned["time"] if applied else 1.0,
+               "learned_power": learned["power"] if applied else 1.0}
+        with RESULTS.open("a") as kept:
+            kept.write(json.dumps(row) + "\n")
+        print(f"{datetime.now():%H:%M} {asked[0]} on {asked[1]}, "
+              f"{row['seconds'] / 60:.1f} min estimated", flush=True)
+        while busy():
+            time.sleep(3)
+
+
+def results() -> None:
+    device = next(item for item in serve._devices() if item.source == "detected")
+    datasets = {item.id: item for item in saved.available_datasets()}
+    finished = {run["id"]: run for run in runs._all(None)}
+    off: dict[str, list[float]] = {}
+    print(f"{'':40}{'minutes':>15}{'tokens':>8}{'given':>8}{'watts':>8}{'memory':>8}")
+    for row in read():
+        run = finished.get(row["run"])
+        model, dataset, passes, batch, longest, _ = row["job"]
+        name = f"{model}, {dataset.removeprefix('example-')} {passes}x{batch}x{longest}"
+        if run is None or run["status"] != "finished":
+            print(f"{name:40}{run['status'] if run else 'gone':>15}")
+            continue
+        took = (sum(stage["seconds"] or 0 for stage in run["stages"])
+                - run["data_seconds"])
+        joules = sum(stage["joules"] or 0 for stage in run["stages"])
+        # The same estimate, had the length of the text been known.
+        setup, _, _ = job(device, *row["job"])
+        data = replace(datasets[dataset], examples=row["examples"], test_share=0.05,
+                       tokens_each=run["tokens"] / passes / row["examples"], spread=0.0)
+        exact = saved.estimate(device, setup, data)
+        exact_hours = exact["runtime_hours"]
+        now = exact.get("learned") or {}
+        if now.get("applied"):
+            exact_hours *= row["learned_time"] / now["time"]
+        misses = {
+            "time": row["seconds"] / took - 1,
+            "time, nothing learned": row["seconds"] / row["learned_time"] / took - 1,
+            "tokens": row["tokens"] / run["tokens"] - 1,
+            "time, text length known": exact_hours * 3600 / took - 1,
+            "power": row["watts"] / (joules / took) - 1 if joules else None,
+            "memory": row["memory_gb"] / run["memory_gb"] - 1 if run["memory_gb"] else None}
+        for key, value in misses.items():
+            if value is not None:
+                off.setdefault(key, []).append(value)
+        print(f"{name:40}{row['seconds'] / 60:7.1f}{took / 60:8.1f}" + "".join(
+            f"{misses[key]:+8.0%}" if misses[key] is not None else f"{'–':>8}"
+            for key in ("tokens", "time, text length known", "power", "memory")))
+    for key, values in off.items():
+        values = np.array(values)
+        print(f"{key:26} {len(values):2} runs, middle {np.median(values):+.1%}, usually off by "
+              f"{np.median(np.abs(values)):.1%}, at worst {np.abs(values).max():.1%}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--run", action="store_true", help="start the runs")
+    parser.add_argument("--results", action="store_true", help="compare finished runs")
+    parser.add_argument("--until", help="start none that would end after this time, HH:MM")
+    args = parser.parse_args()
+    if args.results:
+        return results()
+    if args.run:
+        until = datetime.now() + timedelta(days=1)
+        if args.until:
+            at = datetime.strptime(args.until, "%H:%M").time()
+            until = datetime.combine(datetime.now(), at)
+            until += timedelta(days=until < datetime.now())
+        return run_all(until)
+    device = next(item for item in serve._devices() if item.source == "detected")
+    for asked in JOBS:
+        setup, data, estimate = job(device, *asked)
+        print(f"{asked[0]:15} {asked[1].removeprefix('example-'):13} {data.examples:6,} examples, "
+              f"{asked[2]} passes, batch {asked[3]:2}, up to {asked[4]:4} tokens: "
+              f"{estimate['runtime_hours'] * 60:4.1f} min, "
+              f"{runs.problem(device, setup, data, estimate['fits']) or 'can run'}")
+
+
+if __name__ == "__main__":
+    main()
