@@ -22,12 +22,16 @@ megawatts. The steps are:
 A job may wait for cheaper power only if its owner said so and gave it a
 deadline, and only when the electricity saved is worth more than the
 accelerators standing idle.
+
+A job can also bring its own plan: when to run, and at what power. It is held,
+paused and slowed to match. The site's limit still comes first, and a job stops
+following its plan while doing so would miss its deadline.
 """
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from core import power_modes
 
@@ -35,6 +39,8 @@ PERIOD_HOURS = 0.5
 FULL_POWER = (1.0,)
 DEFAULT_CAPS = (1.0, 0.85, 0.7, 0.6)
 _EPS = 1e-9
+#: Part of a job's plan: when it starts, when it ends and its power cap.
+Stretch = tuple[datetime, datetime, float]
 
 
 @dataclass(frozen=True)
@@ -71,6 +77,9 @@ class ClusterJob:
     #: ahead, when its coming sections are known. A job starts only if every
     #: step fits. Empty means unknown, and only the present is checked.
     ahead_kw: tuple[float, ...] = ()
+    #: The saved plan its owner asked for, and when that plan runs it.
+    plan_id: str = ""
+    plan: tuple[Stretch, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.job_id:
@@ -197,6 +206,48 @@ def wait_saving(job: ClusterJob, now: datetime,
     return best
 
 
+def _hours(start: datetime, end: datetime) -> float:
+    return (end - start).total_seconds() / 3600
+
+
+def plan_finish(job: ClusterJob, now: datetime) -> datetime:
+    """When the job would finish if it kept to its plan from now on. Work left
+    over when the plan ends is done straight after it, at full power."""
+    left, clock, running = job.hours_left, now, job.running
+    for start, end, cap in job.plan:
+        if end <= clock:
+            continue
+        begin = max(start, clock)
+        if running and begin > clock:
+            left += job.restart_hours
+        speed = factors(job, cap if job.cappable else 1.0)[0]
+        if left <= _hours(begin, end) * speed:
+            return begin + timedelta(hours=left / speed)
+        left -= _hours(begin, end) * speed
+        clock, running = end, True
+    return clock + timedelta(hours=left)
+
+
+def planned(job: ClusterJob, now: datetime) -> tuple[float, datetime | None]:
+    """The most power the plan gives the job now, or 0 and when it next runs.
+
+    It is full power when there is nothing to follow: no plan, a plan that is
+    over, or one that would now miss the deadline."""
+    if (not job.plan or now >= job.plan[-1][1]
+            or (job.deadline is not None
+                and plan_finish(job, now) > job.deadline)):
+        return 1.0, None
+    for start, end, cap in job.plan:
+        if start <= now < end:
+            return (cap if job.cappable else 1.0), None
+        if start > now:
+            if job.running and (not job.checkpointable
+                                or _hours(now, start) <= job.restart_hours):
+                return 1.0, None  # stopping would gain nothing
+            return 0.0, start
+    return 1.0, None
+
+
 def _lowest_cap(job: ClusterJob, policy: Policy) -> float:
     if not job.managed:
         return job.cap
@@ -211,6 +262,11 @@ def _is_urgent(job: ClusterJob, now: datetime, cap: float) -> bool:
     return now + timedelta(hours=hours) > job.deadline
 
 
+def _clock(when: datetime) -> str:
+    when = when.astimezone(timezone.utc)
+    return f"{when:%H:%M} on {when.day} {when:%b} UTC"
+
+
 def _queue_key(job: ClusterJob) -> tuple:
     return (-job.priority, job.submitted, job.job_id)
 
@@ -222,6 +278,12 @@ def decide(state: ClusterState, policy: Policy = Policy()) -> Decision:
     if len(by_id) != len(state.jobs):
         raise ValueError("job IDs must be unique")
     low = {job.job_id: _lowest_cap(job, policy) for job in state.jobs}
+    #: Jobs with a plan: the most power it allows now, and when it next runs.
+    plans = {job.job_id: planned(job, state.now) for job in state.jobs
+             if job.plan and job.managed}
+    for job_id, (cap, _) in plans.items():
+        if cap:
+            low[job_id] = min(low[job_id], cap)
 
     running = [job for job in state.jobs if job.running]
     free = state.gpus - sum(job.gpus for job in running)
@@ -236,9 +298,18 @@ def decide(state: ClusterState, policy: Policy = Policy()) -> Decision:
 
     # 1a. Pause running jobs that are better off later.
     waiting = [job for job in state.jobs if not job.running and job.managed]
+    for job in list(running):
+        until = plans.get(job.job_id, (1.0, None))[1]
+        if until is not None:
+            running.remove(job)
+            power -= added(job)
+            free += job.gpus
+            decision.pause.append(job.job_id)
+            decision.reasons[job.job_id] = f"planned pause until {_clock(until)}"
     if policy.use_price and policy.pause_for_price:
         for job in list(running):
-            if not (job.managed and job.checkpointable and job.flexible):
+            if (not (job.managed and job.checkpointable and job.flexible)
+                    or job.job_id in plans):
                 continue
             if (job.started is not None and
                     (state.now - job.started).total_seconds() / 3600
@@ -289,7 +360,12 @@ def decide(state: ClusterState, policy: Policy = Policy()) -> Decision:
     waiting.sort(key=_queue_key)
     for depth, job in enumerate(waiting):
         need = added(job)
-        if policy.use_price:
+        until = plans.get(job.job_id, (1.0, None))[1]
+        if until is not None:
+            decision.hold.append(job.job_id)
+            decision.reasons[job.job_id] = f"planned to run from {_clock(until)}"
+            continue
+        if policy.use_price and job.job_id not in plans:
             wait, saved = wait_saving(job, state.now, state.prices, policy)
             if saved > 0:
                 decision.hold.append(job.job_id)
@@ -339,7 +415,17 @@ def decide(state: ClusterState, policy: Policy = Policy()) -> Decision:
 
     # 3. Hand out what is left, most work per kW first.
     caps = {job_id: low[job_id] for job_id in keep}
-    power = _raise_caps(keep, caps, power, limit, state, policy)
+    power = _raise_caps(keep, caps, power, limit, state, policy, plans)
+    for job_id in plans.keys() & caps.keys():
+        job = by_id[job_id]
+        if state.now >= job.plan[-1][1]:
+            decision.reasons[job_id] = "its plan has ended and there is work left"
+        elif (job.deadline is not None
+              and plan_finish(job, state.now) > job.deadline):
+            decision.reasons[job_id] = (
+                "not following its plan, which would miss the deadline")
+        else:
+            decision.reasons[job_id] = "following its plan"
     decision.run = caps
     decision.power_kw = power
     return decision
@@ -366,8 +452,8 @@ def _reserve(job, need, running, free, headroom, low, added
 
 def _raise_caps(keep: dict[str, ClusterJob], caps: dict[str, float],
                 power: float, limit: float, state: ClusterState,
-                policy: Policy) -> float:
-    levels = sorted(set(policy.caps))
+                policy: Policy, plans: dict[str, tuple]) -> float:
+    usual = sorted(set(policy.caps))
     price = state.prices[0] if state.prices else None
     steps = []
     for job_id, job in keep.items():
@@ -375,13 +461,17 @@ def _raise_caps(keep: dict[str, ClusterJob], caps: dict[str, float],
             continue
         # Priority first, then jobs that would otherwise miss a deadline.
         rank = (-job.priority, not _is_urgent(job, state.now, caps[job_id]))
+        levels = usual
+        if job_id in plans:
+            top = plans[job_id][0]
+            levels = sorted({cap for cap in usual if cap < top} | {top})
         for index, (lower, upper) in enumerate(zip(levels, levels[1:])):
             t0, p0 = factors(job, lower)
             t1, p1 = factors(job, upper)
             kw = job.power_kw * (p1 - p0)
             work = job.gpus * (t1 - t0)
             if (policy.gpu_hour_value > 0 and price is not None
-                    and rank[1]
+                    and rank[1] and job_id not in plans
                     and work * policy.gpu_hour_value < kw * price / 1000):
                 break  # the extra work is worth less than the power
             steps.append((*rank, -(work / kw if kw > 0 else math.inf),

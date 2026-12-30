@@ -20,8 +20,10 @@ from datetime import datetime
 from typing import Callable
 
 from control.cluster import Cluster, ClusterError, ClusterView
+from control.plans import Plan
 from control.store import Store
-from core.dispatch import ClusterState, Decision, Policy, decide, job_power
+from core.dispatch import (ClusterJob, ClusterState, Decision, Policy, decide,
+                           factors, job_power)
 
 MODES = ("watch", "approve", "auto")
 #: Kinds that cut power or stop it rising, in the order they are carried out.
@@ -68,6 +70,7 @@ class Controller:
                  idle_gpu_kw: float = 0.0, policy: Policy = Policy(),
                  prices: Prices | None = None,
                  meter: Callable[[], float] | None = None,
+                 plans: Callable[[str], Plan] | None = None,
                  currency: str = "GBP") -> None:
         if mode not in MODES:
             raise ValueError(f"mode must be one of {', '.join(MODES)}")
@@ -77,6 +80,7 @@ class Controller:
         self.policy = (policy if cluster.can_cap
                        else replace(policy, caps=(1.0,)))
         self.prices, self.meter, self.currency = prices, meter, currency
+        self.plans = plans
         self.capping = False
 
     # Reading ----------------------------------------------------------
@@ -94,6 +98,26 @@ class Controller:
                 + sum(job_power(job, job.cap)
                       for job in view.jobs if job.running))
 
+    def with_plan(self, job: ClusterJob, now: datetime) -> ClusterJob:
+        """The job with its saved plan and the work it has left. The cluster
+        does not know the second once a job has been paused, so it is counted
+        here from the time the job has run and how fast."""
+        plan = self.plans(job.plan_id)
+        kept = self.store.progress(job.job_id)
+        if kept is None:
+            left = min(job.hours_left, plan.work_hours)
+        else:
+            since, left = kept
+            if job.running:
+                ran = now - max(since, job.started or since)
+                left -= (max(0.0, ran.total_seconds() / 3600)
+                         * factors(job, job.cap)[0])
+        left = max(0.05, left)
+        self.store.save_progress(job.job_id, now, left)
+        return replace(job, plan=plan.stretches, hours_left=left,
+                       deadline=job.deadline or plan.deadline,
+                       restart_hours=plan.restart_hours)
+
     def tick(self, now: datetime) -> dict:
         """One pass. Always leaves a status behind, even when it fails."""
         try:
@@ -105,6 +129,13 @@ class Controller:
             self.store.save_status(status, now)
             return status
         notes = list(view.notes)
+        for index, job in enumerate(view.jobs):
+            if not (self.plans and job.managed and job.plan_id):
+                continue
+            try:
+                view.jobs[index] = self.with_plan(job, now)
+            except ValueError as exc:
+                notes.append(f"Job {job.job_id} runs without a plan: {exc}")
         prices: tuple[float | None, ...] = ()
         if self.prices:
             try:
@@ -156,7 +187,7 @@ class Controller:
                 "gpus": job.gpus, "cap": job.cap if job.running else None,
                 "power_kw": job_power(job, job.cap) if job.running else 0.0,
                 "deadline": job.deadline.isoformat() if job.deadline else None,
-                "reason": ("" if job.job_id in decision.run
+                "reason": ("" if job.job_id in decision.run and not job.plan
                            else decision.reasons.get(job.job_id, ""))}
 
     # Acting -----------------------------------------------------------
@@ -198,6 +229,7 @@ class Controller:
                 paused = paused or action.kind == "pause"
                 if action.kind == "pause":
                     caps.pop(action.job_id, None)
+                    self._note_restart(view, action.job_id, now)
                 if not repeat:
                     self._finish(action, now, records, "done")
             capping = [action for action in now_ready
@@ -224,6 +256,14 @@ class Controller:
                 self._finish(action, now, records,
                              "failed" if error else "done", error)
         return problems
+
+    def _note_restart(self, view: ClusterView, job_id: str,
+                      now: datetime) -> None:
+        """A paused job has to load again before it makes progress."""
+        job = next(job for job in view.jobs if job.job_id == job_id)
+        if job.plan:
+            self.store.save_progress(job_id, now,
+                                     job.hours_left + job.restart_hours)
 
     @staticmethod
     def _same(row: dict | None, action: Action) -> bool:

@@ -126,4 +126,5 @@ def job_from_hints(hints: dict[str, str], *, job_id: str, gpus: int,
         job_id=job_id, gpus=gpus, power_kw=kw, hours_left=hours_left,
         submitted=submitted, deadline=deadline, profile=PROFILES[profile],
         checkpointable="checkpoint" in hints, flexible=flexible,
-        priority=int(hints.get("priority") or 0), **fields)
+        priority=int(hints.get("priority") or 0),
+        plan_id=hints.get("plan", ""), **fields)

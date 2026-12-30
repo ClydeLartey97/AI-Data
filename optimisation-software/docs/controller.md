@@ -79,7 +79,30 @@ spec:
 | `priority=2` | Higher goes first |
 | `profile=memory` | Limited by memory speed, so it loses less when slowed |
 | `hours=6` | How long it needs, if less than its time limit |
+| `plan=0123456789ab` | Follow a plan saved on the Long jobs page |
 | `power_kw=40` | Its power, if not the usual figure |
+
+## Follow a saved plan
+
+Save a plan on the Long jobs page. "Run it on a cluster" there shows what to add
+to the job. The controller then:
+
+- holds the job until the plan starts it, and pauses it when the plan does
+- sets the planned power, on Slurm with `cap_command`
+- reads the plan again on every pass, so a plan that changed is followed at once
+- takes the deadline from the plan, unless the job has its own
+
+The site's power limit comes first. If keeping to the plan would now miss the
+deadline, the job runs without it until it has caught up. If the plan cannot be
+found, the job runs as usual and the Control page says so. A job without
+`checkpoint` still waits for its planned start, but is never paused.
+
+The controller counts the work done itself, from the time the job has run and
+its power, because Slurm and Kubernetes start counting again after a pause. The
+plan is not told if the real job falls behind.
+
+It reads `data/long-jobs.sqlite`. Set `LONG_JOBS_STORE` if that is somewhere
+else.
 
 ## How it decides
 

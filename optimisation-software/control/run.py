@@ -24,6 +24,7 @@ from pathlib import Path
 from control.cluster import Power, run_command
 from control.controller import MODES, Controller
 from control.kubernetes import KubernetesCluster
+from control.plans import SavedPlans
 from control.slurm import SlurmCluster
 from control.store import DEFAULT_PATH, Store
 from core.dispatch import DEFAULT_CAPS, Policy
@@ -141,7 +142,7 @@ def build(config: dict, store: Store) -> Controller:
         base_load_kw=config["base_load_kw"], idle_gpu_kw=power.idle,
         policy=Policy(caps=tuple(config["caps"]),
                       gpu_hour_value=config["gpu_hour_value"]),
-        prices=prices, meter=meter,
+        prices=prices, meter=meter, plans=SavedPlans(),
         currency="GBP" if config["market"] in {None, "GB"} else "USD")
 
 
