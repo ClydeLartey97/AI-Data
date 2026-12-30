@@ -105,6 +105,11 @@ JOBS = (
     ("qwen3-0.6b", "example-dolly", 1, 8, 512, 5),
     ("smollm2-360m", "example-alpaca", 1, 32, 256, 6),
     ("qwen25-0.5b", "example-gsm8k", 2, 4, 512, 5),
+    # The first of these took 23% longer than estimated, so it is run again.
+    ("smollm2-360m", "example-ultrachat", 1, 8, 1024, 4),
+    ("qwen3-0.6b", "example-cnn", 1, 8, 1024, 4),
+    ("qwen25-0.5b", "example-ultrachat", 1, 8, 1024, 4),
+    ("smollm2-360m", "example-wikipedia", 1, 16, 512, 4),
 )
 
 
