@@ -430,6 +430,7 @@ def test_a_late_run_is_left_to_finish_and_then_the_plan_is_done(trained):
     trained["run"].update(status="running", progress=0.99)
     assert page.check() == 0 and page.listing()["jobs"][0]["status"] == "planned"
     trained["run"].update(status="finished", progress=1.0)
+    assert page.listing()["jobs"][0]["status"] == "finished"  # before the next check
     page.check()
     assert page.listing()["jobs"][0]["status"] == "finished"
 

@@ -184,6 +184,11 @@ def _run(job: rules.LongJob) -> dict | None:
         "id", "status", "progress", "next_start", "message")}
 
 
+def _ended(run: dict) -> str:
+    """What a plan becomes once its run is over."""
+    return "finished" if run["status"] == "finished" else "stopped"
+
+
 def _trained(given: object, picked) -> tuple[dict, tuple, dict]:
     """The training job a request names: what to keep, the saved device, setup
     and data, and the estimate for them."""
@@ -259,8 +264,11 @@ def view(job: rules.LongJob, month) -> dict:
     cost = rules.electricity(job.kw, job.price)
     now_cost = rules.at_once(job)
     waited = (job.finish - job.start) / timedelta(hours=1) - job.work_hours
+    run, status = _run(job), job.status
+    if status == "planned" and run and run["status"] not in training_runs.ACTIVE:
+        status = _ended(run)  # the next check has yet to save this
     return {
-        "miss": job.miss, "id": job.id, "name": job.name, "status": job.status, "risk": job.risk,
+        "miss": job.miss, "id": job.id, "name": job.name, "status": status, "risk": job.risk,
         "work_hours": job.work_hours, "power_kw": job.power_kw,
         "asked": {"days": job.slots / 48,
                   "hourly_cost": (job.hourly_cost if job.hourly_known or job.hourly_cost
@@ -278,7 +286,7 @@ def view(job: rules.LongJob, month) -> dict:
         "starts_now": _starts(job, month) <= _now(),
         "basis": _basis(job, month), "runs": _runs(job),
         "changes": job.changes[::-1], "unseen": job.unseen,
-        "training": job.training, "run": _run(job),
+        "training": job.training, "run": run,
         "price": np.round(job.price, 2).tolist(), "low": np.round(job.low, 2).tolist(),
         "high": np.round(job.high, 2).tolist(), "kw": np.round(job.kw, 3).tolist(),
         "estimated_from": next((slot for slot in range(job.slots)
@@ -409,7 +417,7 @@ def _follow_run(job: rules.LongJob, left: dict[str, float]) -> bool:
     if run["status"] in training_runs.ACTIVE:
         left[job.id] = job.work_hours * (1 - run["progress"])
         return True
-    job.status = "finished" if run["status"] == "finished" else "stopped"
+    job.status = _ended(run)
     if run["status"] == "failed":
         tell(job.name, f"The training stopped at {run['progress']:.0%}. "
              f"{run['message']} Open Long jobs to start it again.")
