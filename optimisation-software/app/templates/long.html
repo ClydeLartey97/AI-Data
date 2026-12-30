@@ -6,6 +6,7 @@ __THEME_BOOTSTRAP__
 <style>
 __THEME_CSS__
 .chart-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px 24px;margin-top:32px}
+.worth{max-width:72ch;margin-top:22px}
 .plot{position:relative;margin-top:12px}.plot svg{display:block;width:100%;height:300px;overflow:visible;outline-offset:6px}
 .plot text{fill:var(--text-2);font-size:12.5px}.plot .name{fill:var(--text);font-weight:600}
 .plot .grid{stroke:var(--rule)}.plot .edge{stroke:var(--text-2);stroke-dasharray:3 3}
@@ -29,6 +30,7 @@ __THEME_CSS__
 <div class="changed" id="changed" hidden><p id="changedText"></p><button id="changedSeen" type="button">Mark as read</button></div>
 <div class="answer"><div class="answer-lead"><strong id="lead">Planning…</strong><span id="sub">Fetching a month of prices</span></div>
 <div class="answer-figures"><div class="tile"><small>Electricity, expected</small><strong id="cost">–</strong><small id="range">&nbsp;</small></div><div class="tile"><small>Finishes</small><strong id="finish">–</strong><small id="spare">&nbsp;</small></div><div class="tile"><small>Running</small><strong id="running">–</strong><small id="pauses">&nbsp;</small></div></div></div>
+<p class="worth" id="worth" hidden><span id="worthText"></span> <button class="link" id="worthSet" type="button">Set what an hour costs</button></p>
 <p class="status" id="status" role="status"></p>
 <div class="chart-head"><h3>Price per MWh, and when the job runs</h3><div class="key"><span><i class="line"></i>Price</span><span><i class="range"></i>Range for 8 in 10 prices</span><span><i class="cheap"></i>Running, cheaper than average</span><span><i class="dear"></i>Running, dearer</span></div></div>
 <div class="plot"><svg id="plot" role="img" tabindex="0" aria-label="Price for each period, its likely range, and when the job runs. Use the left and right arrow keys to read the values."></svg><div class="tip" id="tip" hidden></div></div>
@@ -47,7 +49,7 @@ __THEME_CSS__
 <details class="fold" id="foldCluster"><summary><b>Run it on a cluster</b><span id="sumCluster">Save the plan first</span></summary><div class="inside"><div id="clusterHow" hidden><p>The controller can start, pause and slow a Slurm or Kubernetes job to match this plan. Name the plan when you send the job, and it follows any later changes too.</p>
 <h4>Slurm</h4><pre id="slurmHow"></pre><h4>Kubernetes, in the job's annotations</h4><pre id="kubeHow"></pre>
 <p class="fine">The controller has to be running on the cluster, in approve or auto mode, with this app's data folder. The site's power limit always comes first. If keeping to the plan would miss the deadline, the job runs without it. This has only been tested against stand-ins, not on a real cluster.</p></div><p id="clusterNone">Press Keep this plan up to date. This then shows what to add to the job.</p></div></details>
-<details class="fold"><summary><b>Settings</b><span id="sumSettings">–</span></summary><div class="inside"><div class="fields"><label>Name<input id="name" maxlength="80" value="Long job"></label><label>Restart after a pause, minutes<input id="restart" type="number" min="0" max="29" step="1" value="15"></label><label>Hardware cost for each hour until it finishes, £<input id="hourly" type="number" min="0" max="1000000" step="0.01" value="0"></label><label class="check"><input id="lower" type="checkbox" checked>Use less power when that saves money</label></div>
+<details class="fold" id="foldSettings"><summary><b>Settings</b><span id="sumSettings">–</span></summary><div class="inside"><div class="fields"><label>Name<input id="name" maxlength="80" value="Long job"></label><label>Restart after a pause, minutes<input id="restart" type="number" min="0" max="29" step="1" value="15"></label><label>Hardware cost for each hour until it finishes, £<input id="hourly" type="number" min="0" max="1000000" step="any" placeholder="Not set"></label><label class="check"><input id="lower" type="checkbox" checked>Use less power when that saves money</label></div>
 <p class="fine">How much a job slows down at lower power is an estimate. Leave the hardware cost at 0 if the hardware is yours and would stand idle.</p></div></details>
 </section></main>
 <script>
@@ -59,11 +61,14 @@ function hours(value){return value.toLocaleString("en-GB",{maximumFractionDigits
 function row(cells){var tr=document.createElement("tr");cells.forEach(function(text){var td=document.createElement("td");td.textContent=text;tr.appendChild(td)});return tr}
 function days(range){return range[0]===range[1]?String(range[0]):range[0]+" to "+range[1]}
 var RISK={safe:"Playing it safe",balanced:"Balanced risk",saving:"Biggest saving"};
-function request(){return{name:$("name").value.trim()||"Long job",work_hours:Number($("work").value),power_kw:Number($("power").value),days:Number($("days").value),risk:$("risk").value,restart_minutes:Number($("restart").value),hourly_cost:Number($("hourly").value),power_levels:$("lower").checked?[.85,.7,.6]:[],training:training}}
+function request(){return{name:$("name").value.trim()||"Long job",work_hours:Number($("work").value),power_kw:Number($("power").value),days:Number($("days").value),risk:$("risk").value,restart_minutes:Number($("restart").value),hourly_cost:$("hourly").value===""?null:Number($("hourly").value),power_levels:$("lower").checked?[.85,.7,.6]:[],training:training}}
 /* A training job saved on this computer. Its hours and power are the app's estimate, so they cannot be typed. */
 function setTraining(given){training=given;$("trainWhat").hidden=!given;["work","power","restart","lower"].forEach(function(id){$(id).disabled=!!given});if(given){$("lower").checked=false;$("restart").value=1}
 $("foldCluster").hidden=!!given}
 function going(job){return!!job.run&&["starting","waiting","running","paused"].indexOf(job.run.status)>=0}
+/* With no hardware cost given, the saving is only real if an hour of the hardware is worth less than this. */
+function worth(job,saves){var each=saves/job.waited_hours,late=job.waited_hours>=48?"about "+Math.round(job.waited_hours/24)+" days":hours(Math.round(job.waited_hours*2)/2);$("worth").hidden=job.asked.hourly_cost!=null||!saves||job.waited_hours<=0;
+$("worthText").textContent="This finishes "+late+" later than starting at once. It is only worth it if "+(each>=.005?"an hour of all the hardware together is worth less than "+pounds(each)+" to you.":"the hardware would otherwise sit idle.")}
 function runNote(job){var run=job.run,name=job.name+": ";if(!job.training)return"";if(!job.id)return job.training.problem||"Starting saves the plan and trains on this Mac, waiting and pausing as the plan says. Keep the Mac plugged in with its lid open until it finishes.";
 if(!run)return name+(job.training.problem||"kept up to date, but not started.");
 if(run.status==="running"||run.status==="starting")return name+"training now, "+Math.floor(run.progress*100)+"% done.";
@@ -77,12 +82,12 @@ async function plan(){clearTimeout(timer);var mine=++turn,given=request(),wrong=
 if(wrong){say(wrong,true);$("save").disabled=true;return}
 $("save").disabled=false;try{var data=await send("plan",given);if(mine!==turn)return;show(data.job);track(data.record);say(data.note||"")}catch(error){if(mine!==turn)return;say(error.message,true);$("save").disabled=true;if(!shown){$("lead").textContent="No plan yet";$("sub").textContent=""}}}
 function soon(){if(savedId)leave();clearTimeout(timer);timer=setTimeout(plan,350)}
-function settings(){$("sumSettings").textContent=[$("restart").value+" minutes to restart",$("lower").checked?"less power when it saves":"full power only",Number($("hourly").value)?pounds(Number($("hourly").value))+" an hour for the hardware":"no hardware cost"].join(", ")}
+function settings(){$("sumSettings").textContent=[$("restart").value+" minutes to restart",$("lower").checked?"less power when it saves":"full power only",$("hourly").value===""?"hardware cost not set":Number($("hourly").value)?pounds(Number($("hourly").value))+" an hour for the hardware":"hardware free to wait"].join(", ")}
 function show(job){shown=job;at=null;if(job.training){$("trainText").textContent="This trains "+job.training.what+" on this computer. The hours and the power are the app's estimate.";$("work").value=Math.round(job.work_hours*100)/100;$("power").value=Number(job.power_kw.toPrecision(3))}
 var saves=job.at_once-job.cost-job.hardware_more,little=Math.min(.005,Math.abs(job.at_once)*.005),share=job.at_once>0?saves/job.at_once:0,last=job.basis,sure=last.reduce(function(sum,part){return sum+(part.confidence==="published"||part.confidence==="good"?part.hours:0)},0);
 $("lead").textContent=saves<little?"Run it now":"Saves "+(share>0?Math.round(share*100)+"%":pounds(saves));
-$("sub").textContent=saves<little?"Waiting is not expected to save anything":pounds(saves)+" less than starting at once, if prices come in as estimated"+(job.hardware_more?", after "+pounds(job.hardware_more)+" more hardware time":"");
-$("cost").textContent=pounds(job.cost);var whole=job.cost_high>=10?0:null;$("range").textContent=job.cost_high-job.cost_low>little?pounds(job.cost_low,whole)+" to "+pounds(job.cost_high,whole)+" at the ends of the range":"All on published prices";
+$("sub").textContent=saves<little?"Not worth waiting for this job. "+(job.asked.hourly_cost?"The hardware's time would cost more than the cheaper electricity saves":"Cheaper electricity is not expected to save anything"):(job.asked.hourly_cost==null?"":"Worth it. ")+pounds(saves)+" less than starting at once, if prices come in as estimated"+(job.hardware_more?", after "+pounds(job.hardware_more)+" more hardware time":"");
+worth(job,saves<little?0:saves);$("cost").textContent=pounds(job.cost);var whole=job.cost_high>=10?0:null;$("range").textContent=job.cost_high-job.cost_low>little?pounds(job.cost_low,whole)+" to "+pounds(job.cost_high,whole)+" at the ends of the range":"All on published prices";
 $("finish").textContent=when(job.finish);var spare=(new Date(job.deadline)-new Date(job.finish))/36e5;$("spare").textContent=job.short?hours(Math.round(job.short*10)/10)+" will be left to do at the deadline":spare>=48?Math.floor(spare/24)+" days before the deadline":spare<1?"Just in time, so any delay makes it late":hours(Math.round(spare*2)/2)+" before the deadline";
 $("running").textContent=hours(job.running_hours);$("pauses").textContent=job.runs.length===1?"No pauses":(job.runs.length-1)+(job.runs.length===2?" pause":" pauses");
 $("sumSure").textContent=hours(Math.round(sure*10)/10)+" of "+hours(Math.round(job.running_hours*10)/10)+" on published prices or good estimates";
@@ -141,6 +146,7 @@ $("trainDrop").addEventListener("click",function(){setTraining(null);if(savedId)
 $("report").addEventListener("click",async function(){var done=$("done").value===""?NaN:Number($("done").value),note=$("reportNote"),say=function(text,error){note.textContent=text;note.classList.toggle("error",!!error)};if(!(done>=0&&done<=shown.work_hours)){say("Enter hours from 0 to "+shown.work_hours+".",true);return}
 this.disabled=true;try{await send("report",{id:savedId,done_hours:done});await load();say(shown.short?"The rest does not fit before the deadline, so it runs without pauses.":shown.status==="finished"?"The job is done.":"The rest is planned again. It finishes "+when(shown.finish)+".",!!shown.short)}catch(error){say(error.message,true)}this.disabled=false});
 $("fresh").addEventListener("click",function(){leave();plan()});$("changedSeen").addEventListener("click",function(){if(savedId)change("seen",savedId)});
+$("worthSet").addEventListener("click",function(){$("foldSettings").open=true;$("hourly").focus()});
 $("ask").addEventListener("submit",function(event){event.preventDefault();plan()});["work","power","restart","hourly"].forEach(function(id){$(id).addEventListener("input",soon)});["days","risk","lower"].forEach(function(id){$(id).addEventListener("change",soon)});
 var query=new URLSearchParams(location.search);[["work","work"],["power","power"],["name","name"],["hourly","hourly"]].forEach(function(pair){if(query.get(pair[0]))$(pair[1]).value=query.get(pair[0])});if(query.get("setup_id"))setTraining({device_id:query.get("device_id"),setup_id:query.get("setup_id"),dataset_id:query.get("dataset_id"),most_examples:Number(query.get("most_examples"))||null,pue:Number(query.get("pue"))||1});
 if(query.get("days")){var wanted=Number(query.get("days")),fits=Array.from($("days").options).filter(function(o){return Number(o.value)>=wanted})[0];if(fits)$("days").value=fits.value}

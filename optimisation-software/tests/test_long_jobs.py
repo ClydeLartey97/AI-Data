@@ -190,6 +190,13 @@ def test_hardware_cost_stops_a_job_waiting():
     assert np.flatnonzero(np.array(dear.running) > 0)[0] == 0
 
 
+def test_a_hardware_cost_nobody_gave_is_told_apart_from_none():
+    unknown, idle = _job(hourly_cost=None), _job(hourly_cost=0)
+    assert unknown.hourly_cost == idle.hourly_cost == 0
+    assert not unknown.hourly_known and idle.hourly_known
+    assert not _job().hourly_known
+
+
 @pytest.mark.parametrize("change, words", [
     ({"work_hours": True}, "work_hours"), ({"work_hours": float("nan")}, "work_hours"),
     ({"power_kw": 0}, "power_kw"), ({"days": 31}, "days"), ({"risk": "wild"}, "risk"),

@@ -241,14 +241,16 @@ def view(job: rules.LongJob, month) -> dict:
     return {
         "id": job.id, "name": job.name, "status": job.status, "risk": job.risk,
         "work_hours": job.work_hours, "power_kw": job.power_kw,
-        "asked": {"days": job.slots / 48, "hourly_cost": job.hourly_cost,
+        "asked": {"days": job.slots / 48,
+                  "hourly_cost": (job.hourly_cost if job.hourly_known or job.hourly_cost
+                                  else None),
                   "restart_minutes": round(job.restart_hours * 60),
                   "power_levels": list(job.levels)},
         "begin": job.begin, "finish": job.finish.isoformat(),
         "deadline": job.deadline.isoformat(), "checked": job.checked,
         "cost": cost, "cost_low": rules.electricity(job.kw, job.low),
         "cost_high": rules.electricity(job.kw, job.high), "at_once": now_cost,
-        "hardware_more": job.hourly_cost * waited,
+        "hardware_more": job.hourly_cost * waited, "waited_hours": waited,
         "work_done": rules.due(job, _now()), "short": job.short,
         "running_hours": float(sum(job.running)) / 2,
         "basis": _basis(job, month), "runs": _runs(job),

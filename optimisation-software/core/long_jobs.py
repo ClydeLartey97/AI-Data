@@ -42,6 +42,8 @@ class LongJob:
     restart_hours: float = 0.25
     #: What an hour of the hardware costs until the job finishes.
     hourly_cost: float = 0.0
+    #: False if nobody said what an hour costs, so it is not counted.
+    hourly_known: bool = False
     id: str = ""
     created: str = ""
     checked: str = ""
@@ -125,7 +127,9 @@ def read_request(given: object, now: datetime) -> LongJob:
         begin=next_slot(now).isoformat(), slots=max(1, int(days * 48)), risk=risk,
         levels=tuple(float(x) for x in levels),
         restart_hours=_number(given, "restart_minutes", 0, 29, 15) / 60,
-        hourly_cost=_number(given, "hourly_cost", 0, 1_000_000, 0))
+        hourly_cost=(_number(given, "hourly_cost", 0, 1_000_000)
+                     if given.get("hourly_cost") is not None else 0.0),
+        hourly_known=given.get("hourly_cost") is not None)
 
 
 def spare_slots(work: float, slots: int) -> int:
