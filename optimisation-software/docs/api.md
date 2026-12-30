@@ -510,8 +510,10 @@ sites are opened.
 - On Apple chips each layer adds as much time as 24,000 more parameters would
   for each value of the model's width. An Apple chip that has not been scanned
   gets its speed against the M5 from public results for its GPU cores, in
-  `hardware/catalogue.py`. Those runs read text and did not train. Wider models draw more power, and so do
-  batches with fewer tokens in them. These come from eight models trained on one
+  `hardware/catalogue.py`. Those runs read text and did not train. M1 to M4 chips
+  are then counted as 9% faster, and as slowing down less with long text, from
+  the same training tests on an M5 and an M2 iPad Air. Wider models draw more
+  power, and so do batches with fewer tokens in them. These come from eight models trained on one
   M5, so they are a starting point for other Apple chips.
 - A separate CPU is added at 30% of its working range, which is an assumption.
   It adds power but does not change the runtime.

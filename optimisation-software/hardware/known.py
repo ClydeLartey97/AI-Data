@@ -297,7 +297,7 @@ def batch_power(maker: makers.Training, tokens: float) -> float:
 def for_training(chip: catalogue.Device) -> tuple[catalogue.Device, str | None]:
     """The chip with its speed and power in training put right, and where they
     came from: "scan", "similar" or None for the catalogue's own."""
-    measured = makers.of(chip).training
+    measured = makers.training_for(chip)
     scans = [scan for scan in load()
              if {"training_tokens_per_second", "training_watts"} <= set(scan["figures"])
              and catalogue_key(scan["hardware"]["chip"],

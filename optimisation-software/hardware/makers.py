@@ -16,7 +16,7 @@ import importlib
 import importlib.util
 import platform
 import shutil
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from hardware import catalogue
 
@@ -56,6 +56,13 @@ class Training:
     #: How long each model tested took against the rest of the rule. A model that
     #: is not here is taken as 1.
     model_time: dict[str, float] = field(default_factory=dict)
+    #: The chips built like the one these were measured on, by the start of their
+    #: key in the catalogue. Empty if every chip counts as alike.
+    alike: tuple[str, ...] = ()
+    #: For the maker's other chips: how much faster training is than their
+    #: catalogue speed suggests, and how much of `length_work` they need.
+    other_speed: float = 1.0
+    other_length: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -90,7 +97,16 @@ MAKERS = {maker.name: maker for maker in (
                               "qwen25-0.5b": 1.23, "qwen25-1.5b": 1.08,
                               "qwen3-0.6b": 1.08, "qwen3-1.7b": 0.93,
                               "smollm2-135m": 0.98, "smollm2-360m": 1.00,
-                              "smollm2-1.7b": 0.99, "tinyllama-1.1b": 0.86}),
+                              "smollm2-1.7b": 0.99, "tinyllama-1.1b": 0.86},
+                          # The M5 has AI hardware in its GPU cores. It speeds up
+                          # the main arithmetic and not the rest of training, so
+                          # older chips are less far behind in training than in
+                          # reading, most of all with long text. From the same four
+                          # tests on the M5 and an M2 iPad Air on 30 Dec 2026
+                          # (benchmarks/ipad/results): 4.0 times as fast for the
+                          # main work and 2.3 times for the part that grows with
+                          # the length. No M1, M3 or M4 has been tested.
+                          alike=("m5",), other_speed=1.09, other_length=0.57),
         trainer="training.mlx_trainer:Trainer", scan="hardware.quick_scan:scan",
         meter="hardware.mac_power:EnergyMeter",
         meter_reads="GPU of the whole Mac and CPU of the training program",
@@ -107,6 +123,15 @@ MAKERS = {maker.name: maker for maker in (
 def of(chip: catalogue.Device) -> Maker:
     """The chip's maker. One that is not listed has nothing filled in."""
     return MAKERS.get(chip.vendor) or Maker(chip.vendor)
+
+
+def training_for(chip: catalogue.Device) -> Training | None:
+    """The maker's training figures, put right for this chip, or None."""
+    found = of(chip).training
+    if found is None or not found.alike or chip.key.startswith(found.alike):
+        return found
+    return replace(found, speed=found.speed * found.other_speed,
+                   length_work=found.length_work * found.other_length)
 
 
 def here() -> Maker | None:

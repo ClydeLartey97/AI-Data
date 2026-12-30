@@ -53,13 +53,43 @@ def test_filling_in_a_place_changes_only_that_makers_estimates(monkeypatch):
     before = [saved.estimate(device, SETUP, DATA) for device in (nvidia, amd)]
     figures = replace(makers.MAKERS["Apple"].training, layer_params=0.0, speed=2.0,
                       width_power=0.0, batch_power=0.0, power=0.5, batch_tokens=0.0,
-                      length_work=0.0, model_time={})
+                      length_work=0.0, model_time={}, alike=())
     monkeypatch.setitem(makers.MAKERS, "NVIDIA",
                         makers.Maker("NVIDIA", training=figures))
     after = [saved.estimate(device, SETUP, DATA) for device in (nvidia, amd)]
     assert after[0]["runtime_hours"] == pytest.approx(before[0]["runtime_hours"] / 2)
     assert after[0]["it_power_kw"] < before[0]["it_power_kw"]
     assert after[0]["basis"] == "similar" and after[1] == before[1]
+
+
+def _hours(key, batch, length, **more):
+    setup = replace(SETUP, batch_size=batch, sequence_length=length, **more)
+    data = replace(DATA, tokens_each=length, test_share=0.0)
+    return saved.estimate(_device(catalogue.get(key)), setup, data)["runtime_hours"]
+
+
+@pytest.mark.parametrize("batch, length, slower", [
+    (4, 256, 3.90), (1, 256, 4.38), (2, 512, 3.68)])
+def test_an_m2_ipad_is_as_far_behind_the_m5_as_it_was_when_tested(batch, length, slower):
+    """The times are in benchmarks/ipad/results."""
+    found = _hours("m2-9", batch, length) / _hours("m5", batch, length)
+    assert found == pytest.approx(slower, rel=0.11)
+
+
+def test_older_apple_chips_are_less_far_behind_with_long_text():
+    for key in ("m1", "m2-ultra", "m3-max", "m4-pro-16"):
+        assert (_hours(key, 1, 2048) / _hours("m5", 1, 2048)
+                < 0.95 * _hours(key, 1, 256) / _hours("m5", 1, 256))
+
+
+def test_only_chips_built_differently_from_the_measured_one_are_changed():
+    apple = makers.MAKERS["Apple"].training
+    for key in ("m5", "m5-pro-16", "m5-max", "m5-max-32"):
+        assert makers.training_for(catalogue.get(key)) is apple
+    older = makers.training_for(catalogue.get("m4"))
+    assert older.speed == pytest.approx(apple.speed * 1.09)
+    assert older.length_work < apple.length_work
+    assert makers.training_for(_chip("NVIDIA")) is None
 
 
 def test_this_computers_maker_is_found_from_the_system(monkeypatch):

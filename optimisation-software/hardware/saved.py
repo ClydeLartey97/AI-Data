@@ -720,7 +720,7 @@ def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset,
         test = data.examples * length * data.test_share * rounds * TEST_PART
         work = train + test
     # Measured on this maker's chips, or None.
-    maker = makers.of(device.chip).training
+    maker = makers.training_for(device.chip)
     chip, basis = known.for_training(device.chip) if setup.trains else (device.chip, None)
     if setup.trains and maker:
         params = models.CATALOGUE[setup.model].compute_params_b

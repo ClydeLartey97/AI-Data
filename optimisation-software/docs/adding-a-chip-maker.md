@@ -38,5 +38,10 @@ filled in, even if nothing can be trained from the app yet.
 5. Run `scripts/test_estimates.py`, which writes down each estimate before its run.
    Its jobs are chosen for a Mac, so change `JOBS` to suit the GPU first.
 
+A maker's chips are not all built alike. If the ones you did not measure have
+different hardware in their cores, run the same training on one of them too. Name
+the chips like the measured one in `alike`, and put the difference in `other_speed`
+and `other_length`. Apple's come from an M2 iPad Air.
+
 The same steps work for the other makers, except that `measure_power_limits.py` uses
 `nvidia-smi` and CUDA.
