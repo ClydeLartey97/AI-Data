@@ -677,7 +677,7 @@ _RUN_MODE_TYPES = {
 }
 
 
-PLAN_MODES = ("move", "keep_running", "auto")
+PLAN_MODES = ("move", "keep_running", "price_limit", "auto")
 
 
 def _split_settings(job_raw: dict[str, Any], run_mode: str,
@@ -755,7 +755,24 @@ def _split_settings(job_raw: dict[str, Any], run_mode: str,
     )
     if plan_mode == "auto":
         plan_mode = _recommended_mode(settings, power_levels)
-    return replace(settings, keep_running=plan_mode == "keep_running")
+    limit = _price_limit(job_raw)
+    if plan_mode == "price_limit" and limit is None:
+        raise ValueError("plan_mode price_limit needs a price_limit")
+    return replace(settings, keep_running=plan_mode == "keep_running",
+                   price_limit=limit if plan_mode == "price_limit" else None)
+
+
+def _price_limit(job_raw: dict[str, Any]) -> float | None:
+    """The price per MWh above which the job is idle, if one was given."""
+    if job_raw.get("price_limit") is None:
+        return None
+    return _number(job_raw, "price_limit", minimum=-100000, maximum=100000)
+
+
+def _mode_name(keep_running: bool, price_limit: float | None) -> str:
+    if price_limit is not None:
+        return "price_limit"
+    return "keep_running" if keep_running else "move"
 
 
 def _recommended_mode(settings: section_planner.SplitSettings,
@@ -777,9 +794,34 @@ def _sections_response(jobs: list[PortfolioJob],
                        power_levels: tuple[float, ...] = (),
                        earliest_schedule: list[tuple[str, str, datetime]] | None = None,
                        compare_modes: bool = False,
+                       auto_modes: frozenset[str] = frozenset(),
+                       price_limits: dict[str, float] | None = None,
                        ) -> dict[str, Any]:
     """Place each job's sections in their own windows, for the split option.
-    With `power_levels`, choose each section's power as well."""
+    With `power_levels`, choose each section's power as well. Jobs in
+    `auto_modes` keep running if waiting would save next to nothing.
+    `price_limits` are compared as a third way to run a job."""
+    outcomes = {
+        job.job_id: section_planner.compare_modes(
+            section_planner.SectionedJob(job, settings[job.job_id]),
+            policy, objective, power_levels,
+            (price_limits or {}).get(job.job_id) if compare_modes else None)
+        for job in jobs if compare_modes or job.job_id in auto_modes
+    }
+    recommended = {
+        job.job_id: _recommended_mode(settings[job.job_id], power_levels)
+        for job in jobs
+    }
+    small_saving = {
+        job_id for job_id, found in outcomes.items()
+        if objective == "cost" and not section_planner.worth_waiting(found)
+    }
+    recommended.update(dict.fromkeys(small_saving, "keep_running"))
+    settings = {
+        job_id: (replace(chosen, keep_running=recommended[job_id] == "keep_running")
+                 if job_id in auto_modes and job_id in recommended else chosen)
+        for job_id, chosen in settings.items()
+    }
     try:
         result = section_planner.plan_sections(
             [section_planner.SectionedJob(job, settings[job.job_id])
@@ -811,22 +853,22 @@ def _sections_response(jobs: list[PortfolioJob],
             "battery_kwh": energy.battery_kwh,
         }
 
-    by_id = {job.job_id: job for job in jobs}
-
     def mode_rows(job_id: str) -> list[dict[str, Any]]:
         return [
             {
-                "plan_mode": "keep_running" if row.keep_running else "move",
+                "plan_mode": _mode_name(row.keep_running, row.price_limit),
                 "cost_saved": row.cost_saved,
                 "hardware_cost_added": row.hardware_cost_added,
                 "cost_now": row.cost_now,
                 "hardware_cost_now": row.hardware_cost_now,
                 "time_factor": row.time_factor,
                 "finishes_later_hours": row.finishes_later_hours,
+                "running_hours": row.running_hours,
+                "pauses": row.pauses,
+                "price_limit": row.price_limit,
+                "price_limit_used": row.price_limit_used,
             }
-            for row in section_planner.compare_modes(
-                section_planner.SectionedJob(by_id[job_id], settings[job_id]),
-                policy, objective, power_levels)
+            for row in outcomes[job_id]
         ]
 
     def section_row(placed: section_planner.PlacedSection) -> dict[str, Any]:
@@ -892,8 +934,12 @@ def _sections_response(jobs: list[PortfolioJob],
                 "hardware": plan.candidate.hardware,
                 "workload_type": plan.settings.workload_type.value,
                 "split_mode": plan.settings.mode.value,
-                "plan_mode": "keep_running" if plan.settings.keep_running else "move",
-                "recommended_mode": _recommended_mode(plan.settings, power_levels),
+                "plan_mode": _mode_name(plan.settings.keep_running,
+                                        plan.settings.price_limit),
+                "price_limit": plan.settings.price_limit,
+                "price_limit_used": plan.price_limit_used,
+                "recommended_mode": recommended[plan.job.job_id],
+                "waiting_saves_little": plan.job.job_id in small_saving,
                 "power_adjustable": plan.settings.power_adjustable,
                 "mode_options": (mode_rows(plan.job.job_id)
                                  if compare_modes else []),
@@ -1002,6 +1048,8 @@ def portfolio_response(payload: dict[str, Any], context: MarketContext,
     job_metadata: dict[str, dict[str, Any]] = {}
     variant_metadata: dict[tuple[str, str], dict[str, Any]] = {}
     split_settings: dict[str, section_planner.SplitSettings] = {}
+    auto_modes: set[str] = set()
+    price_limits: dict[str, float] = {}
     for index, job_raw in enumerate(jobs_raw):
         if not isinstance(job_raw, dict):
             raise ValueError(f"jobs[{index}] must be an object")
@@ -1388,6 +1436,10 @@ def portfolio_response(payload: dict[str, Any], context: MarketContext,
             if split:
                 split_settings[job_id] = _split_settings(
                     job_raw, run_mode, power_levels)
+                if job_raw.get("plan_mode") == "auto":
+                    auto_modes.add(job_id)
+                if (limit := _price_limit(job_raw)) is not None:
+                    price_limits[job_id] = limit
         except (TypeError, ValueError) as exc:
             raise ValueError(f"invalid job {job_id!r}: {exc}") from exc
 
@@ -1673,6 +1725,7 @@ def portfolio_response(payload: dict[str, Any], context: MarketContext,
                 [(item.job.job_id, item.option.candidate.key,
                   item.option.start_time) for item in baseline.assignments],
                 compare_modes,
+                frozenset(auto_modes), price_limits,
             )
             if split else None
         ),

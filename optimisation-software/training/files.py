@@ -1,7 +1,8 @@
 """The model and dataset files a training run needs, and where they are kept.
 
-Nothing is downloaded until someone runs `python -m training.files`. Each file
-is pinned to one version and its checksum is checked.
+Nothing is downloaded until someone runs `python -m training.files`, which gets
+the example's model, or that with the names of other models or `all`. Each file is
+pinned to one version and its checksum is checked.
 """
 from __future__ import annotations
 
@@ -40,10 +41,97 @@ MODELS = {
              "88c142557820ccad55bb59756bfcfcf891de9cc6202816bd346445188a0ed342"),
         ),
     },
+    "smollm2-360m": {
+        "name": "SmolLM2 360M", "licence": "Apache 2.0",
+        "folder": "smollm2-360m",
+        "memory_gb": 1.0, "memory_gb_per_thousand": 0.6,
+        "url": f"{_SITE}/HuggingFaceTB/SmolLM2-360M/resolve/"
+               "f8027fd0eaeea54caa13c31d31b9fdc459c38b49/",
+        "files": (
+            ("config.json", 689, "2c111af0f7d9845b3b9910d3d18f7cdd94bf16c4"),
+            ("generation_config.json", 111,
+             "0fce861c328ff24830f3037d91ce773254447bf7"),
+            ("merges.txt", 466391, "69503b13f727ba3812b6803e97442a6de05ef5eb"),
+            ("special_tokens_map.json", 831,
+             "f6652f246cb895ca1edfb16d10b57917b266e335"),
+            ("tokenizer.json", 2104556,
+             "f922b1797f0c88e71addc8393787831f2477a4bd"),
+            ("tokenizer_config.json", 3658,
+             "d45192775d58298087a1fedf5967fe5b63b091ab"),
+            ("vocab.json", 800662, "0ad5ecc2035b7031b88afb544ee95e2d49baa484"),
+            ("model.safetensors", 723674912,
+             "7aaff6661428bed033abba9522bec81938678642cca3181fe752b6ca9e1e540f"),
+        ),
+    },
+    "qwen3-0.6b": {
+        "name": "Qwen3 0.6B", "licence": "Apache 2.0",
+        "folder": "qwen3-0.6b",
+        "memory_gb": 1.5, "memory_gb_per_thousand": 1.1,
+        "url": f"{_SITE}/Qwen/Qwen3-0.6B/resolve/"
+               "c1899de289a04d12100db370d81485cdf75e47ca/",
+        "files": (
+            ("LICENSE", 11343, "6634c8cc3133b3848ec74b9f275acaaa1ea618ab"),
+            ("config.json", 726, "f5c3703b78ae2a478ae15b247e9f855e0ce2107b"),
+            ("generation_config.json", 239,
+             "20a8a9156fc8c3f25295ca067f61fdf120d517c5"),
+            ("merges.txt", 1671853, "31349551d90c7606f325fe0f11bbb8bd5fa0d7c7"),
+            ("tokenizer.json", 11422654,
+             "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4"),
+            ("tokenizer_config.json", 9732,
+             "417d038a63fa3de29cfde265caedae14d1a58d92"),
+            ("vocab.json", 2776833, "4783fe10ac3adce15ac8f358ef5462739852c569"),
+            ("model.safetensors", 1503300328,
+             "f47f71177f32bcd101b7573ec9171e6a57f4f4d31148d38e382306f42996874b"),
+        ),
+    },
+    "tinyllama-1.1b": {
+        "name": "TinyLlama 1.1B Chat", "licence": "Apache 2.0",
+        "folder": "tinyllama-1.1b",
+        "memory_gb": 2.7, "memory_gb_per_thousand": 0.6,
+        "url": f"{_SITE}/TinyLlama/TinyLlama-1.1B-Chat-v1.0/resolve/"
+               "fe8a4ea1ffedaf415f4da2f062534de366a451e6/",
+        "files": (
+            ("config.json", 608, "4ea05f1bc289d48ba9b92eea2f58ad8acd3dce5d"),
+            ("generation_config.json", 124,
+             "768e95e5b4dada726d7631277a4a87ecbb236f70"),
+            ("special_tokens_map.json", 551,
+             "492d4b2966a1763442d426d880dbc29f94906e4c"),
+            ("tokenizer.json", 1842767,
+             "a6e931b92caff4c79c5c56282f1e89569a0ae558"),
+            ("tokenizer.model", 499723,
+             "9e556afd44213b6bd1be2b850ebbbd98f5481437a8021afaf58ee7fb1818d347"),
+            ("tokenizer_config.json", 1289,
+             "fa96b85858f4053b0142a18e2b09dbe94e3fae46"),
+            ("model.safetensors", 2200119864,
+             "6e6001da2106d4757498752a021df6c2bdc332c650aae4bae6b0c004dcf14933"),
+        ),
+    },
+    "smollm2-1.7b": {
+        "name": "SmolLM2 1.7B", "licence": "Apache 2.0",
+        "folder": "smollm2-1.7b",
+        "memory_gb": 3.9, "memory_gb_per_thousand": 0.8,
+        "url": f"{_SITE}/HuggingFaceTB/SmolLM2-1.7B/resolve/"
+               "effd688a12921b4cc83e3312b6feb579f70f9c71/",
+        "files": (
+            ("config.json", 635, "fdd9cb3110ec94e0f9652f54a0fc48fe21595e78"),
+            ("generation_config.json", 111,
+             "0fce861c328ff24830f3037d91ce773254447bf7"),
+            ("merges.txt", 466391, "69503b13f727ba3812b6803e97442a6de05ef5eb"),
+            ("special_tokens_map.json", 831,
+             "f6652f246cb895ca1edfb16d10b57917b266e335"),
+            ("tokenizer.json", 2104556,
+             "f922b1797f0c88e71addc8393787831f2477a4bd"),
+            ("tokenizer_config.json", 3658,
+             "d45192775d58298087a1fedf5967fe5b63b091ab"),
+            ("vocab.json", 800662, "0ad5ecc2035b7031b88afb544ee95e2d49baa484"),
+            ("model.safetensors", 3422777952,
+             "1193528982f4ac0c0b707ce36fd7dc03a0ef6f3e1a432deb886dce2e90c300c0"),
+        ),
+    },
 }
 DATASETS = {
     "example-music": {
-        "longest": 224,  # tokens in its longest example, once padded
+        "longest": 288,  # tokens in its longest example, once padded, for any model here
         "name": "MusicCaps", "licence": "CC BY-SA 4.0, by Google",
         "folder": "musiccaps",
         "url": f"{_SITE}/datasets/google/MusicCaps/resolve/"
@@ -130,13 +218,20 @@ EXAMPLES = {"example-music": music_examples}
 
 
 def main() -> int:
-    todo = missing(*MODELS.values(), *DATASETS.values())
+    names = [name for name in sys.argv[1:] if not name.startswith("-")]
+    unknown = [name for name in names if name not in MODELS and name != "all"]
+    if unknown:
+        print(f"Unknown: {', '.join(unknown)}. Choose from {', '.join(MODELS)} or all.")
+        return 2
+    chosen = (list(MODELS) if "all" in names else names) or [next(iter(MODELS))]
+    sources = [*(MODELS[name] for name in dict.fromkeys(chosen)), *DATASETS.values()]
+    todo = missing(*sources)
     if not todo:
         print("Everything is already here.")
         return 0
     print(f"This downloads {sum(row[2] for row in todo) / 1e6:,.0f} MB from "
           f"huggingface.co to {root()}:")
-    for source in (*MODELS.values(), *DATASETS.values()):
+    for source in sources:
         size = sum(row[2] for row in todo if row[0] is source)
         if size:
             print(f"  {source['name']}: {size / 1e6:,.0f} MB, {source['licence']}")

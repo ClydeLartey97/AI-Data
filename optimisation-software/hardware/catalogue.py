@@ -194,11 +194,15 @@ _DEVICES = [
        "Apple gives GPU compute only as over four times the M4 Pro, so the peak is "
        "four times the M4 Pro figure here. Power is the M4 Pro estimate, not a "
        "measurement.", Provenance.ESTIMATED),
-    _d("m5-max", "M5 Max", _APPLE, "SoC", 73.6, 128, 614, 90, 5, UNI, 0.23,
-       "LPDDR5X", "Workstation", "Apple M5 Pro and M5 Max announcement (memory and bandwidth)",
+    _d("m5-max", "M5 Max (40-core GPU)", _APPLE, "SoC", 73.6, 128, 614, 90, 5, UNI, 0.23,
+       "LPDDR5X", "Workstation", "Apple MacBook Pro specifications (memory and bandwidth)",
        "Apple gives GPU compute only as over four times the M4 Max, so the peak is "
        "four times the M4 Max figure here. Power is the M4 Max estimate, not a "
        "measurement.", Provenance.ESTIMATED),
+    _d("m5-max-32", "M5 Max (32-core GPU)", _APPLE, "SoC", 58.9, 36, 460, 72, 5, UNI, 0.23,
+       "LPDDR5X", "Workstation", "Apple MacBook Pro specifications (memory and bandwidth)",
+       "Sold with 36 GB only. Peak and power are 32/40 of the 40-core figures here, "
+       "which are estimates.", Provenance.ESTIMATED),
 
     # ---- CPUs -------------------------------------------------------------
     # Much slower for this work, but they have plenty of memory.

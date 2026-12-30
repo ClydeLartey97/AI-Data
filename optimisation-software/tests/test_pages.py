@@ -427,30 +427,44 @@ def test_site_declaration_page_renders_with_no_leftover_tokens():
     assert "__THEME" not in page
     assert "facility-energy-v1" in page
     assert 'id="plants"' in page
-    for token in ('id="hardware"', "Connected hardware", "Measured workload profiles",
+    for token in ('id="hardware"', "Connected hardware", "Measured speeds",
                   "/api/v1/scan", "/api/v1/evidence/probe", "Runs recorded",
                   "Runner ready", "Test this Mac"):
         assert token in page
     assert "__FLEET" not in page
 
 
-def test_every_page_reserves_space_for_the_appearance_control():
-    """The fixed appearance button sits over the right end of the top bar.
-
-    The shared top bar keeps 84px clear on the right so the last nav links
-    are never hidden under it.
-    """
-    from app import decisions, site
+def test_the_top_bar_reserves_space_for_the_appearance_control():
+    """The appearance button sits over the right end of the bar, so the bar
+    keeps that end clear."""
     from app.theme import THEME_CSS
-    assert "padding:0 84px 0 max(32px," in THEME_CSS
-    for page in (decisions.render(), site.render()):
-        assert '<header class="top-bar">' in page
+    assert "padding:0 calc(var(--edge) + 38px) 0 var(--edge)" in THEME_CSS
+    assert ".theme-control{position:fixed;right:calc(var(--edge) - 9px)" in THEME_CSS
+
+
+def test_lists_opened_from_a_sentence_are_normal_size():
+    from app.theme import THEME_CSS
+    assert ".ask .gap select :is(option,optgroup){font-size:14.5px" in THEME_CSS
+
+
+def test_every_page_has_the_grouped_menu():
+    from app.theme import product_nav
+    nav = product_nav("plan")
+    assert re.findall(r"<span>([^<]+)</span>", nav) == ["Run", "Compare", "Set up"]
+    assert nav.count("<a ") == 8 and nav.count('aria-current="page"') == 1
+
+
+def test_the_page_for_missing_market_data_looks_like_the_rest():
+    from app.serve import _error_page
+    page = _error_page("<b>timed out</b>")
+    assert page.count('<header class="top-bar">') == 1
+    assert "&lt;b&gt;timed out" in page and "Try again" in page
 
 
 def test_every_page_template_uses_the_shared_top_bar():
     from app import template
     for name in ("dashboard", "planner", "simulator", "workloads", "site", "decisions",
-                 "control", "components"):
+                 "control", "components", "error"):
         page = template.load(f"{name}.html")
         assert page.count('<header class="top-bar">') == 1, name
         assert "product-name" not in page, name

@@ -4,77 +4,56 @@
 <title>Control · Optimisation Software</title>
 __THEME_BOOTSTRAP__
 <style>
-*{box-sizing:border-box}body{margin:0;color:var(--text)}
-table{width:100%;border-collapse:collapse;text-align:left}
 __THEME_CSS__
-:root{--g1:#257de0;--g2:#f47230;--g3:#00b894;--g4:#f2a600;--g5:#d9d7d0}
-@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--g1:#338ced;--g2:#e76624;--g3:#00a888;--g4:#d28e05;--g5:#3b3a36}}
-:root[data-theme="dark"]{--g1:#338ced;--g2:#e76624;--g3:#00a888;--g4:#d28e05;--g5:#3b3a36}
-[hidden]{display:none!important}
-.lede{font-size:21px;line-height:1.42;letter-spacing:-.015em;max-width:44em;margin:0 0 26px}
-.lede b{font-weight:700}
-.row{display:flex;flex-wrap:wrap;gap:12px 14px;align-items:flex-end}
-.row label{display:flex;flex-direction:column;gap:5px}
-.row select,.row input{min-width:112px}
-.plot{position:relative;margin-top:22px}
-.plot svg{display:block;width:100%;height:340px;overflow:visible}
-.plot text{fill:var(--text-2);font-size:12px}
-.plot .grid{stroke:var(--sep)}
-.plot .area{stroke:var(--bg);stroke-width:1}
-.plot .single{fill-opacity:.16;stroke:var(--g1);stroke-width:1.5}
+/* Each kind of job has a colour, in the order of the key. */
+:root{--g1:var(--k1);--g2:var(--k2);--g3:var(--k3);--g4:var(--k4);--g5:var(--k5)}
+.view{margin-bottom:22px}
+.plot{position:relative;margin-top:14px}
+.plot svg{display:block;width:100%;height:320px;overflow:visible}
+.plot text{fill:var(--text-2);font-size:12.5px}
+.plot .grid{stroke:var(--rule)}
+.plot .area{stroke:var(--sheet);stroke-width:1}
+.plot .single{fill-opacity:.2;stroke:var(--s2);stroke-width:1.5}
 .plot .limit{fill:none;stroke:var(--text);stroke-width:2}
-.plot .limit-name{fill:var(--text);font-weight:700}
-.plot .cut{fill:var(--text);opacity:.055}
+.plot .limit-name{fill:var(--text);font-weight:650}
+.plot .cut{fill:var(--text);opacity:.06}
 .plot .cursor{stroke:var(--text-2);stroke-width:1}
-.key{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:12.5px;color:var(--text-2)}
-.key i,.tip i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:7px}
-.tip{position:absolute;top:0;pointer-events:none;background:var(--bg);border:1px solid var(--sep);border-radius:8px;padding:10px 12px;
-font-size:12.5px;min-width:196px;box-shadow:0 6px 24px rgba(0,0,0,.12)}
-.tip strong{display:block;margin-bottom:5px}.tip div{display:flex;justify-content:space-between;gap:18px;line-height:1.65}
-.tip div span:last-child{font-variant-numeric:tabular-nums}
-.tip .sum{border-top:1px solid var(--sep);margin-top:5px;padding-top:4px;font-weight:700}
-.head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px 32px;flex-wrap:wrap}
-.log td:first-child,.log th:first-child{width:76px;font-variant-numeric:tabular-nums;color:var(--text-2)}
-.log td:last-child{color:var(--text-2)}
-.log-more{margin-top:16px}
+.chart-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px 24px;margin-top:32px}
+.tip{top:0;min-width:200px}.tip i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:8px;box-shadow:0 0 0 1px var(--bg)}
+.tip strong{display:block;margin-bottom:4px}.tip div{display:flex;justify-content:space-between;gap:18px;line-height:1.65}
+.tip .sum{border-top:1px solid color-mix(in srgb,var(--bg) 30%,transparent);margin-top:5px;padding-top:4px;font-weight:650}.tip .sum span{opacity:1}
+.row{display:flex;flex-wrap:wrap;gap:12px 14px;align-items:flex-end}.row label{display:flex;flex-direction:column;gap:5px}
+.log td:first-child,.log th:first-child{width:76px}.log td:last-child{color:var(--text-2)}.log-more{margin-top:14px}
 td.num,th.num{text-align:right}
-.sub{color:var(--text-2)}
-.ask{border:1px solid var(--text);border-radius:8px;padding:20px 22px;margin:0 0 30px}
-.ask .head{align-items:center}.ask h2{font-size:17px;margin:0}
-.ask table{margin-top:10px}.ask tr:last-child td{border-bottom:0}
-.steps{list-style:none;margin:22px 0 0;padding:0;max-width:860px}
-.steps li{padding:18px 0;border-top:1px solid var(--sep)}
-.steps b{display:block;margin-bottom:3px}.steps p{margin:0 0 10px;color:var(--text-2)}
-pre{margin:0;padding:12px 14px;border-radius:6px;background:var(--card);overflow-x:auto;font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace}
-.scroll{overflow-x:auto}
-@media(max-width:650px){.lede{font-size:18px}.plot svg{height:260px}.log td:last-child,.log th:last-child{display:none}}
+.approvals{margin-bottom:16px}.approvals .head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 32px;margin-bottom:10px}
+.steps{list-style:none;margin:20px 0 0;padding:0;max-width:860px}.steps li{padding:18px 0;border-top:1px solid var(--rule)}
+.steps b{display:block;margin-bottom:3px;font-weight:600}.steps p{margin:0 0 10px;color:var(--text-2)}
+@media(max-width:860px){.plot svg{height:260px}.log :is(td,th):last-child{display:none}}
 </style></head><body>__THEME_CONTROL__
 <header class="top-bar"><span class="top-bar-name">Optimisation Software</span>__PRODUCT_NAV__</header>
 <main>
-<header class="page-head"><div><h1>Control</h1>
-<p id="intro">Keeps a cluster under its power limit by choosing what runs and how fast.</p></div>
-<div class="seg" role="group" aria-label="What to show"><button type="button" data-view="example" aria-pressed="false">Example day</button><button type="button" data-view="cluster" aria-pressed="false">Your cluster</button></div></header>
+<header class="ask"><div class="seg view" role="group" aria-label="What to show"><button type="button" data-view="example" aria-pressed="false">Example day</button><button type="button" data-view="cluster" aria-pressed="false">Your cluster</button></div>
+<h1 id="askExample">Cut power by <span class="gap"><select id="cut" aria-label="Power cut"><option value="0">nothing</option><option value="15">15%</option><option value="30" selected>30%</option><option value="45">45%</option><option value="60">60%</option></select></span> from <span class="gap"><select id="from" aria-label="Starts at"></select></span> for <span class="gap"><select id="hours" aria-label="How long it lasts"><option value="1">1 hour</option><option value="2">2 hours</option><option value="3" selected>3 hours</option><option value="6">6 hours</option></select></span></h1>
+<h1 class="plain" id="askCluster" hidden>Your cluster</h1>
+<p id="intro">Keeps a cluster under its power limit by choosing what runs and how fast.</p></header>
 
 <div id="example" hidden>
-<section class="card">
-<p class="lede" id="lede">Working out the example day…</p>
-<div class="head"><div class="row">
-<label for="cut">Power cut<select id="cut"><option value="0">None</option><option value="15">15%</option><option value="30" selected>30%</option><option value="45">45%</option><option value="60">60%</option></select></label>
-<label for="from">Starts<select id="from"></select></label>
-<label for="hours">Lasts<select id="hours"><option value="1">1 hour</option><option value="2">2 hours</option><option value="3" selected>3 hours</option><option value="6">6 hours</option></select></label>
-</div><div class="key" id="exampleKey"></div></div>
+<section class="sheet" aria-label="Example day">
+<div class="answer"><div class="answer-lead"><strong id="ledeTitle">Working it out…</strong><span id="lede">Running the example day</span></div><div class="facts" id="exampleFacts"></div></div>
+<div class="chart-head"><h2>Power by type of job</h2><div class="key" id="exampleKey"></div></div>
 <div class="plot" id="examplePlot"></div>
-<div class="tiles" id="exampleTiles"></div>
 </section>
-<section class="card"><h2 id="logTitle">What it did</h2><p class="note" id="logNote"></p>
-<div class="scroll"><table class="log"><thead><tr><th>Time</th><th>Job</th><th>Change</th><th>Why</th></tr></thead><tbody id="exampleLog"></tbody></table></div>
-<button type="button" class="log-more" id="exampleMore" hidden>Show all</button>
+<section class="folds">
+<details class="fold"><summary><b id="logTitle">What it did</b><span id="logNote">Every change the controller made, with its reason</span></summary><div class="inside">
+<div class="table-wrap"><table class="log"><thead><tr><th>Time</th><th>Job</th><th>Change</th><th>Why</th></tr></thead><tbody id="exampleLog"></tbody></table></div>
+<button type="button" class="log-more" id="exampleMore" hidden>Show all</button></div></details>
+<details class="fold"><summary><b>The whole day</b><span id="sumDay">Work done and the highest power</span></summary><div class="inside"><div class="tiles" id="exampleTiles"></div></div></details>
+<details class="fold"><summary><b>About this example</b><span>A made-up cluster of 64 accelerators with a 72 kW limit</span></summary><div class="inside"><p class="note">It runs the same controller as a real one. How much a power limit slows a job is estimated from published studies.</p></div></details>
 </section>
-<p class="foot">A made-up cluster of 64 accelerators with a 72 kW limit. It runs the same controller as a real one. How much a power limit slows a job is estimated from published studies.</p>
 </div>
 
 <div id="cluster" hidden>
-<section class="card" id="setup" hidden><h2>Connect a cluster</h2>
+<section class="sheet" id="setup" hidden><h2>Connect a cluster</h2>
 <p class="note">Run the controller on a machine that can already use Slurm or kubectl. It starts in watch mode, which changes nothing.</p>
 <ol class="steps">
 <li><b>Write the settings</b><p>Then set your power limit and what one accelerator draws.</p><pre>python -m control.run --example-config &gt; data/control.json</pre></li>
@@ -83,21 +62,21 @@ pre{margin:0;padding:12px 14px;border-radius:6px;background:var(--card);overflow
 </ol></section>
 <div id="live" hidden>
 <div class="warn" id="problem" hidden></div>
-<div class="ask" id="ask" hidden><div class="head"><h2 id="askTitle"></h2><div class="row"><button type="button" id="refuse">Refuse</button><button type="button" class="primary" id="approve">Approve all</button></div></div>
-<table class="log"><tbody id="askRows"></tbody></table></div>
-<section class="card"><p class="lede" id="liveLede"></p><div class="tiles" id="liveTiles"></div><div class="plot" id="livePlot"></div></section>
-<section class="card"><h2>Lower the power limit</h2><p class="note" id="limitNote"></p>
+<section class="sheet approvals" id="ask" hidden><div class="head"><h2 id="askTitle"></h2><div class="actions"><button type="button" id="refuse">Refuse</button><button type="button" class="primary" id="approve">Approve all</button></div></div>
+<div class="table-wrap"><table class="log"><tbody id="askRows"></tbody></table></div></section>
+<section class="sheet" aria-label="Power now"><div class="answer"><div class="answer-lead"><strong id="liveTitle"></strong><span id="liveLede"></span></div><div class="facts" id="liveTiles"></div></div><div class="chart-head"><h2>Power over the last day</h2></div><div class="plot" id="livePlot"></div></section>
+<section class="folds">
+<details class="fold"><summary><b>Lower the power limit</b><span id="limitNote"></span></summary><div class="inside">
 <form class="row" id="limitForm"><label for="limitKw">New limit, kW<input id="limitKw" type="number" min="0" step="any" required></label>
 <label for="limitHours">For<select id="limitHours"><option value="1">1 hour</option><option value="2">2 hours</option><option value="4">4 hours</option><option value="12">12 hours</option><option value="24">24 hours</option></select></label>
 <button type="submit">Lower the limit</button><span class="sub" id="limitStatus" role="status"></span></form>
-<table id="limitTable" hidden><tbody id="limitRows"></tbody></table></section>
-<nav class="tabs" aria-label="Details"><button type="button" class="on" data-tab="jobsPanel">Jobs</button><button type="button" data-tab="logPanel">Changes</button></nav>
-<div class="tab-panel on" id="jobsPanel"><section class="card"><div class="scroll"><table><thead><tr><th>Job</th><th>State</th><th class="num">Accelerators</th><th class="num">Power</th><th>Note</th></tr></thead><tbody id="jobRows"></tbody></table></div></section></div>
-<div class="tab-panel" id="logPanel"><section class="card"><div class="scroll"><table class="log"><thead><tr><th>Time</th><th>Job</th><th>Change</th><th>Why</th></tr></thead><tbody id="liveLog"></tbody></table></div></section></div>
-</div></div>
+<table id="limitTable" hidden><tbody id="limitRows"></tbody></table></div></details>
+<details class="fold" id="jobsPanel"><summary><b>Jobs</b><span id="sumJobs"></span></summary><div class="inside"><div class="table-wrap"><table><thead><tr><th>Job</th><th>State</th><th class="num">Accelerators</th><th class="num">Power</th><th>Note</th></tr></thead><tbody id="jobRows"></tbody></table></div></div></details>
+<details class="fold" id="logPanel"><summary><b>Changes</b><span>What the controller did, and why</span></summary><div class="inside"><div class="table-wrap"><table class="log"><thead><tr><th>Time</th><th>Job</th><th>Change</th><th>Why</th></tr></thead><tbody id="liveLog"></tbody></table></div></div></details>
+</section></div></div>
 </main>
 <script>
-var el=function(id){return document.getElementById(id)},COLORS=["--g4","--g3","--g2","--g1","--g5"];
+var el=function(id){return document.getElementById(id)},COLORS=["--g1","--g2","--g3","--g4","--g5"];
 function esc(v){return String(v==null?"":v).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
 function nf(v,d){return Number(v).toLocaleString("en-GB",{minimumFractionDigits:d||0,maximumFractionDigits:d||0})}
 function clock(h){h=((h%24)+24)%24;var m=Math.round(h*60);return String(Math.floor(m/60)%24).padStart(2,"0")+":"+String(m%60).padStart(2,"0")}
@@ -148,16 +127,18 @@ for(var h=0;h<=23;h++)el("from").insertAdjacentHTML("beforeend",'<option value="
 async function loadExample(){var mine=++request;
 try{var response=await fetch("/api/v1/control/example?cut="+el("cut").value+"&from="+el("from").value+"&hours="+el("hours").value),data=await response.json();
 if(mine!==request)return;if(!response.ok)throw new Error(data.error);day=data;showAll=false;renderExample()}
-catch(error){if(mine===request)el("lede").textContent="The example could not be worked out: "+error.message}}
+catch(error){if(mine!==request)return;el("ledeTitle").textContent="No answer";el("lede").textContent="The example could not be worked out: "+error.message;el("exampleFacts").replaceChildren();el("examplePlot").replaceChildren();day=null}}
 function renderExample(){var d=day,cut=d.cut,has=cut.percent>0,end=Math.min(24,cut.from+cut.hours),s=d.summary;
 var inside=d.log.filter(function(r){return has&&r.hour>=cut.from-1e-6&&r.hour<cut.from+.05}),paused=inside.filter(function(r){return r.kind==="pause"}).length,slowed=inside.filter(function(r){return r.kind==="slow"}).length;
 var before=d.points.filter(function(p){return p.hour<cut.from-1e-6}).pop(),cutLimit=d.limit_kw*(1-cut.percent/100);
 var acted=[paused&&count(paused,"job")+" paused",slowed&&slowed+" slowed down"].filter(Boolean).join(" and ");
-el("lede").innerHTML=!has?"With no power cut, the site stays under <b>"+nf(d.limit_kw)+" kW</b> all day and finishes <b>"+count(s.jobs_finished,"job")+"</b>.":
-"At "+clock(cut.from)+" the grid asks for "+nf(cut.percent)+"% less power. "+(s.steps_over_limit?"The site cannot get all the way under the new limit, because some running jobs cannot be stopped.":"The site stays under <b>"+nf(cutLimit,1)+" kW</b> until "+clock(end)+".")+" "+
+var over=has&&s.steps_over_limit;el("ledeTitle").textContent=over?"Cannot reach "+nf(cutLimit,1)+" kW":"Stays under "+(has?nf(cutLimit,1):nf(d.limit_kw))+" kW";
+el("lede").textContent=!has?"No power cut, so the usual limit applies all day.":(over?"Some running jobs cannot be stopped. ":"The site stays under the lower limit until "+clock(end)+". ")+
 (acted?acted.charAt(0).toUpperCase()+acted.slice(1)+". Paused jobs start again from their last checkpoint.":"There was already enough room, so nothing had to stop.");
 var names=Object.keys(d.points[0].groups);
-el("exampleKey").innerHTML=names.map(function(n,i){return '<span><i style="background:var('+COLORS[i]+')"></i>'+esc(n)+'</span>'}).join("");
+el("exampleKey").innerHTML=names.map(function(n,i){return '<span><i style="background:var('+COLORS[i]+')"></i>'+esc(n)+'</span>'}).reverse().join("");
+el("exampleFacts").innerHTML=tile("Jobs finished",s.jobs_finished,"of "+s.jobs_sent+" sent in")+(has?tile("Highest in the cut",nf(s.peak_kw_in_cut,1)+" kW","limit "+nf(cutLimit,1)+" kW"):tile("Highest power",nf(s.peak_kw,1)+" kW","limit "+nf(d.limit_kw)+" kW"))+tile("Over the limit",s.steps_over_limit?nf(s.steps_over_limit*5)+" min":"Never",s.steps_over_limit?"nothing left that could stop":"in 24 hours");
+el("sumDay").textContent=nf(s.work_gpu_hours)+" accelerator hours of work, "+nf(s.peak_kw,1)+" kW at most";
 draw(el("examplePlot"),d.points.map(function(p){return {x:p.hour,label:clock(p.hour),limit:p.limit_kw,layers:names.map(function(n){return {name:n,value:p.groups[n]}}),
 extra:[["Running",p.running],["Slowed",p.slowed],["Waiting",p.waiting]]}}),{x1:24,width:1/12,title:"Site power by type of job through the day, against the power limit",
 cut:has?[cut.from,end]:null,ticks:[0,4,8,12,16,20,24].map(function(t){return {x:t,label:t===24?"24:00":clock(t)}})});
@@ -165,7 +146,7 @@ el("exampleTiles").innerHTML=tile("Jobs finished",s.jobs_finished,"of "+s.jobs_s
 tile("Highest power",nf(s.peak_kw,1)+" kW","limit "+nf(d.limit_kw)+" kW")+(has?tile("Highest in the cut",nf(s.peak_kw_in_cut,1)+" kW","limit "+nf(cutLimit,1)+" kW"):"")+
 tile("Time over the limit",s.steps_over_limit?nf(s.steps_over_limit*5)+" min":"None",s.steps_over_limit?"nothing left that could stop":"in 24 hours");
 var rows=has&&!showAll?d.log.filter(function(r){return r.hour>=cut.from-1e-6&&r.hour<=end+.5}):d.log,limit=showAll?rows.length:12;
-el("logTitle").textContent=has&&!showAll?"What it did in the cut":"What it did";el("logNote").textContent="Every change the controller made, with its reason.";
+el("logTitle").textContent=has&&!showAll?"What it did in the cut":"What it did";el("logNote").textContent=count(d.log.length,"change")+" in the day, each with its reason";
 el("exampleLog").innerHTML=rows.slice(0,limit).map(function(r){return "<tr><td>"+clock(r.hour)+"</td><td>"+esc(r.job)+"</td><td>"+esc(change(r))+"</td><td>"+esc(why(r))+"</td></tr>"}).join("")||'<tr><td colspan="4" class="sub">No changes were needed.</td></tr>';
 el("exampleMore").hidden=showAll||d.log.length<=Math.min(rows.length,limit);el("exampleMore").textContent="Show all "+d.log.length+" changes"}
 ["cut","from","hours"].forEach(function(id){el(id).addEventListener("change",loadExample)});
@@ -182,13 +163,13 @@ var problems=[!live.running&&"The controller last reported at "+time(s.updated)+
 el("problem").hidden=!problems.length;el("problem").innerHTML=problems.map(esc).join("<br>");
 var mode={watch:"Watching only. It records what it would do and changes nothing.",approve:"Changes wait for your approval.",auto:"Acting on its own."}[s.mode]||"";
 var running=jobs.filter(function(j){return j.running}).length,total=s.job_count||jobs.length;
-el("liveLede").innerHTML="<b>"+esc(s.cluster)+"</b> is using <b>"+nf(s.power_kw,1)+" kW</b>"+(s.limit_kw!=null?" of its "+nf(s.limit_kw,1)+" kW limit":"")+". "+mode;
-el("liveTiles").innerHTML=tile("Power",nf(s.power_kw,1)+" kW",s.power_metered?"from the meter":"estimated from running jobs")+tile("Accelerators busy",s.gpus_busy+" of "+s.gpus,"")+
+el("askCluster").textContent=s.cluster;el("liveTitle").textContent=nf(s.power_kw,1)+" kW";el("liveLede").textContent=(s.limit_kw!=null?"of a "+nf(s.limit_kw,1)+" kW limit. ":"No limit is set. ")+mode;el("sumJobs").textContent=running+" running, "+(total-running)+" waiting";
+el("liveTiles").innerHTML=tile("Accelerators busy",s.gpus_busy+" of "+s.gpus,s.power_metered?"power from the meter":"power estimated from jobs")+
 tile("Jobs",running+" running",(total-running)+" waiting")+(s.price!=null?tile("Price now",money+nf(s.price,2),"per MWh"):"")+tile("Updated",time(s.updated),"");
 var day0=Date.parse(live.now)-864e5,points=(live.samples||[]).map(function(p){return {x:(Date.parse(p.at)-day0)/36e5,label:time(p.at),limit:p.limit_kw,layers:[{name:"Power",value:p.power_kw}],extra:[["Running",p.running],["Waiting",p.waiting]]}});
 var ticks=[],first=new Date(day0);first.setMinutes(0,0,0);for(var i=0;i<=25;i++){var t=new Date(+first+i*36e5);if(t.getHours()%4===0)ticks.push({x:(+t-day0)/36e5,label:time(t)})}
 if(points.length>1&&points[points.length-1].x-points[0].x<4){ticks=[points[0],points[points.length-1]].map(function(p){return {x:p.x,label:p.label}})}
-draw(el("livePlot"),points,{colors:["--g1"],title:"Site power against the limit over the last day",ticks:ticks,width:.02});
+draw(el("livePlot"),points,{colors:["--s2"],title:"Site power against the limit over the last day",ticks:ticks,width:.02});
 var ask=live.waiting||[];el("ask").hidden=!ask.length;el("askTitle").textContent=count(ask.length,"change")+" waiting for you";
 el("askRows").innerHTML=ask.slice(0,20).map(function(r){return "<tr><td>"+time(r.at)+"</td><td>"+jobLabel(r.job_id,names)+"</td><td>"+esc(proposal(r))+"</td><td>"+esc(why(r))+"</td></tr>"}).join("");
 el("limitNote").textContent=s.usual_limit_kw!=null?"The usual limit is "+nf(s.usual_limit_kw,1)+" kW. A lower one takes effect on the next pass and ends by itself.":"There is no usual limit in the settings. One set here ends by itself.";
@@ -204,7 +185,7 @@ send("limit",{limit_kw:kw,hours:hours}).then(function(){note.textContent="Set. I
 el("limitRows").addEventListener("click",function(e){var id=e.target.dataset.cancel;if(id)send("limit/cancel",{id:+id}).catch(function(error){el("limitStatus").textContent=error.message})});
 
 function view(name){document.querySelectorAll("[data-view]").forEach(function(b){var on=b.dataset.view===name;b.classList.toggle("on",on);b.setAttribute("aria-pressed",String(on))});
-el("example").hidden=name!=="example";el("cluster").hidden=name!=="cluster";history.replaceState(null,"","?view="+name);clearInterval(timer);
+el("example").hidden=el("askExample").hidden=name!=="example";el("askCluster").hidden=name!=="cluster";el("cluster").hidden=name!=="cluster";history.replaceState(null,"","?view="+name);clearInterval(timer);
 if(name==="example"){if(day)renderExample();else loadExample()}else{loadCluster();timer=setInterval(function(){if(!document.hidden)loadCluster()},15000)}}
 document.querySelectorAll("[data-view]").forEach(function(b){b.addEventListener("click",function(){view(b.dataset.view)})});
 var resizing;addEventListener("resize",function(){clearTimeout(resizing);resizing=setTimeout(function(){if(!el("example").hidden&&day)renderExample();else if(live&&live.connected&&!el("cluster").hidden)renderCluster()},120)});

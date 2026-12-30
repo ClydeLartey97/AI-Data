@@ -40,7 +40,7 @@ GB prices go below zero when there is more wind and sun than demand. Those half-
 
 These savings are for hardware that would otherwise sit idle. When the hardware's time has a cost, waiting and slowing down cost money too. At £5 an hour for each 100 kW of hardware, roughly 5p to 8p for each data-centre GPU, the total saved falls to 3.5% for training, 9.4% for inference and 4.9% for data processing (`--hourly 5`). At £2 a GPU hour the best plan is to run at once at full power. Give a device its cost of an hour on Components and Overview counts it, so a plan is not chosen if it costs more in total than running now.
 
-Training runs in a fixed order, so its sections cannot be rearranged. Overview recommends keeping it running and changing only its power, and shows the saving next to the extra time for both ways. On a sample of 857 days across ten years of GB prices (January 2017 to December 2026):
+Training runs in a fixed order, so its sections cannot be rearranged. Overview starts with keeping it running and changing only its power. It shows that next to waiting for cheap hours and running up to a price you set, each with its saving, run time and finish time. On a sample of 857 days across ten years of GB prices (January 2017 to December 2026):
 
 | 8-hour job, 24 hours to finish | Never pauses | Runs for | May wait and pause | Runs for |
 |---|---|---|---|---|
@@ -119,22 +119,39 @@ Earlier versions of this page said 2.48 million GPU-hours and 90.9%. That was wr
 
 ### Hardware
 
-An Apple M2 was measured over three validated runs: 2,583 GFLOP/s dense fp16 GEMM and 75.7 GB/s streaming read, 0.3% spread. That is 89.7% of its published compute peak and 75.7% of its published memory bandwidth. The raw runs are in `benchmarks/data/m2_baseline_runs.json` and the medians are in `hardware/derive.py`. A 48-core M1 Ultra was measured in December 2026: 11,292 GFLOP/s fp16 GEMM over three runs, 0.5% spread, within 11% of what was projected from the M2. Its bandwidth reading is not used, because the test was too short for that chip. A 10-core M5 was measured the same month: 13,251 GFLOP/s fp16 GEMM and 110.8 GB/s over three runs, 0.2% spread. It held 13,284 GFLOP/s over 15 minutes at full load, drawing 25.9 W. The raw runs are in `benchmarks/data/m5_baseline_runs.json`. That power is Apple's own estimate for the chip and leaves out memory, the screen and charger losses. These are hardware limits, not workload profiles. No real workload has been profiled yet.
+An Apple M2 was measured over three validated runs: 2,583 GFLOP/s dense fp16 GEMM and 75.7 GB/s streaming read, 0.3% spread. That is 89.7% of its published compute peak and 75.7% of its published memory bandwidth. The raw runs are in `benchmarks/data/m2_baseline_runs.json` and the medians are in `hardware/derive.py`. A 48-core M1 Ultra was measured in December 2026: 11,292 GFLOP/s fp16 GEMM over three runs, 0.5% spread, within 11% of what was projected from the M2. Its bandwidth reading is not used, because the test was too short for that chip. A 10-core M5 was measured the same month: 13,251 GFLOP/s fp16 GEMM and 110.8 GB/s over three runs, 0.2% spread. It held 13,284 GFLOP/s over 15 minutes at full load, drawing 25.9 W. The raw runs are in `benchmarks/data/m5_baseline_runs.json`. That power is Apple's own estimate for the chip and leaves out memory, the screen and charger losses. These are hardware limits, not workload profiles.
 
 A transformer's prefill speed is limited by compute and its decode speed by memory bandwidth, so these two numbers are enough for a first estimate. The decode formula was checked against published MLPerf results and reproduces H200, H100, B200 and MI300X per-accelerator throughput at implied batch sizes of 63, 81, 54 and 37. On the M5, a 1.7-billion-parameter model at 4 bits wrote 99 to 120 tokens a second. The measured bandwidth divided by the model's size (about 0.97 GB) gives 114.
 
+### Training on an Apple M5
+
+Five open models were fine-tuned with LoRA on the 16 GB M5 on 29 December 2026, using the MusicCaps text (5,521 examples), with nothing else running:
+
+| Model | Passes, batch size | Time | Estimated now | Speed | Electricity | For a million tokens | Average power |
+|---|---|---|---|---|---|---|---|
+| SmolLM2 360M | 2, 8 | 10.7 min | 10.9 min | 1,675 tokens/s | 2.02 Wh | 1.80 Wh | 11.3 W |
+| Qwen2.5 0.5B | 3, 8 | 17.6 min | 17.0 min | 1,502 tokens/s | 3.54 Wh | 2.16 Wh | 12.1 W |
+| Qwen3 0.6B | 2, 8 | 13.1 min | 13.7 min | 1,340 tokens/s | 2.74 Wh | 2.51 Wh | 12.5 W |
+| TinyLlama 1.1B | 2, 8 | 20.4 min | 19.9 min | 1,011 tokens/s | 5.04 Wh | 3.94 Wh | 14.8 W |
+| SmolLM2 1.7B | 2, 4 | 30.1 min | 29.1 min | 598 tokens/s | not measured | not measured | not measured |
+| SmolLM2 1.7B | 2, 2 | 33.0 min | 29.1 min | 546 tokens/s | 8.33 Wh | 7.45 Wh | 15.2 W |
+
+The estimates were set from these runs, so this shows how well one formula fits all five, not how well it would do on a new model. Predicting each model from the other four in short tests was within 14% on time. Batch size is not in the estimate, which is why the last row is 12% out. Electricity is the GPU of the whole Mac and the CPU of the training program, without memory, storage or the power supply.
+
 ## Pages
 
-Seven local pages and a versioned JSON API:
+Eight local pages and a versioned JSON API. The links are along the top, in three groups: run, compare and set up. Most pages open with one sentence to fill in and give one answer. The workings are in rows under it that open when clicked, and each row shows its current value when closed. On price charts, blue is the cheapest third of half-hours and orange the most expensive third.
 
-- **Overview** (`/`): plans by itself when it opens and after every change. Shows the power and time chosen for each section, what that saves, and one row per job. A slider sets how many sections each job is cut into, up to a limit worked out from the job. Edit a row to change its stage, runtime, power, deadline or whether it must run; other settings are under Advanced. A job that cannot run as set shows the reason on its row. Save to History stores the result.
+- **Find a tool**: the button at the top right, or the `/` key, lists every tool with a line on what it does. On a phone it is the Menu button.
+- **Lists**: long ones have a search box that allows for typing mistakes. Token counts and deadlines can be typed, for example `1.5b` or `100 minutes`.
+- **Overview** (`/`): the first time, asks for a model setup, some data and a device, says how long the job takes, and offers an example. After that it plans by itself when it opens and after every change. With one job it shows the ways to run it side by side, each with its saving, run time and finish time, and you pick one. One of them takes your own price limit: the job runs at or below it and is idle above. If the limit leaves too few hours before the deadline, it says how far it was raised. With several it shows what the plan saves and when it finishes. Below that are the cost and carbon, then the price chart with each job under it, then one row per job. A run in progress is shown first. The rows under Workings hold how each job saves, the comparison with running now, the limits, each section and the energy sources. A slider sets how many sections each job is cut into, up to a limit worked out from the job. A job that cannot run as set shows the reason on its row. Save to History stores the result.
 - **Control** (`/control`): keeps a cluster under its power limit. Shows power against the limit, changes waiting for approval and every change made. The example day shows a grid power cut and needs no cluster. See [`docs/controller.md`](docs/controller.md).
-- **Plan work** (`/planner`): one job against every feasible hardware and half-hour, compared on cost, carbon and delay. The chosen plan can be saved.
-- **Components** (`/components`): save the three parts of a job: data, model setups and devices. Add a dataset by pasting a Hugging Face or GitHub link, or choose a file, and its size is counted for you. Pick one of each for a job on Overview. A small fine-tune can be run on a Mac from there, with its time and energy measured against the estimate.
-- **Hardware** (`/simulator`): shows runtime, memory, energy, cost and carbon for a model on each device in the catalogue. Model settings are shared with Plan work.
+- **History** (`/decisions`): finished training runs side by side, and saved schedules and plans, with forecast against actual for plans, and JSON export.
+- **Plan work** (`/planner`): the best device and start time for one job, out of every feasible hardware and half-hour, compared on cost, carbon and delay. When nothing fits, it says why and offers changes that would. The chosen plan can be saved.
+- **Hardware** (`/simulator`): runtime, memory, energy, cost and carbon for a model on one device, and the same model on every other device. If the model does not fit in memory, it shows the smallest number of devices that does.
 - **Energy** (`/grid`): price and carbon charts for any market and location.
+- **Components** (`/components`): save the three parts of a job: data, model setups and devices. Add a dataset by pasting a Hugging Face or GitHub link, or choose a file, and its size is counted for you. Pick one of each for a job on Overview. Five small open models can be fine-tuned on a Mac from there, with time and energy measured against the estimate.
 - **Site setup** (`/site`): location, market, facility, on-site generation and hardware. Once saved, every page uses this site. Until then the app uses an example site and says so.
-- **History** (`/decisions`): saved schedules and plans, with forecast against actual for plans, and JSON export.
 
 Everything runs locally and the server only listens on localhost.
 

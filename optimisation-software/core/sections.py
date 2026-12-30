@@ -59,6 +59,11 @@ power changes: more in cheap hours, less in expensive ones. It suits
 work whose sections have a fixed order, such as training, where there is
 nothing to move around. It takes longer than full power, within the deadline.
 
+With `price_limit` a job runs whenever the grid price is at or below the limit
+and is idle above it. It still pauses only where it can, and pays the restart
+time. The deadline comes first: if the limit leaves too few hours, the lowest
+limit that finishes in time is used instead.
+
 `section_count` sets how many sections a job is cut into, from 1 up to a
 limit worked out from the job (`section_limit`). Every change of power in the
 job's profile gets its own section, however small, down to one minute. Steady
@@ -242,6 +247,9 @@ class SplitSettings:
     power_adjustable: bool = True
     #: Start as soon as possible and never pause, so only power changes.
     keep_running: bool = False
+    #: Run as soon as possible while the grid price, per MWh, is at or below
+    #: this, and stay idle while it is above.
+    price_limit: float | None = None
 
     @property
     def can_move(self) -> bool:
@@ -267,6 +275,13 @@ class SplitSettings:
                 or not isinstance(self.stage_count, int)
                 or self.stage_count < 1):
             raise ValueError("stage_count must be a whole number of at least 1")
+        if self.price_limit is not None:
+            if (isinstance(self.price_limit, bool)
+                    or not isinstance(self.price_limit, (int, float))
+                    or not math.isfinite(self.price_limit)):
+                raise ValueError("price_limit must be a finite number")
+            if self.keep_running:
+                raise ValueError("price_limit and keep_running cannot both be set")
 
 
 def settings_for(workload_type: WorkloadType | str,
@@ -594,6 +609,9 @@ class SectionedJobPlan:
     mode_used: SplitMode
     method: str
     sections: list[PlacedSection]
+    #: The price the job stayed at or below. Above `settings.price_limit` when
+    #: the deadline needed more hours.
+    price_limit_used: float | None = None
 
     @property
     def start_time(self) -> datetime:
@@ -1113,11 +1131,13 @@ class _TickGrid:
 def _place_chain_at_levels(ticks: _TickGrid, sections: tuple[Section, ...],
                            levels: tuple[float, ...], restart_hours: float,
                            average_kw: float, time_rate: float = 0.0,
-                           begin: int | None = None
+                           begin: int | None = None,
+                           idle: np.ndarray | None = None
                            ) -> list[tuple[Section, _Window, bool]] | None:
     """`_place_chain` on the 15-second grid, with a power level chosen for
     every section too. With `begin`, the job starts at that tick and runs to
-    the end without a pause."""
+    the end without a pause. `idle` is a running total of what waiting costs,
+    for a job that should only wait at certain times."""
     size = ticks.size
     wait, waiting = (ticks.price(average_kw, restart_hours) if restart_hours > 0
                      else (0, np.zeros(size + 1)))
@@ -1131,8 +1151,9 @@ def _place_chain_at_levels(ticks: _TickGrid, sections: tuple[Section, ...],
         if best is not None:
             # Lowest score ending before each tick, for a pause. After a gap
             # in the grid data, ending right at the tick counts as well.
-            lowest = np.minimum.accumulate(best)
-            where = np.maximum.accumulate(np.where(best <= lowest, every, 0))
+            ended = best if idle is None else best - idle
+            lowest = np.minimum.accumulate(ended)
+            where = np.maximum.accumulate(np.where(ended <= lowest, every, 0))
             before = np.concatenate(([np.inf], lowest[:-1]))
             before_at = np.concatenate(([0], where[:-1]))
             before = np.where(gap, lowest, before)
@@ -1146,6 +1167,8 @@ def _place_chain_at_levels(ticks: _TickGrid, sections: tuple[Section, ...],
                 scores = scores + ticks.time_cost(time_rate, option.hours)
             if best is None and begin is not None:
                 scores = np.where(every == begin, scores, np.inf)
+            if best is None and idle is not None:
+                scores = scores + idle
             on = scores if best is None else np.where(gap, np.inf, best + scores)
             ends[2 * number, length:] = on[:size + 1 - length]
             used = wait + length
@@ -1156,7 +1179,8 @@ def _place_chain_at_levels(ticks: _TickGrid, sections: tuple[Section, ...],
             joined = np.append(ticks.block, -1)
             same = joined[:count] == joined[wait:wait + count]
             ends[2 * number + 1, used:] = np.where(
-                same, before[:count] + waiting[:count] + scores[wait:wait + count],
+                same, before[:count] + waiting[:count] + scores[wait:wait + count]
+                + (0.0 if idle is None else idle[:count]),
                 np.inf)
         choice = np.argmin(ends, axis=0)
         best = ends[choice, every]
@@ -1308,6 +1332,63 @@ def _plan_running(item: SectionedJob, grid: _Grid, usage: dict,
                   for section, window, _ in placed])
 
 
+def _plan_below_price(item: SectionedJob, grid: _Grid, usage: dict,
+                      earliest: datetime, latest: datetime, objective: str,
+                      levels: tuple[float, ...]) -> SectionedJobPlan | None:
+    """One job that runs whenever the price is at or below its limit, and is
+    idle above it. If that would miss the deadline, the limit is raised to the
+    lowest price that meets it."""
+    candidate, settings = grid.candidate, item.settings
+    whole = settings.mode is SplitMode.WHOLE
+    chain = settings if whole else replace(
+        settings, mode=SplitMode.CHAIN, stage_count=1, section_count=MOST_COUNTED)
+    sections = split_sections(candidate.runtime_hours, candidate.it_power_kw, chain)
+    restart = settings.restart_hours if settings.mode is SplitMode.CHAIN else 0.0
+    rate = candidate.hardware_cost_per_hour if objective == "cost" else 0.0
+
+    def place(limit: float):
+        allowed = replace(grid, prices=[
+            price if price is not None and price <= limit else None
+            for price in grid.prices])
+        ticks = _TickGrid(allowed, usage, earliest, latest, objective)
+        total, blocked = ticks._running(candidate.it_power_kw)
+        free = np.diff(blocked) == 0
+        free &= ticks.minutes >= ticks.first_minute - 1e-6
+        if not free.any():
+            return None
+        # Waiting in an hour the job may use has to cost more than any cheaper
+        # hour could save, so it never does so by choice.
+        worst = float(np.abs(np.diff(total)[free]).max())
+        idle = np.concatenate(([0.0], np.cumsum(free))) * (4 * worst + 1e-9)
+        placed = _place_chain_at_levels(ticks, sections, levels or (1.0,), restart,
+                                        candidate.it_power_kw, rate, idle=idle)
+        return placed and (placed, allowed)
+
+    known = sorted({price for price in grid.prices if price is not None})
+    limits = [settings.price_limit] + [p for p in known if p > settings.price_limit]
+    found, limit = place(limits[0]), limits[0]
+    if found is None:
+        # A higher limit never leaves less room, so halve the range each time.
+        low, high = 1, len(limits) - 1
+        while low <= high:
+            middle = (low + high) // 2
+            trial = place(limits[middle])
+            if trial is None:
+                low = middle + 1
+            else:
+                found, limit, high = trial, limits[middle], middle - 1
+    if found is None:
+        return None
+    placed, allowed = found
+    _add_usage(usage, grid, [window for _, window, _ in placed])
+    return SectionedJobPlan(
+        job=item.job, candidate=candidate, settings=settings,
+        mode_used=chain.mode, method="runs whenever the price is at or below the limit",
+        sections=[_placed(section, window, allowed, resumed, restart)
+                  for section, window, resumed in placed],
+        price_limit_used=limit)
+
+
 def _plan_one(item: SectionedJob, grid: _Grid, usage: dict, earliest: datetime,
               latest: datetime, objective: str, allow_split: bool,
               levels: tuple[float, ...] = ()) -> SectionedJobPlan | None:
@@ -1316,6 +1397,9 @@ def _plan_one(item: SectionedJob, grid: _Grid, usage: dict, earliest: datetime,
         levels = ()
     if settings.keep_running:
         return _plan_running(item, grid, usage, earliest, latest, objective, levels)
+    if settings.price_limit is not None:
+        return _plan_below_price(item, grid, usage, earliest, latest, objective,
+                                 levels)
     rate = candidate.hardware_cost_per_hour if objective == "cost" else 0.0
     ends = [latest]
     if rate:
@@ -1717,9 +1801,11 @@ def plan_sections(jobs: list[SectionedJob], policy: PortfolioPolicy,
     moves = any(items[job_id].settings.keep_running
                 and start > soonest.get(job_id, items[job_id].job.earliest_start)
                 for job_id, _, start in whole_schedule or ())
-    if whole_schedule is not None and not moves:
+    # Schedules made elsewhere know nothing about a job's price limit.
+    limited = any(item.settings.price_limit is not None for item in jobs)
+    if whole_schedule is not None and not moves and not limited:
         whole += given(whole_schedule)
-    if earliest_schedule is not None:
+    if earliest_schedule is not None and not limited:
         cost_limit, carbon_limit = policy.max_total_cost, policy.max_total_carbon_kg
         split += [row for row in given(earliest_schedule)
                   if (cost_limit is None or row[4][0] <= cost_limit + 1e-12)
@@ -1790,14 +1876,47 @@ class ModeOutcome:
     time_factor: float
     #: How much later it finishes, waiting included.
     finishes_later_hours: float
+    #: Hours spent running, restarts included, and pauses on the way.
+    running_hours: float = 0.0
+    pauses: int = 0
+    #: The price limit asked for, and the one that met the deadline.
+    price_limit: float | None = None
+    price_limit_used: float | None = None
+
+
+#: Waiting has to save at least this much more than keeping the job running,
+#: in the market's currency. One penny, or one cent.
+LEAST_WAITING_SAVES = 0.01
+
+
+def _pauses(plan: SectionedJobPlan) -> int:
+    """Times the job stops and starts again. Sections start on a 15-second
+    grid, so a gap of seconds is not a pause."""
+    parts = sorted(plan.sections, key=lambda part: part.start_time)
+    return sum(after.start_time - before.finish_time > timedelta(minutes=1)
+               for before, after in zip(parts, parts[1:]))
+
+
+def worth_waiting(outcomes: list[ModeOutcome]) -> bool:
+    """Whether the later finish buys anything. True as well when a way does not
+    fit, because then there is nothing to choose between."""
+    by_mode = {outcome.keep_running: outcome for outcome in outcomes
+               if outcome.price_limit is None}
+    if len(by_mode) < 2:
+        return True
+    keep, move = by_mode[True], by_mode[False]
+    extra = ((move.cost_saved - move.hardware_cost_added)
+             - (keep.cost_saved - keep.hardware_cost_added))
+    return (extra >= LEAST_WAITING_SAVES
+            or move.finishes_later_hours <= keep.finishes_later_hours)
 
 
 def compare_modes(item: SectionedJob, policy: PortfolioPolicy,
                   objective: str = "cost",
-                  power_levels: tuple[float, ...] | list[float] | None = None
-                  ) -> list[ModeOutcome]:
-    """Both ways of running one job, planned with the site to itself. A way
-    that does not fit is left out."""
+                  power_levels: tuple[float, ...] | list[float] | None = None,
+                  price_limit: float | None = None) -> list[ModeOutcome]:
+    """Both ways of running one job, planned with the site to itself, and a
+    third if there is a price limit. A way that does not fit is left out."""
     job = replace(item.job, depends_on=())
     capacity = {site.key: site for site in policy.capacities}
     profiles = {profile.key: profile for profile in policy.energy_profiles}
@@ -1816,8 +1935,12 @@ def compare_modes(item: SectionedJob, policy: PortfolioPolicy,
     cost_now = _totals([now], _dispatch([now], policy))[0]
     hardware_now = sum(_hardware([now]).values())
     found = []
-    for keep_running in (True, False):
-        settings = replace(item.settings, keep_running=keep_running)
+    ways = [(True, None), (False, None)]
+    if price_limit is not None:
+        ways.append((False, price_limit))
+    for keep_running, limit in ways:
+        settings = replace(item.settings, keep_running=keep_running,
+                           price_limit=limit)
         try:
             result = plan_sections(
                 [SectionedJob(job, settings)], policy, objective,
@@ -1828,12 +1951,14 @@ def compare_modes(item: SectionedJob, policy: PortfolioPolicy,
         if not result.plans:
             continue
         plan, = result.plans
+        running = sum(part.section.hours + part.restart_hours for part in plan.sections)
         found.append(ModeOutcome(
             keep_running=keep_running,
             cost_saved=cost_now - result.total_cost,
             hardware_cost_added=result.total_hardware_cost - hardware_now,
             cost_now=cost_now, hardware_cost_now=hardware_now,
-            time_factor=sum(part.section.hours + part.restart_hours
-                            for part in plan.sections) / now.candidate.runtime_hours,
-            finishes_later_hours=_hours(plan.finish_time - now.finish_time)))
+            time_factor=running / now.candidate.runtime_hours,
+            finishes_later_hours=_hours(plan.finish_time - now.finish_time),
+            running_hours=running, pauses=_pauses(plan),
+            price_limit=limit, price_limit_used=plan.price_limit_used))
     return found

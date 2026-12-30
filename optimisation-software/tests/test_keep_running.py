@@ -4,11 +4,14 @@ from __future__ import annotations
 import itertools
 import json
 import random
+import re
+import subprocess
 from dataclasses import replace
 from datetime import timedelta
 
 import pytest
 
+from app import template
 from core import sections as s
 from core.portfolio import schedule_earliest
 from core.workload_types import WorkloadType
@@ -205,16 +208,142 @@ def test_the_api_gives_both_ways_only_when_asked():
     assert _respond(_request())["sections"]["jobs"][0]["mode_options"] == []
 
 
+def _way(keep_running, saved, later=0.0, hardware=0.0):
+    return s.ModeOutcome(keep_running, saved, hardware, 1.0, 0.0, 1.0, later)
+
+
+@pytest.mark.parametrize("keep, move, waits", [
+    # A 17-minute job on a laptop: hours of waiting for a fraction of a penny.
+    (_way(True, 0.0), _way(False, 0.00023, 16.5), False),
+    (_way(True, 0.0), _way(False, 0.0099, 5), False),
+    (_way(True, 0.0), _way(False, 0.011, 5), True),
+    # What counts is the saving on top of keeping it running.
+    (_way(True, 5.0), _way(False, 5.002, 20), False),
+    (_way(True, 5.0, 2), _way(False, 9.0, 20), True),
+    # The hardware's time counts against it.
+    (_way(True, 0.0), _way(False, 2.0, 5, hardware=1.995), False),
+    # No later, so nothing is given up for the small saving.
+    (_way(True, 0.0), _way(False, 0.001), True),
+])
+def test_waiting_has_to_save_at_least_a_penny(keep, move, waits):
+    assert s.worth_waiting([keep, move]) is waits
+
+
+def test_a_way_that_does_not_fit_leaves_nothing_to_choose():
+    assert s.worth_waiting([_way(False, 0.0, 3)]) and s.worth_waiting([])
+
+
+def _on_a_mac(power_kw, **changes):
+    """One job on hardware with no power limit, so waiting is the only saving.
+    Power is dear for the first three hours and cheap after that."""
+    from app.api import portfolio_response
+    from tests.test_power_modes import _long_context
+    from tests.test_section_power import _request
+
+    context = _long_context()
+    context = replace(context, series=[
+        replace(point, price=200.0 if index < 6 else 20.0)
+        for index, point in enumerate(context.series)])
+
+    payload = _request(section_power_levels=list(LEVELS),
+                       **{"compare_plan_modes": True, **changes})
+    job = {**payload["jobs"][0], "plan_mode": "auto", "workload_type": "ai_training",
+           "power_limit_supported": False, "deadline_hours": 8}
+    job["variants"] = [{**job["variants"][0], "it_power_kw": power_kw}]
+    payload["jobs"] = [job]
+    payload["facility"] = {**payload["facility"], "max_power_kw": 10.0}
+    return portfolio_response(payload, context)["sections"]["jobs"][0]
+
+
+def test_a_tiny_job_keeps_running_and_a_big_one_waits():
+    tiny, big = _on_a_mac(0.00001), _on_a_mac(5.0)
+    assert tiny["plan_mode"] == tiny["recommended_mode"] == "keep_running"
+    assert big["plan_mode"] == big["recommended_mode"] == "move"
+    assert tiny["waiting_saves_little"] and not big["waiting_saves_little"]
+    # Both ways are still offered, and the rule holds without asking for them.
+    assert len(tiny["mode_options"]) == 2
+    alone = _on_a_mac(0.00001, compare_plan_modes=False)
+    assert alone["plan_mode"] == "keep_running" and alone["mode_options"] == []
+
+
+def test_planning_for_carbon_ignores_the_penny():
+    assert _on_a_mac(0.00001, split_objective="carbon")["plan_mode"] == "move"
+
+
 @pytest.mark.skipif(NODE is None, reason="needs node")
 def test_the_page_shows_the_saving_next_to_the_time():
     option = {"cost_saved": 2, "hardware_cost_added": 0, "cost_now": 10,
-              "hardware_cost_now": 0, "time_factor": 1.17, "finishes_later_hours": 1.4}
+              "hardware_cost_now": 0, "time_factor": 1.25, "running_hours": 5,
+              "pauses": 0, "finishes_later_hours": 1.4}
     def trade(**changes):
         row = json.dumps({**option, **changes})
         return _page_calls("(globalThis.smallMoney=money,modeTrade(%s,'GBP'))" % row)
     assert trade() == ["Saves GBP2.00 (20.0%)",
-                       "Runs for 1.17x the time, finishes 1.4 h later"]
+                       "Runs for 5 h, 1 h longer than at full power. Finishes 1 h 24 min later."]
     assert trade(cost_saved=0, time_factor=1, finishes_later_hours=0) == [
-        "Saves nothing", "Runs for the same time"]
+        "Saves nothing", "Runs for 5 h, the same as at full power."]
     # Hardware time that costs more than the electricity saved is a loss.
     assert trade(hardware_cost_added=3)[0] == "Costs GBP1.00 (10.0%) more"
+
+
+@pytest.mark.skipif(NODE is None, reason="needs node")
+def test_each_way_says_what_it_saves_and_when_it_finishes():
+    option = {"cost_saved": 2, "hardware_cost_added": 0, "cost_now": 10,
+              "hardware_cost_now": 0, "time_factor": 1.25, "running_hours": 5,
+              "pauses": 2, "finishes_later_hours": 1.5}
+    page = template.load("workloads.html")
+    clock = next(row for row in page.splitlines() if row.startswith("function dayAndTime("))
+
+    def way(**changes):
+        row = json.dumps({**option, **changes})
+        return _page_calls("(globalThis.smallMoney=money,globalThis.dayAndTime=%s,"
+                           "wayText(%s,Date.UTC(2026,11,29,22,0),'GBP'))" % (clock, row))
+    runs = "Runs for 5 h, 1 h longer than at full power, with 2 pauses."
+    assert way() == ["Saves GBP2.00", "20.0% less", runs,
+                     "Finishes 23:30 on 29 Dec UTC, 1 h 30 min later."]
+    assert way(cost_saved=0, finishes_later_hours=0) == [
+        "Saves nothing", "", runs, "Finishes 22:00 on 29 Dec UTC, no later."]
+    assert way(hardware_cost_added=3)[0] == "Costs GBP1.00 more"
+
+
+def test_the_ways_are_a_choice_at_the_top_of_overview():
+    page = template.load("workloads.html")
+    ways = page[page.index('id="ways"'):page.index("</fieldset>")]
+    assert re.findall(r'name="way" value="(\w+)"', ways) == [
+        "keep_running", "move", "price_limit"]
+    assert page.index('id="ways"') < page.index('id="aLead"') < page.index('id="timelineSvg"')
+    # The page finds jobs by data-job, so nothing else may carry it.
+    assert "dataset.job=" not in page and "data-job" not in ways
+
+
+@pytest.mark.skipif(NODE is None, reason="needs node")
+@pytest.mark.parametrize("saving, shown", [(0.00001, False), (0.00023, True), (2, True)])
+def test_the_other_way_is_offered_even_for_a_small_saving(saving, shown):
+    """A price limit is always offered. Waiting is offered if it gains anything."""
+    def way(mode, saved, later):
+        return {"plan_mode": mode, "cost_saved": saved, "hardware_cost_added": 0,
+                "cost_now": 3, "hardware_cost_now": 0, "time_factor": 1,
+                "running_hours": 2, "pauses": 0, "price_limit": 50,
+                "price_limit_used": 50, "finishes_later_hours": later}
+    result = {"market": {"currency": "GBP"},
+              "earliest_run_counterfactual": {
+                  "assignments": [{"finish": "2026-01-01T02:00:00Z"}]},
+              "sections": {"error": None, "jobs": [{
+                  "job_id": "a", "plan_mode": "keep_running", "sections": [],
+                  "mode_options": [way("keep_running", 0, 0), way("move", saving, 16),
+                                   way("price_limit", 0, 0)]}]}}
+    page = template.load("workloads.html")
+    source = page[page.index("function finishOf("):page.index("\n", page.index("function finishOf("))]
+    body = page[page.index("function renderWays("):
+                page.index('document.getElementById("ways").addEventListener')]
+    script = (source + """
+var on;function showWays(x){on=x}function moveLabel(){return""}function fillLimit(){}
+function wayText(){return["","","",""]}
+function box(mode){return{children:[{value:mode,dataset:{}},{},{}],querySelector:function(){return{}}}}
+var boxes=["keep_running","move","price_limit"].map(box);
+var document={querySelectorAll:function(){return boxes}};
+""" + body + f"\nrenderWays({json.dumps(result)});"
+              "console.log(JSON.stringify([on].concat(boxes.map(function(b){return!b.hidden}))))")
+    done = subprocess.run([NODE, "-"], input=script, capture_output=True, text=True, timeout=30)
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == [True, True, shown, True]

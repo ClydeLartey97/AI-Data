@@ -13,9 +13,9 @@
   }
 
   function cssColor(panel, value) {
-    if (!value) return "#4b8cff";
+    if (!value) return "#6b747c";
     if (value.slice(0, 2) !== "--") return value;
-    return getComputedStyle(panel).getPropertyValue(value).trim() || "#4b8cff";
+    return getComputedStyle(panel).getPropertyValue(value).trim() || "#6b747c";
   }
 
   function finite(value) { return Number.isFinite(Number(value)); }

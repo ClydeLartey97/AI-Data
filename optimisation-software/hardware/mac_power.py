@@ -85,7 +85,16 @@ class EnergyMeter:
             raise OSError("this Mac does not share its energy counters")
         self._list = self._string("IOReportChannels")
         if not self.read():
+            self.close()
             raise OSError("this Mac's energy counters have changed")
+
+    def close(self) -> None:
+        """Give the counters back. The whole Mac shares about 1,000 of these
+        connections, and once they are used up no program can read its energy."""
+        for reference in (self._source, self._channels, self._list):
+            if reference:
+                self._cf.CFRelease(reference)
+        self._source = self._channels = self._list = None
 
     def _string(self, text: str):
         return self._cf.CFStringCreateWithCString(None, text.encode(), _UTF8)
@@ -130,7 +139,7 @@ class EnergyMeter:
 
 def available() -> bool:
     try:
-        EnergyMeter()
+        EnergyMeter().close()
     except OSError:
         return False
     return True

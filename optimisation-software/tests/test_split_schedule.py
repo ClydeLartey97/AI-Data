@@ -104,9 +104,13 @@ def test_splitting_never_costs_more_than_the_whole_job_schedule(seed):
 def _page_calls(expression):
     page = template.load("workloads.html")
     source = page[page.index("function finishOf("):page.index("function renderSections(")]
-    source = ("function money(v,c){return c+Number(v).toFixed(2)}"
+    line = lambda name: next(row for row in page.splitlines()
+                             if row.startswith(f"function {name}("))
+    source = ("var CURRENCY='GBP',document={addEventListener:function(){}};"
+              "function money(v,c){return c+Number(v).toFixed(2)}"
               "function percent(v){return Number(v).toFixed(1)+'%'}"
               + page[page.index("function share("):page.index("\n", page.index("function share("))]
+              + "\n".join(["", line("length"), line("lasting"), line("short"), ""])
               + source
               + f"\nconsole.log(JSON.stringify({expression}))")
     done = subprocess.run([NODE, "-"], input=source, capture_output=True,

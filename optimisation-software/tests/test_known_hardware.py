@@ -8,7 +8,7 @@ from dataclasses import asdict, replace
 import pytest
 
 from app import scans as app_scans
-from hardware import catalogue, known, saved
+from hardware import catalogue, known, providers, saved
 from hardware.known import Hardware
 
 M5 = Hardware("Apple M5", 16.0, 10)
@@ -101,21 +101,59 @@ def _estimate(accelerator="m5", memory=16.0):
 
 
 def test_the_estimate_matches_the_full_run_on_an_m5():
-    """28 Dec 2026: 18.5 minutes, 11.6 W while training and 3.0 GB."""
+    """28 Dec 2026: 18.5 minutes, 11.6 W while training and 3.0 GB. The figures are
+    shared by five models, so one run is matched less closely than by itself."""
     known.add(M5, {"training_tokens_per_second": 1649, "training_watts": 11.05}, "")
     result = _estimate()
     assert result["basis"] == "scan"
-    assert result["runtime_hours"] * 60 == pytest.approx(18.5, rel=0.05)
+    assert result["runtime_hours"] * 60 == pytest.approx(18.5, rel=0.1)
     assert result["it_power_kw"] * 1000 == pytest.approx(11.6, rel=0.06)
     assert result["memory_required_gb"] == pytest.approx(3.0, rel=0.1)
     loading = result["section_profile"][0]["share"] * result["runtime_hours"] * 3600
     assert loading == pytest.approx(2.2, abs=0.2)
 
 
+#: Model, passes, batch size, measured seconds and watts, on one M5 with MusicCaps
+#: and nothing else running. The 1.7B model's watts are from batches of 2.
+RUNS = (("smollm2-360m", 2, 8, 645, 11.3), ("qwen25-0.5b", 3, 8, 1056, 12.1),
+        ("qwen3-0.6b", 2, 8, 789, 12.5), ("tinyllama-1.1b", 2, 8, 1222, 14.8),
+        ("smollm2-1.7b", 2, 4, 1809, 15.2))
+
+
+@pytest.mark.parametrize("scanned", (True, False))
+@pytest.mark.parametrize("model, passes, batch, seconds, watts", RUNS)
+def test_the_estimate_is_close_for_every_model_trained(
+        model, passes, batch, seconds, watts, scanned):
+    if scanned:
+        known.add(M5, {"training_tokens_per_second": 1738, "training_watts": 11.0}, "")
+    setup = replace(next(s for s in saved.EXAMPLE_SETUPS if s.id == "example-small"),
+                    model=model, passes=passes, batch_size=batch)
+    data = next(d for d in saved.EXAMPLE_DATASETS if d.id == "example-music")
+    device = saved.SavedDevice("x", "x", "m5", 1, memory_gb=16.0)
+    result = saved.estimate(device, setup, data)
+    assert result["runtime_hours"] * 3600 == pytest.approx(seconds, rel=0.08)
+    assert result["it_power_kw"] * 1000 == pytest.approx(watts, rel=0.12)
+
+
+def test_layers_count_only_on_apple_chips():
+    setup = next(s for s in saved.EXAMPLE_SETUPS if s.id == "example-small")
+    data = next(d for d in saved.EXAMPLE_DATASETS if d.id == "example-music")
+
+    def hours(chip, model):
+        return saved.estimate(saved.SavedDevice("x", "x", chip, 1, memory_gb=None),
+                              replace(setup, model=model), data)["runtime_hours"]
+
+    def ratio(chip):
+        return hours(chip, "smollm2-1.7b") / hours(chip, "smollm2-360m")
+
+    assert ratio("h100-sxm") == pytest.approx(1.71 / 0.36, rel=0.01)
+    assert ratio("m5") < 3
+
+
 def test_apple_chips_with_no_scan_start_from_the_m5():
     result = _estimate()
     assert result["basis"] == "similar"
-    assert result["runtime_hours"] * 60 == pytest.approx(18.5, rel=0.05)
+    assert result["runtime_hours"] * 60 == pytest.approx(18.5, rel=0.1)
     assert _estimate("m5-max", 64.0)["basis"] == "similar"
 
 
@@ -148,3 +186,16 @@ def test_no_scan_during_training(monkeypatch):
     monkeypatch.setattr(app_scans.runs, "latest", lambda: {"status": "running"})
     with pytest.raises(known.ScanError, match="training run"):
         app_scans.start()
+
+
+def test_the_two_kinds_of_m5_max_are_told_apart():
+    """Apple sells the M5 Max with 32 or 40 GPU cores under one name."""
+    small, full = (catalogue.CATALOGUE[key] for key in ("m5-max-32", "m5-max"))
+    assert (small.memory_gb, small.memory_bandwidth_gbs) == (36, 460)
+    assert (full.memory_gb, full.memory_bandwidth_gbs) == (128, 614)
+    assert small.peak_tflops_bf16 == pytest.approx(full.peak_tflops_bf16 * 32 / 40, rel=0.01)
+    assert small.tdp_watts == pytest.approx(full.tdp_watts * 32 / 40)
+    assert providers.catalogue_key("Apple M5 Max", 32) == "m5-max-32"
+    assert providers.catalogue_key("Apple M5 Max", 40) == "m5-max"
+    assert providers.catalogue_key("Apple M5 Max") == "m5-max"
+    assert providers.catalogue_key("Apple M5", 10) == "m5"

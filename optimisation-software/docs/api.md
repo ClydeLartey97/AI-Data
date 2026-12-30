@@ -329,7 +329,8 @@ Optional fields on each job:
 | `section_hours` | Section length, rounded up to whole half-hours |
 | `section_count` | How many sections to cut the job into, or `"max"`. Used instead of `section_hours`, which then only sets the checkpoint spacing. Counts above the job's limit use the limit |
 | `power_limit_supported` | `false` keeps the job at full power and changes only its timing. Use it for hardware with no power limit setting, such as Apple chips |
-| `plan_mode` | `move` (default) lets sections wait, pause or change order. `keep_running` starts the job as soon as it can and never pauses it, so only its power changes. `auto` picks the recommended one |
+| `plan_mode` | `move` (default) lets sections wait, pause or change order. `keep_running` starts the job as soon as it can and never pauses it, so only its power changes. `price_limit` runs it only while the grid price is at or below the job's own `price_limit`. `auto` picks one of the first two |
+| `price_limit` | The highest price per MWh the job may run at, in the market's currency. Needed by `plan_mode` `price_limit`. With another `plan_mode` it is only compared |
 | `restart_hours` | Time added when an ordered job resumes after a pause |
 | `section_profile` | List of `label`, `share` and `coefficient`, replacing the default profile. `power_profile` is optional and names the slowdown curve: `compute_bound`, `memory_bound` or `mixed` |
 
@@ -386,12 +387,26 @@ sets how hard it runs at each price. It takes longer than full power, still
 meets the deadline and never costs more than running at once. `auto` picks this
 for jobs with a fixed order, and `move` for jobs whose sections are free, for
 hardware with no power limit setting, and when no power levels are given.
+When planning for cost, `auto` also keeps a job running if moving it would save
+less than 0.01 more, in the market's currency, and finish later. Each job says
+so in `waiting_saves_little`, which is worked out when `plan_mode` is `auto` or
+`compare_plan_modes` is true.
 
 `"compare_plan_modes": true` at the top level adds `mode_options` to each job:
-`cost_saved`, `hardware_cost_added`, `time_factor` (1.2 is 20% longer running)
-and `finishes_later_hours` for both ways, against running now at full power.
+`cost_saved`, `hardware_cost_added`, `time_factor` (1.2 is 20% longer running),
+`running_hours`, `pauses` and `finishes_later_hours` for each way, against
+running now at full power. A job that gives a `price_limit` has a third row for it.
 Each job is planned alone for this, so in a queue the figures can differ from
 the schedule. Nothing sets the power of a real job section by section yet.
+
+### Set a price limit
+
+With `plan_mode` `price_limit` a job runs in every hour it is allowed to where
+the grid price is at or below its `price_limit`, and is idle above it. A job
+that can pause does so and pays `restart_hours` each time. One that can't runs
+in one go. `section_power_levels` can still turn its power down. If the limit
+leaves too few hours before the deadline, the job runs up to the lowest price
+that meets it, which is returned as `price_limit_used`.
 
 ### Missing carbon
 
@@ -469,6 +484,9 @@ sites are opened.
 - `basis` says where training speed and power come from: `scan` for a scan of
   this chip, `similar` for an Apple chip using the M5's figures, or null for
   the catalogue.
+- On Apple chips each layer adds as much time as 12 million more parameters
+  would, and wider models draw more power. Both come from five models trained on
+  one M5, so they are a starting point for other Apple chips.
 - A separate CPU is added at 30% of its working range, which is an assumption.
   It adds power but does not change the runtime.
 
@@ -485,29 +503,40 @@ setup. If the job cannot run, `estimate` is null and `problem` says why.
 ## Training runs
 
 A fine-tuning job on this Mac can be started from Overview, on its schedule or
-straight away. So far this covers Qwen2.5 0.5B, on the MusicCaps example or on any
-text dataset added from a Hugging Face link.
+straight away. It works on the MusicCaps example or on any text dataset added from
+a Hugging Face link, with these models:
+
+| Name to download | Model | Files | Licence |
+|---|---|---|---|
+| `smollm2-360m` | SmolLM2 360M | 0.7 GB | Apache 2.0 |
+| `qwen25-0.5b` | Qwen2.5 0.5B | 1.0 GB | Apache 2.0 |
+| `qwen3-0.6b` | Qwen3 0.6B | 1.5 GB | Apache 2.0 |
+| `tinyllama-1.1b` | TinyLlama 1.1B Chat | 2.2 GB | Apache 2.0 |
+| `smollm2-1.7b` | SmolLM2 1.7B | 3.4 GB | Apache 2.0 |
 
 Linked data is read a hundred rows at a time as it is needed, held in memory and
 never saved. This needs a network connection for the whole run. If Hugging Face
 is busy or the connection drops, it tries again for up to two minutes.
 
-It needs the training library and the files, which are about 1 GB:
+It needs the training library and the files. Without a name, the second command
+gets Qwen2.5 0.5B. Give one or more names for other models, or `all`:
 
 ```
 pip install -e ".[apple]"
 python -m training.files
+python -m training.files smollm2-360m tinyllama-1.1b
 ```
 
 | Request | What it does |
 |---|---|
-| `GET /api/v1/runs` | The latest run: what is training on what, its status and progress, power now, when it should finish (`finishes`), an example it is learning from, the error so far, and time and energy for each stage |
+| `GET /api/v1/runs` | The latest run: what is training on what, its status and progress, power now, when it should finish (`finishes`), an example it is learning from, the error so far, and time and energy for each stage. `history` lists the finished ones among the last 20, each with its time, energy, speed and memory next to the estimate |
 | `POST /api/v1/runs` | Starts one, from `device_id`, `setup_id`, `dataset_id`, `job_id`, `pue` and the plan's `sections` (`start` and `hours`), or `now` |
 | `POST /api/v1/runs/stop` | Stops the run with this `id` |
 
 A separate program does the training, so it carries on if the page or the
 server is closed. It saves and pauses when a section is done, and drops the
-model from memory if the gap is over five minutes. It keeps the Mac awake, but a
+model from memory if the gap is over five minutes. It trains at the same speed
+after a pause as before it. It keeps the Mac awake, but a
 Mac on battery with its lid closed still sleeps. One run can go at a time, and a
 stopped run cannot be carried on. Runs are kept in `data/runs/`.
 

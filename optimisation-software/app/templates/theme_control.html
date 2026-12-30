@@ -20,10 +20,15 @@ window.addEventListener("pageshow",function(){notice.hidden=true});})();
 </script>
 <script>
 /* Tabs: a button with data-tab shows the panel with that id. A link such as
-   /site#hardware opens the tab that holds the target. */
+   /site#hardware opens the tab or the closed row that holds the target. */
 document.addEventListener("DOMContentLoaded",function(){
-var here=document.querySelector(".product-nav [aria-current=page]");
-if(here)here.parentNode.scrollLeft=here.offsetLeft-here.parentNode.offsetLeft-16;
+function unfold(){var target=location.hash.length>1&&document.getElementById(decodeURIComponent(location.hash.slice(1)));if(!target)return;
+for(var node=target,opened=false;node;node=node.parentElement)if(node.tagName==="DETAILS"&&!node.classList.contains("menu")){node.open=true;opened=true}
+if(opened)target.scrollIntoView()}
+/* A chart in a closed row has no width, so it is drawn again when the row opens. */
+document.addEventListener("toggle",function(event){if(event.target.open&&event.target.matches("details.fold,details.more"))window.dispatchEvent(new Event("resize"))},true);
+window.addEventListener("hashchange",unfold);unfold();
+document.addEventListener("click",function(event){var link=event.target.closest('a[href*="#"]');if(link&&link.pathname===location.pathname&&link.hash===location.hash)unfold()});
 document.querySelectorAll(".tabs").forEach(function(bar){
 var tabs=[].slice.call(bar.querySelectorAll("[data-tab]")).filter(function(tab){
 var panel=document.getElementById(tab.dataset.tab);tab.hidden=!panel||!panel.children.length;return !tab.hidden});
@@ -53,9 +58,35 @@ function show(run){var active=run&&["starting","waiting","running","paused"].ind
 try{seen=localStorage.getItem("optimisation-seen-run")}catch(error){}
 var over=run&&!active&&run.status!=="stopped"&&run.id!==seen&&run.finished&&Date.now()/1000-run.finished<86400;
 var words=!run?"":run.status==="paused"?"Paused at "+done:run.status==="waiting"?"Training is waiting":active?"Training "+done:run.status==="finished"?"Training finished":"Training failed";
-link.hidden=!(active||over);link.classList.toggle("live",!!(run&&(run.status==="running"||run.status==="starting")));
-text.textContent=words;link.title=run?run.model_name+" on "+run.data_name:"";document.title=active?words+" · "+title:title;return active}
+link.hidden=!(active||over);link.href=active?"/#runSection":"/decisions#runHistory";link.classList.toggle("live",!!(run&&(run.status==="running"||run.status==="starting")));
+text.textContent=words;link.title=run?words+", "+run.model_name+" on "+run.data_name:"";document.title=active?words+" · "+title:title;return active}
 async function look(){clearTimeout(timer);var active=false;try{var reply=await fetch("/api/v1/runs",{cache:"no-store"});if(reply.ok)active=show((await reply.json()).run)}catch(error){}
 timer=setTimeout(look,active?4000:20000)}
 window.addEventListener("training-run",function(event){show(event.detail)});look()});
+</script>
+<dialog class="finder" id="finder" aria-label="Find a tool"><form method="dialog"><input id="finderText" type="search" placeholder="Find a tool" aria-label="Find a tool" autocomplete="off" spellcheck="false"><button type="submit" class="link">Close</button></form><div id="finderList"></div><p class="finder-none" id="finderNone" hidden>Nothing matches.</p></dialog>
+<script>
+/* Every tool in one list, opened from the top bar or with the / key. On a
+   phone it is also the menu. */
+document.addEventListener("DOMContentLoaded",function(){var bar=document.querySelector(".top-bar"),box=document.getElementById("finder");if(!bar||!box||!box.showModal)return;
+var TOOLS=[
+["Run",[["/","","Overview","When to run each job, and at what power","plan schedule jobs training run"],["/control","?view=example","Control","An example day when the grid asks for less power","power cut limit demand response"],["/control","?view=cluster","Your cluster","Keep a cluster under its power limit","slurm kubernetes control"],["/decisions","","History","Saved plans, checked against what prices did","pilot report score"],["/decisions","#runHistory","Training runs","What each model took on this computer","finished past history energy speed"]]],
+["Compare",[["/planner","","Plan work","The best device and start time for one model","placement cost carbon"],["/simulator","","Hardware","Time, energy and cost of one model on one device","memory fit"],["/simulator","#tabDevices","Other devices","The same model on every device","hardware table compare"],["/simulator","#tabCount","Number of devices","What adding more of a device changes","scale accelerators"],["/simulator","#tabMixed","Mixed hardware","Combine different devices","fleet"],["/simulator","#tabRenewables","On-site renewables","What your own solar and wind would do","solar wind"],["/grid","","Energy","When power is cheap, and past prices","market history chart"],["/grid","#tabCarbon","Carbon","How clean the grid was, hour by hour","carbon intensity"],["/grid","#tabPatterns","Daily patterns","When power is usually cheap or clean","average hour"],["/grid","#tabRegions","Regions","How carbon differs between regions","map zones"],["/grid","#tabData","All data","Every half-hour in a table","csv export"]]],
+["Set up",[["/components","","Components","The data, models and devices your jobs use","parts of a job"],["/components","#datasets","Data","Add a link or a file and count its size","dataset components"],["/components","#setups","Model setups","Which model to use, and how to train it","components"],["/components","#devices","Devices","Save hardware, or scan this computer","scan components gpu"],["/site","#tabSite","Site setup","Your connection, plants and limits","solar battery power"],["/site","#hardware","Connected hardware","What was found on this computer","inventory redfish"],["/site","#tabMeasured","Measurements","Speeds measured on your hardware","evidence benchmark"]]]];
+var links={};document.querySelectorAll(".product-nav a").forEach(function(a){links[a.pathname]=a.search});
+var text=document.getElementById("finderText"),list=document.getElementById("finderList"),none=document.getElementById("finderNone"),rows=[];
+TOOLS.forEach(function(group){var part=document.createElement("section"),title=document.createElement("h2");title.textContent=group[0];part.appendChild(title);
+group[1].forEach(function(tool){var a=document.createElement("a"),name=document.createElement("b"),what=document.createElement("span");name.textContent=tool[2];what.textContent=tool[3];a.append(name,what);
+a.href=tool[0]+(tool[1].charAt(0)==="?"?tool[1]:(links[tool[0]]||"")+tool[1]);a.addEventListener("click",function(){box.close()});
+rows.push({node:a,part:part,words:(group[0]+" "+tool.slice(2).join(" ")).toLowerCase()});part.appendChild(a)});list.appendChild(part)});
+function shown(){return rows.filter(function(row){return !row.node.hidden}).map(function(row){return row.node})}
+function filter(){var words=text.value.toLowerCase().split(/\s+/).filter(Boolean);rows.forEach(function(row){row.node.hidden=!words.every(function(word){return row.words.indexOf(word)>=0})});
+list.querySelectorAll("section").forEach(function(part){part.hidden=!part.querySelector("a:not([hidden])")});none.hidden=shown().length>0}
+var button=document.createElement("button");button.type="button";button.className="find-tool";button.innerHTML='<span class="wide">Find a tool</span><span class="narrow">Menu</span><kbd>/</kbd>';button.setAttribute("aria-haspopup","dialog");button.title="Find a tool";bar.appendChild(button);document.documentElement.classList.add("has-finder");
+function open(){if(box.open)return;text.value="";filter();box.showModal();if(matchMedia("(pointer:coarse)").matches)text.blur();else text.focus()}
+button.addEventListener("click",open);text.addEventListener("input",filter);
+box.querySelector("form").addEventListener("submit",function(event){if(event.submitter&&document.activeElement===text&&text.value){event.preventDefault();var first=shown()[0];if(first)first.click()}});
+box.addEventListener("click",function(event){if(event.target===box)box.close()});
+box.addEventListener("keydown",function(event){var step=event.key==="ArrowDown"?1:event.key==="ArrowUp"?-1:0;if(!step)return;event.preventDefault();var all=[text].concat(shown()),at=all.indexOf(document.activeElement);all[(Math.max(0,at)+step+all.length)%all.length].focus()});
+document.addEventListener("keydown",function(event){if(event.key!=="/"||event.metaKey||event.ctrlKey||event.altKey||/^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)||event.target.isContentEditable||document.querySelector(".pnl-open,.ch-full"))return;event.preventDefault();open()})});
 </script>

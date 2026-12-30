@@ -8,9 +8,10 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from hardware import saved
+from core import models
+from hardware import mac_power, saved
 from tests.practice_trainer import Trainer
-from training import files, runs
+from training import files, mlx_trainer, runs
 from training.worker import Stopped, Worker
 
 # Picked by id, because devices saved on this computer are listed too.
@@ -98,6 +99,49 @@ def test_a_run_does_every_step_once_and_measures_it(tmp_path):
     assert done["test_losses"] == pytest.approx([3, 1.5, 1])
     assert done["memory_gb"] == 2.5
     assert set(done["samples"]) == {"before", "after"}
+
+
+def test_finished_runs_can_be_compared(tmp_path):
+    worker, _, folder = _worker(tmp_path, [{"start": 1_000_000.0, "until": 1.0}])
+    assert runs.history() == []  # not finished yet
+    worker.work()
+    row, = runs.history()
+    assert row["model_name"] == "Qwen2.5 0.5B" and row["passes"] == 3
+    assert row["batch_size"] == 8
+    assert row["seconds"] == pytest.approx(72)
+    assert row["joules"] == pytest.approx(72 * 12)
+    assert row["estimated_seconds"] == pytest.approx(ESTIMATE["runtime_hours"] * 3600)
+    # 60 of the 72 seconds were training, on 95% of the tokens.
+    assert row["training_tokens_per_second"] == pytest.approx(
+        worker.trainer.tokens * 0.95 / 60)
+
+
+def test_a_run_without_an_energy_meter_has_no_energy(tmp_path):
+    worker, _, _ = _worker(tmp_path, [{"start": 1_000_000.0, "until": 1.0}])
+    worker.meter = None
+    worker.work()
+    assert runs.history()[0]["joules"] is None
+
+
+def test_only_the_models_asked_for_are_downloaded(monkeypatch, capsys):
+    got = []
+    monkeypatch.setattr(files, "download", lambda source, name, *_: got.append(source["name"]))
+    monkeypatch.setattr("sys.argv", ["files", "smollm2-360m", "--yes"])
+    assert files.main() == 0
+    assert set(got) == {"SmolLM2 360M", "MusicCaps"}
+    monkeypatch.setattr("sys.argv", ["files", "gpt-9"])
+    assert files.main() == 2 and "gpt-9" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("key", files.MODELS)
+def test_every_model_that_can_be_trained_is_pinned_and_known(key):
+    source = files.MODELS[key]
+    assert models.CATALOGUE[key].name == source["name"]
+    assert source["licence"] == "Apache 2.0"
+    assert len(source["url"].rstrip("/").split("/")[-1]) == 40
+    assert {"config.json", "tokenizer.json", "model.safetensors"} <= {
+        name for name, _, _ in source["files"]}
+    assert all(size > 0 and len(check) in (40, 64) for _, size, check in source["files"])
 
 
 def test_it_waits_for_each_section_and_reloads_after_a_long_gap(tmp_path):
@@ -308,3 +352,41 @@ def test_the_end_time_follows_the_pace_and_the_plan():
     assert runs._finishes(run, state, now) == pytest.approx(1090)
     run["sections"] = [{"start": 0.0, "until": 0.55}, {"start": 5000.0, "until": 1.0}]
     assert runs._finishes(run, state, now) == pytest.approx(5090)
+
+
+def test_checking_for_the_energy_counters_gives_them_back(monkeypatch):
+    """The page asks every few seconds. Left open, they run out for the whole Mac."""
+    opened = []
+
+    class Meter:
+        def __init__(self):
+            opened.append(self)
+
+        def close(self):
+            opened.remove(self)
+
+    monkeypatch.setattr(mac_power, "EnergyMeter", Meter)
+    assert mac_power.available() and runs.power_method()
+    assert opened == []
+
+
+@pytest.mark.skipif(not mac_power.available(), reason="needs a Mac's energy counters")
+def test_a_closed_meter_holds_nothing():
+    meter = mac_power.EnergyMeter()
+    assert meter.read()
+    meter.close()
+    assert meter._source is None
+
+
+def test_loading_a_model_again_after_a_pause_does_not_slow_it():
+    """On an M5, three pauses took training from 1,537 to 858 tokens a second."""
+    class Layer:
+        pass
+
+    class OtherLayer:
+        pass
+
+    changed = []
+    for layer in (Layer(), Layer(), OtherLayer(), Layer()):
+        mlx_trainer.checkpoint_once(layer, lambda item: changed.append(type(item)))
+    assert changed == [Layer, OtherLayer]

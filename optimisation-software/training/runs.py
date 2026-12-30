@@ -80,7 +80,7 @@ def problem(device: SavedDevice, setup: ModelSetup, data: Dataset,
     if todo:
         size = sum(row[2] for row in todo) / 1e6
         return (f"The model and data need downloading first ({size:,.0f} MB). "
-                "Run: python -m training.files")
+                f"Run: python -m training.files {setup.model}")
     return None
 
 
@@ -274,8 +274,10 @@ def summary(folder: Path) -> dict:
         "goal": run["setup"]["goal"], "model": run["setup"]["model"],
         "model_name": models.CATALOGUE[run["setup"]["model"]].name,
         "setup_name": run["setup"]["name"], "method": run["setup"]["method"],
-        "passes": run["setup"]["passes"], "device": run["device"],
+        "passes": run["setup"]["passes"],
+        "batch_size": run["setup"]["batch_size"], "device": run["device"],
         "data_name": run["data"]["name"], "examples": run["data"]["examples"],
+        "test_share": run["data"]["test_share"],
         "finishes": (_finishes(run, state, time.time())
                      if state["status"] in ACTIVE else None),
         "watts": state.get("watts"), "reading": state.get("reading"),
@@ -297,6 +299,37 @@ def _all() -> list[dict]:
         return []
     return [summary(path.parent) for path in
             sorted(root().glob("*/run.json"), reverse=True)[:20]]
+
+
+def history() -> list[dict]:
+    """What each finished run took, next to its estimate, newest first."""
+    rows = []
+    for run in _all():
+        if run["status"] != "finished":
+            continue
+        training = [stage for stage in run["stages"]
+                    if stage["label"].startswith("training")]
+        seconds = sum(stage["seconds"] or 0 for stage in training)
+        # Each pass trains on what is not held back for testing.
+        tested = sum(stage["label"].startswith("testing") for stage in run["stages"])
+        share = 1 - run["test_share"] if tested else 1.0
+        measured = [stage["joules"] for stage in run["stages"]]
+        whole = all(joules is not None for joules in measured)
+        rows.append({
+            **{key: run[key] for key in (
+                "id", "job_id", "finished", "model", "model_name", "data_name",
+                "examples", "passes", "batch_size", "method", "device", "tokens",
+                "memory_gb", "estimated_memory_gb", "test_losses")},
+            "seconds": sum(stage["seconds"] or 0 for stage in run["stages"]),
+            "estimated_seconds": sum(stage["estimated_seconds"]
+                                     for stage in run["stages"]),
+            "joules": sum(measured) if whole else None,
+            "estimated_joules": sum(stage["estimated_joules"]
+                                    for stage in run["stages"]),
+            "training_tokens_per_second": (run["tokens"] * share / seconds
+                                           if run["tokens"] and seconds else None),
+        })
+    return rows
 
 
 def latest() -> dict | None:

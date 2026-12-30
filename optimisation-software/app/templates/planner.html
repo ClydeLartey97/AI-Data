@@ -4,189 +4,98 @@
 <title>Plan work · Optimisation Software</title>
 __THEME_BOOTSTRAP__
 <style>
-:root { color-scheme:light dark; --bg:#F2F2F7; --card:#fff; --text:#000;
-  --text-2:rgba(60,60,67,.62); --text-3:rgba(60,60,67,.30); --sep:rgba(60,60,67,.18);
-  --blue:#007AFF; --green:#248A3D; --orange:#B35300; --red:#C7261B;
-  --price:var(--blue); --carbon:var(--green);
-  --shadow:0 1px 2px rgba(0,0,0,.04),0 6px 20px rgba(0,0,0,.06); }
-@media(prefers-color-scheme:dark) { :root:not([data-theme="light"]) { --bg:#000; --card:#1C1C1E; --text:#fff;
-  --text-2:rgba(235,235,245,.62); --text-3:rgba(235,235,245,.30);
-  --sep:rgba(84,84,88,.65); --blue:#0A84FF; --green:#2A9D48;
-  --orange:#E08A2E; --red:#E2554A; --shadow:none; } }
-:root[data-theme="dark"] { --bg:#000; --card:#1C1C1E; --text:#fff;
-  --text-2:rgba(235,235,245,.62); --text-3:rgba(235,235,245,.30);
-  --sep:rgba(84,84,88,.65); --blue:#0A84FF; --green:#2A9D48;
-  --orange:#E08A2E; --red:#E2554A; --shadow:none; }
-*{box-sizing:border-box} body{margin:0;padding:0 24px 72px;background:var(--bg);color:var(--text);
-font:15px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Arial,sans-serif;
--webkit-font-smoothing:antialiased} .wrap{max-width:1180px;margin:0 auto}
-header{padding:30px 0 26px} h1{font-size:40px;line-height:1.08;letter-spacing:-.025em;margin:0 0 6px}
-.sub{font-size:17px;color:var(--text-2);margin:0} nav{display:inline-flex;gap:2px;margin-top:16px;
-padding:3px;border-radius:11px;background:color-mix(in srgb,var(--text) 5%,transparent)}
-nav a{font-size:13px;font-weight:600;text-decoration:none;padding:6px 14px;border-radius:8px;
-color:var(--text-2);transition:background .15s ease,color .15s ease}
-nav a:hover{color:var(--text)}
-nav a.on{background:var(--card);color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.10)} .card{background:var(--card);border-radius:18px;
-padding:22px 24px;box-shadow:var(--shadow);margin-bottom:18px} .card h2{font-size:20px;margin:0 0 4px}
-.note{color:var(--text-2);font-size:13px;margin:0 0 17px} .controls{display:grid;
-grid-template-columns:repeat(auto-fit,minmax(166px,1fr));gap:14px} .ctl{display:flex;flex-direction:column;gap:6px}
-.ctl label{font-size:12px;color:var(--text-2);font-weight:550} select,input{width:100%;font:inherit;font-size:13px;
-padding:9px 11px;border:1px solid var(--sep);border-radius:10px;background:var(--card);color:var(--text)}
-select:focus,input:focus,button:focus-visible{outline:3px solid color-mix(in srgb,var(--blue) 25%,transparent);
-outline-offset:1px} .joined{display:flex} .joined input{border-radius:10px 0 0 10px}
-.joined button,.primary{border:0;background:var(--blue);color:#fff;font:600 13px inherit;padding:0 13px;cursor:pointer}
-.joined button{border-radius:0 10px 10px 0} .seg{display:flex;background:color-mix(in srgb,var(--text) 5%,transparent);
-padding:3px;border-radius:10px} .seg button{flex:1;border:0;background:transparent;color:var(--text-2);
-font:600 13px inherit;padding:7px 10px;border-radius:8px;cursor:pointer} .seg button.on{background:var(--card);
-color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.12)} .range-row{display:grid;grid-template-columns:1fr 38px;
-align-items:center;gap:7px} input[type=range]{padding:0;border:0;accent-color:var(--blue)} .weight{font-size:12px;
-text-align:right;font-variant-numeric:tabular-nums} .hide{display:none!important}
-.status{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:18px;padding:10px 13px;
-border-radius:11px;background:color-mix(in srgb,var(--green) 9%,transparent);color:var(--green);font-size:12px}
-.status b{font-weight:700} .status .sep{color:var(--text-3)} .tiles{display:grid;
-grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:1px;background:var(--sep);border-radius:14px;overflow:hidden}
-.tile{padding:15px 16px;background:var(--card)} .tile label{display:block;color:var(--text-2);font-size:11px}
-.tile strong{display:block;font-size:25px;letter-spacing:-.02em;margin:3px 0 1px;font-variant-numeric:tabular-nums}
-.tile small{display:block;color:var(--text-2);font-size:11px} .trace{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;
-margin-top:18px} .step{position:relative;padding:14px;border-radius:12px;background:color-mix(in srgb,var(--text) 4%,transparent)}
-.step:not(:last-child)::after{content:">";position:absolute;right:-9px;top:50%;z-index:2;color:var(--text-3)}
-.step label{display:block;color:var(--text-2);font-size:11px;letter-spacing:-0.005em}
-.step b{display:block;font-size:14px;margin:4px 0} .step span{display:block;color:var(--text-2);font-size:11px}
-.why{margin:16px 0 0;color:var(--text-2);font-size:13px} .why b{color:var(--text)}
-.grid2{display:grid;grid-template-columns:minmax(300px,.8fr) minmax(460px,1.2fr);gap:18px}
-.pnl{background:var(--card);border-radius:18px;padding:20px 22px;box-shadow:var(--shadow);margin-bottom:18px;min-height:330px}
-.pnl h3{margin:0 0 4px;font-size:18px} .pnl .note{margin-bottom:12px} #pareto{width:100%;height:auto;display:block}
-.axis{stroke:var(--text-3);stroke-width:1;vector-effect:non-scaling-stroke} .gridline{stroke:var(--sep);stroke-width:1;vector-effect:non-scaling-stroke} .dot{fill:var(--blue);opacity:.25}
-.dot.front{fill:var(--green);opacity:.8} .dot.selected{fill:var(--orange);opacity:1;stroke:var(--card);stroke-width:3}
-.axis-label{fill:var(--text-2);font-size:11.5px} .legend{display:flex;gap:14px;color:var(--text-2);font-size:11px}
-.legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px;background:var(--blue)}
-.legend i.front{background:var(--green)} .legend i.sel{background:var(--orange)}
-.table-card{overflow:hidden} .scroll{overflow:auto;max-height:420px} table{width:100%;border-collapse:collapse;
-font-size:12px;font-variant-numeric:tabular-nums} th,td{padding:8px 9px;border-bottom:1px solid var(--sep);text-align:right;
-white-space:nowrap} th{position:sticky;top:0;background:var(--card);z-index:1;color:var(--text-2);font-weight:550}
-th:first-child,td:first-child{text-align:left} tr.best td{background:color-mix(in srgb,var(--green) 9%,transparent)}
-.pill{font-size:9px;padding:2px 5px;border-radius:5px;background:color-mix(in srgb,var(--green) 13%,transparent);color:var(--green)}
-.empty{padding:20px;border-radius:12px;background:color-mix(in srgb,var(--red) 10%,transparent);color:var(--red)}
-.method{display:grid;grid-template-columns:repeat(3,1fr);gap:12px} .method div{padding:13px;border:1px solid var(--sep);border-radius:12px}
-.method b{display:block;font-size:12px;margin-bottom:4px} .method span{color:var(--text-2);font-size:11px}
-.foot{color:var(--text-2);font-size:12px;margin-top:24px} __PANEL_CSS__
-.section-head{display:flex;justify-content:space-between;gap:12px;align-items:start;flex-wrap:wrap}
-.actions{display:flex;gap:7px;flex-wrap:wrap} .actions button{border:1px solid var(--sep);border-radius:9px;
-background:var(--card);color:var(--text);font:600 11px inherit;padding:7px 10px;cursor:pointer}
-.actions button:hover{border-color:var(--blue);color:var(--blue)}
-.audit-status{width:100%;text-align:right;color:var(--text-2);font-size:12px}.audit-status:empty{display:none}
-.objective-choice{margin-top:16px;padding:14px;border:1px solid var(--sep);border-radius:12px}
-.objective-choice>span{display:block;margin-bottom:8px;color:var(--text-2);font-size:11px;font-weight:600}
-.objective-presets{display:flex;gap:7px;flex-wrap:wrap}.objective-presets button{border:1px solid var(--sep);
-border-radius:9px;background:var(--card);color:var(--text-2);padding:7px 11px;font:600 12px inherit;cursor:pointer}
-.objective-presets button:hover,.objective-presets button.on{border-color:var(--blue);color:var(--blue);
-background:color-mix(in srgb,var(--blue) 7%,var(--card))}.advanced-controls{margin-top:14px;
-border-top:1px solid var(--sep);padding-top:12px}.advanced-controls summary{cursor:pointer;color:var(--text);
-font-size:13px;font-weight:650}.advanced-controls summary span{display:block;margin-top:2px;color:var(--text-2);
-font-size:11px;font-weight:500}.advanced-controls>.controls{margin-top:14px}
-@media(max-width:800px){.grid2{grid-template-columns:1fr}.trace,.method{grid-template-columns:1fr 1fr}
-.step::after{display:none}} @media(max-width:560px){h1{font-size:32px}body{padding-left:14px;padding-right:14px}
-.trace,.method{grid-template-columns:1fr}}
+__PANEL_CSS__
 __THEME_CSS__
-.grid2{gap:40px;border-top:1px solid var(--sep)}.grid2>:is(.card,.pnl):not(.pnl-open){border-top:0}
-.objective-choice{border:0;padding:0;margin-top:16px}.objective-choice>span{font-size:12px;font-weight:400;margin-bottom:5px}
-.advanced-controls{border-top:0;margin-top:12px;padding-top:0}
-.scroll th:first-child,.scroll td:first-child{white-space:normal}
-.scroll td:last-child,.scroll th:last-child{padding-right:18px}
-@media(min-width:900px){.card>.controls{grid-template-columns:repeat(5,1fr)}}
-.tile{max-width:210px}.why{margin-top:14px;font-size:13px}
+.hide{display:none!important}
+.joined{display:flex;gap:8px}.joined input{flex:1}
+.plan-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px 24px;margin:34px 0 14px}
+.price-plot{position:relative}#planPrices{display:block;width:100%;overflow:visible}
+.why{margin-top:10px}#notes .why:first-child{margin-top:18px}
+.range-row{display:flex;align-items:center;gap:12px;min-height:38px}.range-row input{flex:1}.weight{min-width:26px;text-align:right}
+.pnl{margin-top:0!important}#pareto{display:block;width:100%;max-width:760px;height:auto}
+.gridline{stroke:var(--rule)}.axis{stroke:var(--text-3)}.axis-label{fill:var(--text-2);font-size:9.5px}
+.dot{fill:var(--s3);opacity:.55}.dot.front{fill:var(--sheet);stroke:var(--text);stroke-width:1.4;opacity:1}.dot.selected{fill:var(--text);opacity:1}
+.legend{display:flex;flex-wrap:wrap;gap:6px 20px;margin-top:12px;color:var(--text-2);font-size:13px}.legend span{display:inline-flex;align-items:center;gap:7px}
+.legend i{width:9px;height:9px;border-radius:50%;background:var(--s3)}.legend i.front{background:var(--sheet);box-shadow:0 0 0 1.5px var(--text)}.legend i.sel{background:var(--text)}
+tr.best td{font-weight:600}
+.fold h3{margin:26px 0 12px}.fold h3:first-child{margin-top:0}
 </style></head><body>__THEME_CONTROL__
 <header class="top-bar"><span class="top-bar-name">Optimisation Software</span>__NAVIGATION__</header>
-<div class="wrap">
-<header class="page-head"><div><h1>Plan work</h1>
-<p>__MARKET_NAME__, __LOCATION_NAME__. __SIGNAL_MODE__ (__POINTS_COUNT__ half-hours)</p></div></header>
-
-<section class="card"><h2>Work to run</h2>
-<div class="controls">
-  <div class="ctl"><label for="model">Model</label><select id="model">__MODEL_OPTIONS__</select></div>
-  <div class="ctl"><label>Task</label><div class="seg" id="task"><button class="on" data-task="training">Training</button>
-    <button data-task="inference">Inference</button></div></div>
-  <div class="ctl"><label for="count">Accelerators</label><select id="count">__COUNT_OPTIONS__</select></div>
-  <div class="ctl"><label for="tokens">Token budget</label><select id="tokens">
-    <option value="10000000">10M</option><option value="100000000">100M</option>
-    <option value="1000000000" selected>1B</option><option value="10000000000">10B</option>
-    <option value="100000000000">100B</option></select></div>
-  <div class="ctl"><label for="deadline">Finish within</label><select id="deadline">
+<main>
+<header class="ask"><h1><span class="gap"><select id="task" aria-label="Train or run"><option value="training">Train</option><option value="inference">Run</option></select></span> <span class="gap"><select id="model" aria-label="Model">__MODEL_OPTIONS__</select></span> for <span class="gap"><select id="tokens" data-typed="count" data-least="1" data-most="1e16" aria-label="Tokens">
+    <option value="10000000">10 million</option><option value="100000000">100 million</option>
+    <option value="1000000000" selected>1 billion</option><option value="10000000000">10 billion</option>
+    <option value="100000000000">100 billion</option><option value="15000000000000">15 trillion</option></select></span> tokens on <span class="gap"><input id="count" type="number" min="1" max="1024" step="1" value="8" inputmode="numeric" aria-label="Number of devices"></span> devices within <span class="gap"><select id="deadline" data-typed="time" data-least="0.5" data-most="48" data-over="The longest is 48 hours, because prices are only known that far ahead." aria-label="Finish within">
     <option value="6">6 hours</option><option value="12">12 hours</option><option value="24" selected>24 hours</option>
-    <option value="36">36 hours</option><option value="48">48 hours</option></select></div>
-  </div>
-  <div class="objective-choice"><span>Choose the plan with the</span><div class="objective-presets">
-    <button type="button" data-objective="balanced">Best balance</button>
-    <button type="button" data-objective="cost">Lowest cost</button>
-    <button type="button" data-objective="carbon">Lowest carbon</button>
-    <button type="button" data-objective="speed">Earliest finish</button>
-  </div></div>
-  <details class="more advanced-controls"><summary>More settings</summary>
-  <h3>Market and limits</h3><div class="controls">
-  <div class="ctl"><label for="market">Market</label><select id="market">
+    <option value="36">36 hours</option><option value="48">48 hours</option></select>,</span> at the <span class="gap"><select id="objective" aria-label="What matters most"><option value="balanced" data-objective="balanced">best balance of cost and carbon</option><option value="cost" data-objective="cost">lowest cost</option><option value="carbon" data-objective="carbon">lowest carbon</option><option value="speed" data-objective="speed">earliest finish</option><option value="" id="ownWeights" hidden>weights I set below</option></select></span></h1>
+<p>Compares every kind of device and every start time. __MARKET_NAME__, __LOCATION_NAME__. __SIGNAL_MODE__.</p></header>
+
+<section class="sheet" id="decision" aria-label="Best plan">
+<div class="answer" id="planBox"><div class="answer-lead"><strong id="planLead">–</strong><span id="planSub"></span></div><div class="facts" id="result"></div></div>
+<div id="noPlan" hidden><div class="stop"><div class="answer-lead small"><strong id="noPlanTitle"></strong><span id="noPlanWhy"></span></div></div><div class="next" id="noPlanNext"></div></div>
+<div id="planBody"><div class="plan-head"><h2>Price per MWh, and when it runs</h2><div class="key" id="priceKey"></div></div>
+<div class="price-plot"><svg id="planPrices" tabindex="0" role="img" aria-label="Price for each half-hour, with the plan below. Use the arrow keys to read each price."></svg><div class="tip" id="priceTip" hidden></div></div>
+<div id="notes"></div>
+<div class="next"><button type="button" class="primary" id="saveDecision">Save to History</button><details class="menu"><summary>Share or export</summary><div class="menu-items"><button type="button" id="copyLink">Copy review link</button>
+<button type="button" id="exportPlan">Plan JSON</button><button type="button" id="exportCsv">Alternatives CSV</button></div></details>
+<span class="status" id="auditStatus" role="status"></span></div></div>
+</section>
+
+<section class="folds">
+<details class="fold" id="tabOthers"><summary><b>Other plans</b><span id="sumOthers"></span></summary><div class="inside"><p class="note" id="countNote"></p>
+<div class="table-wrap"><table><thead><tr><th>Hardware</th><th>Start, UTC</th><th>Time</th><th>Energy</th><th>Cost</th><th>Carbon</th><th>Score</th></tr></thead><tbody id="rows"></tbody></table></div></div></details>
+<details class="fold"><summary><b id="chartTitle">Cost against carbon</b><span id="sumChart"></span></summary><div class="inside"><section class="pnl"><h3 class="sr-only">Cost against carbon</h3><p class="note" id="chartNote">Each dot is one device and start time. Ringed dots are not beaten on both cost and carbon.</p>
+<svg id="pareto" viewBox="0 0 440 300" role="img" aria-label="Cost and carbon of every possible plan"></svg>
+<div class="legend"><span><i></i>Possible</span><span id="frontKey"><i class="front"></i>Not beaten</span><span><i class="sel"></i>Chosen</span></div></section></div></details>
+<details class="fold"><summary><b>Limits</b><span id="sumLimits"></span></summary><div class="inside"><div class="controls">
+<div class="ctl"><label for="maxCost">Cost cap, __SYMBOL__ (0 for none)</label><input id="maxCost" type="number" min="0" step="0.01" value="0"></div>
+<div class="ctl"><label for="maxCarbon">Carbon cap, kg (0 for none)</label><input id="maxCarbon" type="number" min="0" step="0.01" value="0"></div>
+<div class="ctl"><label for="maxDelay">Latest start, hours (-1 for any)</label><input id="maxDelay" type="number" min="-1" step="0.5" value="-1"></div>
+<div class="ctl"><label for="gpuhour">One accelerator hour is worth, __SYMBOL__</label><input id="gpuhour" type="number" min="0" step="0.1" value="0"></div>
+</div></div></details>
+<details class="fold"><summary><b>Hardware and memory</b><span id="sumMemory"></span></summary><div class="inside"><div class="controls">
+<div class="ctl"><label for="precision">Precision</label><select id="precision">__PRECISION_OPTIONS__</select></div>
+<div class="ctl"><label for="powerlimit">Power per accelerator</label><select id="powerlimit">
+    <option value="off">Full power only</option><option value="try">Also try 85% and 70%</option></select></div>
+<div class="ctl training-only"><label for="shard">Training memory</label><select id="shard">
+    <option value="zero3">FSDP / ZeRO-3 sharded</option><option value="replicated">Replicated</option></select></div>
+<div class="ctl training-only"><label for="statebytes">Bytes per parameter</label><select id="statebytes">
+    <option value="16">16, mixed-precision Adam</option><option value="8">8, reduced-state optimiser</option></select></div>
+<div class="ctl training-only"><label for="headroom">Memory kept spare</label><select id="headroom">
+    <option value="10">10%</option><option value="20" selected>20%</option><option value="30">30%</option><option value="50">50%</option></select></div>
+<div class="ctl inference-only hide"><label for="context">Context length</label><select id="context">
+    <option value="2048">2k</option><option value="8192" selected>8k</option><option value="32768">32k</option>
+    <option value="131072">128k</option></select></div>
+<div class="ctl inference-only hide"><label for="batch">Concurrent sequences</label><select id="batch">
+    <option value="1">1</option><option value="8" selected>8</option><option value="32">32</option><option value="128">128</option></select></div>
+<div class="ctl inference-only hide"><label for="kvprecision">KV cache precision</label><select id="kvprecision">
+    <option value="bf16">bf16</option><option value="fp16">fp16</option><option value="fp8">fp8</option><option value="int8">int8</option></select></div>
+<div class="ctl"><label for="pue">Facility PUE</label><select id="pue"><option value="1">1.00</option>
+    <option value="1.1">1.10</option><option value="1.2" selected>1.20</option><option value="1.3">1.30</option>
+    <option value="1.4">1.40</option><option value="1.5">1.50</option></select></div>
+<div class="ctl"><label for="system">System efficiency</label><select id="system"><option value="100">100%</option>
+    <option value="90">90%</option><option value="85" selected>85%</option><option value="80">80%</option><option value="70">70%</option></select></div>
+</div></div></details>
+<details class="fold"><summary><b>Market</b><span>__MARKET_NAME__, __LOCATION_NAME__</span></summary><div class="inside"><div class="controls">
+<div class="ctl"><label for="market">Market</label><select id="market">
     <option value="GB"__GB_SELECTED__>Great Britain</option>
     <optgroup label="United States">
       <option value="CAISO"__CAISO_SELECTED__>California ISO</option>
       <option value="NYISO"__NYISO_SELECTED__>New York ISO</option><option value="MISO"__MISO_SELECTED__>Midcontinent ISO</option><option value="ERCOT"__ERCOT_SELECTED__>ERCOT (Texas)</option>
     </optgroup>
   </select></div>
-  <div class="ctl"><label for="location">Grid location</label><select id="location">__LOCATION_OPTIONS__</select></div>
-  __CUSTOM_NODE__
-  <div class="ctl"><label for="gpuhour">One accelerator hour is worth, __SYMBOL__</label>
-    <input id="gpuhour" type="number" min="0" step="0.1" value="0"></div>
-  <div class="ctl"><label for="maxCost">Cost cap, __SYMBOL__ (0 for none)</label>
-    <input id="maxCost" type="number" min="0" step="0.01" value="0"></div>
-  <div class="ctl"><label for="maxCarbon">Carbon cap, kg (0 for none)</label>
-    <input id="maxCarbon" type="number" min="0" step="0.01" value="0"></div>
-  <div class="ctl"><label for="maxDelay">Latest start, hours (-1 for any)</label>
-    <input id="maxDelay" type="number" min="-1" step="0.5" value="-1"></div>
-  </div>
-  <h3>Hardware and memory</h3><div class="controls">
-  <div class="ctl"><label for="precision">Precision</label><select id="precision">__PRECISION_OPTIONS__</select></div>
-  <div class="ctl"><label for="powerlimit">Power per accelerator</label><select id="powerlimit">
-    <option value="off">Full power only</option><option value="try">Also try 85% and 70%</option></select></div>
-  <div class="ctl training-only"><label for="shard">Training memory</label><select id="shard">
-    <option value="zero3">FSDP / ZeRO-3 sharded</option><option value="replicated">Replicated</option></select></div>
-  <div class="ctl training-only"><label for="statebytes">Bytes per parameter</label><select id="statebytes">
-    <option value="16">16 · mixed-precision Adam</option><option value="8">8 · reduced-state optimiser</option></select></div>
-  <div class="ctl training-only"><label for="headroom">Memory kept spare</label><select id="headroom">
-    <option value="10">10%</option><option value="20" selected>20%</option><option value="30">30%</option><option value="50">50%</option></select></div>
-  <div class="ctl inference-only hide"><label for="context">Context length</label><select id="context">
-    <option value="2048">2k</option><option value="8192" selected>8k</option><option value="32768">32k</option>
-    <option value="131072">128k</option></select></div>
-  <div class="ctl inference-only hide"><label for="batch">Concurrent sequences</label><select id="batch">
-    <option value="1">1</option><option value="8" selected>8</option><option value="32">32</option><option value="128">128</option></select></div>
-  <div class="ctl inference-only hide"><label for="kvprecision">KV cache precision</label><select id="kvprecision">
-    <option value="bf16">bf16</option><option value="fp16">fp16</option><option value="fp8">fp8</option><option value="int8">int8</option></select></div>
-  <div class="ctl"><label for="pue">Facility PUE</label><select id="pue"><option value="1">1.00</option>
-    <option value="1.1">1.10</option><option value="1.2" selected>1.20</option><option value="1.3">1.30</option>
-    <option value="1.4">1.40</option><option value="1.5">1.50</option></select></div>
-  <div class="ctl"><label for="system">System efficiency</label><select id="system"><option value="100">100%</option>
-    <option value="90">90%</option><option value="85" selected>85%</option><option value="80">80%</option><option value="70">70%</option></select></div>
-  </div>
-  <h3>How much each one counts</h3><div class="controls">
-  <div class="ctl"><label for="costW">Cost</label><div class="range-row"><input id="costW" type="range" min="0" max="100" value="50"><span class="weight" id="costWV">50</span></div></div>
-  <div class="ctl"><label for="carbonW">Carbon</label><div class="range-row"><input id="carbonW" type="range" min="0" max="100" value="50"><span class="weight" id="carbonWV">50</span></div></div>
-  <div class="ctl"><label for="delayW">Finishing early</label><div class="range-row"><input id="delayW" type="range" min="0" max="100" value="0"><span class="weight" id="delayWV">0</span></div></div>
-  </div></details></section>
-
-<section class="card" id="decision"><div class="section-head"><div><h2>Best plan</h2></div><div class="actions">
-<button type="button" id="saveDecision">Save to History</button><details class="menu"><summary>Share or export</summary><div class="menu-items"><button type="button" id="copyLink">Copy review link</button>
-<button type="button" id="exportPlan">Plan JSON</button><button type="button" id="exportCsv">Alternatives CSV</button></div></details>
-<div class="audit-status" id="auditStatus" aria-live="polite"></div></div></div>
-<div id="result"></div></section>
-<div class="grid2">
-  <section class="pnl"><h3 id="chartTitle">Cost against carbon</h3><p class="note" id="chartNote">Each dot is one device and start time. Green dots are not beaten on both cost and carbon.</p>
-    <svg id="pareto" viewBox="0 0 440 300" role="img" aria-label="Cost and carbon Pareto frontier"></svg>
-    <div class="legend"><span><i></i>Possible</span><span id="frontKey"><i class="front"></i>Not beaten</span><span><i class="sel"></i>Chosen</span></div></section>
-  <section class="card table-card"><h2>Alternatives</h2><p class="note" id="countNote"></p>
-    <div class="scroll"><table><thead><tr><th>Hardware</th><th>Start UTC</th><th>Runtime</th><th>Energy</th>
-    <th>Cost</th><th>Carbon</th><th>Score</th></tr></thead><tbody id="rows"></tbody></table></div></section>
+<div class="ctl"><label for="location">Grid location</label><select id="location">__LOCATION_OPTIONS__</select></div>
+__CUSTOM_NODE__
+</div><p class="fine">__POINTS_COUNT__ half-hours of prices. __PROVENANCE__ __CARBON_LABEL__ is not presented as nodal carbon.</p></div></details>
+<details class="fold"><summary><b>How the plan is chosen</b><span id="sumWeights"></span></summary><div class="inside"><div class="controls">
+<div class="ctl"><label for="costW">Cost</label><div class="range-row"><input id="costW" type="range" min="0" max="100" value="50"><span class="weight" id="costWV">50</span></div></div>
+<div class="ctl"><label for="carbonW">Carbon</label><div class="range-row"><input id="carbonW" type="range" min="0" max="100" value="50"><span class="weight" id="carbonWV">50</span></div></div>
+<div class="ctl"><label for="delayW">Finishing early</label><div class="range-row"><input id="delayW" type="range" min="0" max="100" value="0"><span class="weight" id="delayWV">0</span></div></div>
 </div>
-<section class="card"><details class="more" style="margin:0"><summary>How the plan is chosen</summary>
-<p class="note">Devices that run out of memory or miss the deadline are dropped, along with any start time over a limit. Every remaining half-hour start is priced exactly. Cost, carbon and delay, which is the time until the job finishes, are each scaled from 0 to 1, multiplied by the weights above and added up. The lowest score wins.</p></details></section>
-<p class="foot">__PROVENANCE__ __CARBON_LABEL__ is not presented as nodal carbon. These settings are kept in the page address, so a link shares them.</p>
-</div><script>
+<p class="fine">Devices that run out of memory or miss the deadline are dropped, along with any start time over a limit. Every remaining half-hour start is priced exactly. Cost, carbon and delay, which is the time until the job finishes, are each scaled from 0 to 1, multiplied by the weights above and added up. The lowest score wins. These settings are kept in the page address, so a link shares them.</p></div></details>
+</section>
+</main>
+<script>
 var D=__DEVICES_JSON__; var M=__MODELS_JSON__; var G=__POINTS_JSON__;
 var BYTES=__BYTES_PER_PARAM_JSON__; var SYMBOL=__SYMBOL_JSON__;
 var LAST_PLAN=null;
@@ -226,7 +135,7 @@ function validateState(){if(!M[S.model])S.model="llama31-8b";if(!BYTES[S.precisi
 if(["training","inference"].indexOf(S.task)<0)S.task="training";if(["zero3","replicated"].indexOf(S.shard)<0)S.shard="zero3";
 if(!BYTES[S.kvprecision])S.kvprecision="bf16";if(["off","try"].indexOf(S.powerlimit)<0)S.powerlimit="off";if([8,16].indexOf(S.statebytes)<0)S.statebytes=16;
 if([10,20,30,50].indexOf(S.headroom)<0)S.headroom=20;
-if(!(S.count>0))S.count=8;if(!(S.tokens>0))S.tokens=1e9;S.deadline=Math.min(48,Math.max(.5,S.deadline||24));
+S.count=Math.min(1024,Math.max(1,Math.round(S.count)||8));if(!(S.tokens>0))S.tokens=1e9;S.deadline=Math.min(48,Math.max(.5,S.deadline||24));
 S.pue=Math.min(3,Math.max(1,S.pue||1.2));S.system=Math.min(100,Math.max(1,S.system||85));
 S.context=Math.max(1,S.context||8192);S.batch=Math.max(1,S.batch||8);["costW","carbonW","delayW"].forEach(function(k){S[k]=Math.min(100,Math.max(0,S[k]||0))});
 S.maxCost=Math.max(0,S.maxCost||0);S.maxCarbon=Math.max(0,S.maxCarbon||0);S.gpuhour=Math.max(0,S.gpuhour||0);S.maxDelay=Math.max(-1,Number.isFinite(S.maxDelay)?S.maxDelay:-1)}
@@ -268,7 +177,7 @@ var ticks=[];for(var v=a;v<=b+step*1e-6&&ticks.length<12;v+=step)ticks.push(+v.t
 return {lo:a,hi:b,ticks:ticks,decimals:step>=1?0:Math.min(3,-Math.floor(Math.log10(step)))}}
 function drawChart(options,selected){var svg=document.getElementById("pareto"),pts=options.filter(x=>x.cost!==null&&(!CARBON_OK||x.carbon!==null));
 var fx=CARBON_OK?x=>x.total:x=>x.delay,fy=CARBON_OK?x=>x.carbon:x=>x.total,xName=CARBON_OK?"Cost ("+SYMBOL+")":"Start, hours from now",yName=CARBON_OK?"Carbon (kg CO₂)":"Cost ("+SYMBOL+")",front=x=>CARBON_OK&&x.pareto,xUnit=CARBON_OK?SYMBOL:"";
-document.getElementById("frontKey").hidden=!CARBON_OK;if(!CARBON_OK){document.getElementById("chartTitle").textContent="Cost by start time";document.getElementById("chartNote").textContent="Each dot is one device and start time."}
+document.getElementById("frontKey").hidden=!CARBON_OK;if(!CARBON_OK){document.getElementById("chartTitle").textContent="Cost by start time";document.querySelector(".pnl h3").textContent="Cost by start time";document.getElementById("chartNote").textContent="Each dot is one device and start time."}
 if(!pts.length){svg.dataset.inspector=JSON.stringify({kind:"scatter",xLabel:xName,yLabel:yName,precision:3,series:[]});
 svg.innerHTML='<text x="20" y="40" class="axis-label">No prices to plot.</text>';return}
 var W=440,H=300,L=46,R=12,T=12,B=40,xs=axisTicks(Math.min(...pts.map(fx)),Math.max(...pts.map(fx)),5),
@@ -286,26 +195,65 @@ function inspectorPoint(x){return [fx(x),fy(x),x.e.name+', '+new Date(x.time).to
 svg.dataset.inspector=JSON.stringify({kind:"scatter",xLabel:xName,xPrecision:2,
 yLabel:yName,precision:CARBON_OK?3:2,xSummary:CARBON_OK,pointLabel:"Placement",
 plot:{left:L,right:W-R,top:T,bottom:H-B,xmin:xlo,xmax:xhi,ymin:ylo,ymax:yhi},
-series:[{name:"Possible",color:"--blue",pointsOnly:true,radius:2.7,points:pts.filter(x=>!front(x)&&x!==selected).map(inspectorPoint)},
-{name:"Not beaten",color:"--green",pointsOnly:true,radius:4,points:pts.filter(x=>front(x)&&x!==selected).map(inspectorPoint)},
-{name:"Chosen",color:"--orange",pointsOnly:true,radius:5.5,points:selected?[inspectorPoint(selected)]:[]}]})}
-function renderPlan(){["costW","carbonW","delayW"].forEach(k=>document.getElementById(k+"V").textContent=S[k]);
-var preset=S.costW===50&&S.carbonW===50&&S.delayW===0?"balanced":S.costW===100&&S.carbonW===0&&S.delayW===0?"cost":S.costW===0&&S.carbonW===100&&S.delayW===0?"carbon":S.costW===0&&S.carbonW===0&&S.delayW===100?"speed":"";document.querySelectorAll("[data-objective]").forEach(function(button){button.classList.toggle("on",button.dataset.objective===preset)});
-var box=document.getElementById("result");if(S.costW+S.carbonW+S.delayW<=0){LAST_PLAN=null;box.innerHTML='<div class="empty"><b>No objective selected.</b> Set at least one of the cost, carbon or delay weights above zero.</div>';
-document.getElementById("rows").innerHTML="";drawChart([],null);return}var plan=enumerate(),out=plan.options;if(!out.length){box.innerHTML='<div class="empty"><b>No feasible plan.</b> Adjust the deadline, fleet size, memory mode, or objective signals.</div>';
-LAST_PLAN=null;document.getElementById("rows").innerHTML="";drawChart([],null);return}var x=out[0],m=M[S.model],d=x.e.d,prov=S.task==="inference"?d.bwprov:d.prov,ts=new Date(x.time),finish=x.finish;LAST_PLAN={selected:x,options:out};
-box.innerHTML='<div class="tiles">'+tile("Hardware",S.count+'x '+x.e.name,d.vendor+', '+({SPEC:'datasheet figures',MEASURED:'measured',PUBLISHED:'published results'}[prov]||prov.toLowerCase()))+tile("Start",ts.toLocaleString("en-GB",{timeZone:"UTC",weekday:"short",hour:"2-digit",minute:"2-digit"}),'UTC, '+nf(x.delay,1)+' h from now')+
-tile("Finish",finish.toLocaleString("en-GB",{timeZone:"UTC",weekday:"short",hour:"2-digit",minute:"2-digit"}),duration(x.e.hours)+' runtime')+
-tile("Facility energy",nf(x.kwh,1)+' kWh',nf(x.e.itkw,1)+' kW IT · PUE '+nf(S.pue,2))+
-tile(S.gpuhour>0?"Electricity":"Cost",x.cost===null?'Not weighted':cash(x.cost),'__PRICE_LABEL__')+
-(S.gpuhour>0&&x.total!==null?tile("Accelerator time",cash(x.total-x.cost),'until the job finishes'):'')+
-tile("Carbon",x.carbon===null?(CARBON_OK?'Not weighted':'Not available'):nf(x.carbon,2)+' kg',CARBON_OK?'__CARBON_LABEL__':'no carbon forecast')+'</div>'+
-'<p class="why">Lowest score of '+nf(out.length,0)+' possible combinations of device and start time.'+
-(plan.rejected.memory?' '+plan.rejected.memory+' devices do not have enough memory.':'')+(plan.rejected.deadline?' '+plan.rejected.deadline+' would miss the deadline.':'')+(plan.rejected.policy?' '+plan.rejected.policy+' start times break a limit.':'')+
-(CARBON_OK?'':' There is no carbon forecast, so this ranks on price alone'+(S.maxCarbon>0?' and the carbon limit is not applied':'')+'.')+'</p>'+waitNote(x,out)+powerNote(x,out);
-document.getElementById("countNote").textContent='Best 30 of '+nf(out.length,0);
-document.getElementById("rows").innerHTML=out.slice(0,30).map(function(o,i){var t=new Date(o.time).toLocaleString("en-GB",{timeZone:"UTC",weekday:"short",hour:"2-digit",minute:"2-digit"});
-return '<tr class="'+(i===0?'best':'')+'"><td>'+S.count+'x '+o.e.name+(o.pareto?' <span class="pill">not beaten</span>':'')+'</td><td>'+t+'</td><td>'+duration(o.e.hours)+'</td><td>'+nf(o.kwh,1)+' kWh</td><td>'+
+series:[{name:"Possible",color:"--s3",pointsOnly:true,radius:2.7,points:pts.filter(x=>!front(x)&&x!==selected).map(inspectorPoint)},
+{name:"Not beaten",color:"--s2",pointsOnly:true,radius:4,points:pts.filter(x=>front(x)&&x!==selected).map(inspectorPoint)},
+{name:"Chosen",color:"--s1",pointsOnly:true,radius:5.5,points:selected?[inspectorPoint(selected)]:[]}]})}
+function byId(id){return document.getElementById(id)}
+function clock(t,day){return new Date(t).toLocaleString("en-GB",Object.assign({timeZone:"UTC",hour:"2-digit",minute:"2-digit"},day?{weekday:"short"}:{})).replace(",","")}
+function devices(n){return n===1?"1 device":nf(n,0)+" devices"}
+/* Prices up to the deadline as half-hour columns, with the plan below on the
+   same axis. Lowest third cheap, highest third expensive, as on Overview. */
+var DRAWN=null;
+function drawPrices(x){DRAWN=x;var svg=byId("planPrices"),tip=byId("priceTip"),t0=Date.parse(G[0].t),until=t0+S.deadline*36e5,shown=G.filter(function(p){return Date.parse(p.t)<until}),
+prices=shown.map(function(p){return p.p}).filter(function(v){return v!==null});tip.hidden=true;byId("priceKey").replaceChildren();if(!prices.length){svg.innerHTML="";return}
+var sorted=prices.slice().sort(function(a,b){return a-b}),low=sorted[Math.floor((sorted.length-1)/3)],high=sorted[Math.ceil((sorted.length-1)*2/3)],apart=high-low>.005;
+function band(v){return v===null||!apart?"mid":v<=low?"cheap":v>=high?"dear":"mid"}
+function whole(v,up){var n=high-low<10?v:up?Math.ceil(v):Math.floor(v);return high-low<10?cash(n):cash(n).replace(".00","")}
+if(apart)[["cheap","Cheap, up to "+whole(low,true)],["","In between"],["dear","Expensive, from "+whole(high)]].forEach(function(row){var item=document.createElement("span"),mark=document.createElement("i");mark.className=row[0];item.append(mark,row[1]);byId("priceKey").appendChild(item)});
+var W=Math.max(260,svg.clientWidth||900),L=48,plotH=W<600?120:160,top=8,barY=top+plotH+34,H=barY+50,t1=t0+shown.length*18e5,pw=W-L,half=pw/shown.length,gap=half>9?2:1,
+scale=axisTicks(Math.min.apply(null,prices.concat(0)),Math.max.apply(null,prices.concat(0)),3),m="";
+function X(t){return L+pw*(t-t0)/(t1-t0)}function Y(v){return top+plotH*(1-(v-scale.lo)/(scale.hi-scale.lo))}
+scale.ticks.forEach(function(v){m+='<line class="'+(Math.abs(v)<1e-9?"tl-zero":"tl-grid")+'" x1="'+L+'" x2="'+W+'" y1="'+Y(v)+'" y2="'+Y(v)+'"/><text class="tl-axis" x="'+(L-10)+'" y="'+(Y(v)+4)+'" text-anchor="end">'+(v<0?"-":"")+SYMBOL+nf(Math.abs(v),scale.decimals)+'</text>'});
+shown.forEach(function(p,i){if(p.p===null)return;m+='<rect class="p-'+band(p.p)+'" x="'+(L+i*half+gap/2).toFixed(2)+'" y="'+Math.min(Y(p.p),Y(0)).toFixed(1)+'" width="'+Math.max(1,half-gap).toFixed(2)+'" height="'+Math.max(1.5,Math.abs(Y(p.p)-Y(0))).toFixed(1)+'" rx="1"/>'});
+var step=(S.deadline<=8?1:S.deadline<=16?2:S.deadline<=36?3:6)*(W<600?2:1)*36e5;
+for(var t=Math.ceil(t0/step)*step;t<t1;t+=step){var at=X(t);if(at>W-20)continue;m+='<text class="tl-axis" x="'+Math.max(at,L+4)+'" y="'+(top+plotH+20)+'" text-anchor="middle">'+(new Date(t).getUTCHours()?clock(t):new Date(t).toLocaleDateString("en-GB",{day:"numeric",month:"short",timeZone:"UTC"}))+'</text>'}
+m+='<rect class="tl-row" x="'+L+'" y="'+barY+'" width="'+pw+'" height="34" rx="3"/>';var from=Date.parse(x.time),to=+x.finish;
+shown.forEach(function(p,i){var a=Math.max(from,Date.parse(p.t)),b=Math.min(to,Date.parse(p.t)+18e5);if(b>a)m+='<rect class="p-'+band(p.p)+'" x="'+X(a).toFixed(2)+'" y="'+barY+'" width="'+Math.max(1.5,X(b)-X(a)+.4).toFixed(2)+'" height="34" shape-rendering="crispEdges"/>'});
+m+='<rect class="tl-cursor" y="'+top+'" width="'+half+'" height="'+plotH+'" visibility="hidden"/><rect class="tl-hit" x="'+L+'" y="'+top+'" width="'+pw+'" height="'+plotH+'"/>';
+svg.setAttribute("viewBox","0 0 "+W+" "+H);svg.style.height=H+"px";svg.innerHTML=m;var cursor=svg.querySelector(".tl-cursor"),at=-1;
+function hide(){tip.hidden=true;cursor.setAttribute("visibility","hidden")}
+function show(i){i=Math.max(0,Math.min(shown.length-1,i));at=i;if(shown[i].p===null)return hide();cursor.setAttribute("x",L+i*half);cursor.setAttribute("visibility","visible");
+tip.innerHTML="<b>"+cash(shown[i].p)+" per MWh</b><br><span>"+clock(shown[i].t,true)+" UTC</span>";tip.hidden=false;tip.style.left="0px";var wide=tip.offsetWidth;tip.style.left=Math.max(0,Math.min(W-wide,L+(i+.5)*half-wide/2))+"px";tip.style.top=Math.max(-8,Math.min(Y(shown[i].p),Y(0))-tip.offsetHeight-8)+"px"}
+var hit=svg.querySelector(".tl-hit");hit.addEventListener("pointermove",function(e){show(Math.floor((e.clientX-svg.getBoundingClientRect().left-L)/half))});hit.addEventListener("pointerleave",hide);
+svg.onblur=hide;svg.onkeydown=function(e){var d=e.key==="ArrowRight"?1:e.key==="ArrowLeft"?-1:0;if(d){e.preventDefault();show(at+d)}}}
+/* Nothing works. Say why, clear the old figures and offer changes that would. */
+function noPlan(title,why,fixes){LAST_PLAN=null;DRAWN=null;byId("planBox").hidden=byId("planBody").hidden=true;byId("noPlan").hidden=false;byId("noPlanTitle").textContent=title;byId("noPlanWhy").textContent=why;byId("result").innerHTML=byId("rows").innerHTML="";byId("countNote").textContent="";
+var box=byId("noPlanNext");box.replaceChildren();box.hidden=!fixes.length;fixes.forEach(function(fix){var b=document.createElement("button");b.type="button";b.textContent=fix[0];b.addEventListener("click",function(){Object.assign(S,fix[1]);fillControls();renderPlan()});box.appendChild(b)});
+byId("sumOthers").textContent=byId("sumChart").textContent="None";drawChart([],null);syncState()}
+function works(change){var was=Object.assign({},S);Object.assign(S,change);var yes=Object.keys(D).some(function(k){var e=estimate(k);return e.fit&&e.hours<=S.deadline});Object.assign(S,was);return yes}
+function whyNothing(r){var fixes=[],n=[2,4,8,16,32,64,128,256,512,1024].find(function(n){return n>S.count&&works({count:n})});
+if(S.deadline<48&&works({deadline:48}))fixes.push(["Allow 48 hours",{deadline:48}]);if(n)fixes.push(["Use "+n+" devices",{count:n}]);
+if(r.policy)fixes=[["Remove the limits",{maxCost:0,maxCarbon:0,maxDelay:-1}]];
+noPlan("Nothing can do this in "+Picker.words("time",S.deadline),[r.memory&&r.memory+" kinds of device do not have enough memory.",r.deadline&&r.deadline+" would take too long.",r.policy&&"Every start time that is left breaks one of your limits.",r.signal&&!r.policy&&"Some prices are missing for the hours that are left."].filter(Boolean).join(" ")||"There are not enough hours of prices.",fixes)}
+function describe(){byId("sumLimits").textContent=[S.maxCost>0&&"up to "+cash(S.maxCost),S.maxCarbon>0&&"up to "+nf(S.maxCarbon,2)+" kg of carbon",S.maxDelay>=0&&"start within "+S.maxDelay+" hours",S.gpuhour>0&&"an accelerator hour is worth "+cash(S.gpuhour)].filter(Boolean).join(", ").replace(/^./,function(c){return c.toUpperCase()})||"None set";
+byId("sumMemory").textContent=S.precision+", "+(S.task==="training"?(S.shard==="zero3"?"memory split across devices":"a full copy on each device")+", "+S.headroom+"% spare":nf(S.context,0)+" tokens of context, "+S.batch+" at once")+", PUE "+nf(S.pue,2)+(S.powerlimit==="try"?", lower power limits tried too":"");
+byId("sumWeights").textContent="Cost "+S.costW+", carbon "+S.carbonW+", finishing early "+S.delayW}
+function renderPlan(){["costW","carbonW","delayW"].forEach(k=>byId(k+"V").textContent=S[k]);describe();
+var preset=S.costW===50&&S.carbonW===50&&S.delayW===0?"balanced":S.costW===100&&S.carbonW===0&&S.delayW===0?"cost":S.costW===0&&S.carbonW===100&&S.delayW===0?"carbon":S.costW===0&&S.carbonW===0&&S.delayW===100?"speed":"";byId("ownWeights").hidden=!!preset;byId("objective").value=preset;
+if(S.costW+S.carbonW+S.delayW<=0){noPlan("Nothing to choose by","All three weights are zero.",[["Use cost and carbon",{costW:50,carbonW:50,delayW:0}]]);return}
+var plan=enumerate(),out=plan.options;if(!out.length){whyNothing(plan.rejected);return}
+var x=out[0],d=x.e.d,prov=S.task==="inference"?d.bwprov:d.prov;LAST_PLAN={selected:x,options:out};byId("planBox").hidden=byId("planBody").hidden=false;byId("noPlan").hidden=true;byId("auditStatus").textContent="";
+byId("planLead").textContent=x.delay<.01?"Start now":"Start "+clock(x.time,true);
+byId("planSub").textContent="On "+nf(S.count,0)+" \u00d7 "+x.e.name+", finished by "+clock(x.finish,true)+" UTC after "+duration(x.e.hours)+". Speed is from "+({SPEC:"the datasheet",MEASURED:"a measurement",PUBLISHED:"published results"}[prov]||"an estimate")+".";
+byId("result").innerHTML=tile(S.gpuhour>0?"Electricity":"Cost",x.cost===null?"Not weighted":cash(x.cost),"__PRICE_LABEL__")+(S.gpuhour>0&&x.total!==null?tile("Accelerator time",cash(x.total-x.cost),"until the job finishes"):"")+
+tile("Carbon",x.carbon===null?(CARBON_OK?"Not weighted":"Not available"):nf(x.carbon,2)+" kg",CARBON_OK?"__CARBON_LABEL__":"no carbon forecast")+tile("Energy",nf(x.kwh,1)+" kWh",nf(x.e.itkw,1)+" kW before cooling");
+byId("notes").innerHTML=(CARBON_OK?"":'<p class="why">There is no carbon forecast, so this ranks on price alone'+(S.maxCarbon>0?" and the carbon limit is not applied":"")+".</p>")+waitNote(x,out)+powerNote(x,out);
+drawPrices(x);
+byId("countNote").textContent="Best "+Math.min(30,out.length)+" of "+nf(out.length,0)+" possible combinations of device and start time."+(plan.rejected.memory?" "+plan.rejected.memory+" devices do not have enough memory.":"")+(plan.rejected.deadline?" "+plan.rejected.deadline+" would miss the deadline.":"")+(plan.rejected.policy?" "+plan.rejected.policy+" start times break a limit.":"");
+var other=out.find(function(o){return o.e.key!==x.e.key});byId("sumOthers").textContent=nf(out.length-1,0)+" more possible"+(other?". Next best device is "+other.e.name+(other.cost===null?"":" at "+cash(other.cost)):"");
+var front=CARBON_OK?out.filter(function(o){return o.pareto}).length:0;byId("sumChart").textContent=front?front+" of "+nf(out.length,0)+(front===1?" is":" are")+" not beaten on both":nf(out.length,0)+" possible plans";
+byId("rows").innerHTML=out.slice(0,30).map(function(o,i){
+return '<tr class="'+(i===0?'best':'')+'"><td>'+S.count+' \u00d7 '+o.e.name+'</td><td>'+clock(o.time,true)+'</td><td>'+duration(o.e.hours)+'</td><td>'+nf(o.kwh,1)+' kWh</td><td>'+
 (o.cost===null?'n/a':cash(o.cost))+'</td><td>'+(o.carbon===null?'n/a':nf(o.carbon,2)+' kg')+'</td><td>'+nf(o.score,3)+'</td></tr>'}).join('');drawChart(out,x);syncState()}
 function waitNote(x,out){if(!(S.gpuhour>0)||x.total===null)return "";
 var cheap=out.reduce(function(a,b){return b.cost!==null&&(b.cost<a.cost||b.cost===a.cost&&b.total<a.total)?b:a},x),saved=x.cost-cheap.cost,lost=(cheap.total-cheap.cost)-(x.total-x.cost);
@@ -354,15 +302,21 @@ accelerator_hour_cost:S.gpuhour,power_caps:powerModes().map(function(mode){retur
 try{var response=await fetch("/api/v1/plan?market="+encodeURIComponent(payload.market)+"&location="+
 encodeURIComponent(payload.location),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
 var result=await response.json();if(!response.ok)throw new Error(result.error||"Plan could not be saved");
-status.textContent="Saved · ";var link=document.createElement("a");
-link.href="/api/v1/decisions/"+encodeURIComponent(result.decision_id);link.textContent=result.decision_id;
+status.textContent="Saved. ";var link=document.createElement("a");
+link.href="/decisions#tabPlans";link.textContent="Open History";
 status.appendChild(link);
 }catch(error){status.textContent="Not saved: "+error.message}});
-loadState();validateState();if(S.maxCost>0||S.maxCarbon>0||S.maxDelay>=0||S.gpuhour>0||S.powerlimit!=="off")document.querySelector(".advanced-controls").open=true;if(!CARBON_OK){["maxCarbon","carbonW"].forEach(function(id){document.getElementById(id).disabled=true});var carbonGoal=document.querySelector('[data-objective="carbon"]');carbonGoal.disabled=true;carbonGoal.title="No carbon forecast"}["model","precision","count","tokens","deadline","shard","statebytes","headroom","context","batch","kvprecision","pue","system","maxCost","maxCarbon","maxDelay","powerlimit","gpuhour"].forEach(function(id){var el=document.getElementById(id);el.value=String(S[id]);el.addEventListener("change",function(){S[id]=["model","precision","shard","kvprecision","powerlimit"].includes(id)?el.value:+el.value;renderPlan()})});
-["costW","carbonW","delayW"].forEach(function(id){var el=document.getElementById(id);el.value=S[id];el.addEventListener("input",function(){S[id]=+el.value;renderPlan()})});
-document.querySelectorAll("[data-objective]").forEach(function(button){button.addEventListener("click",function(){var weights={balanced:[50,50,0],cost:[100,0,0],carbon:[0,100,0],speed:[0,0,100]}[button.dataset.objective];["costW","carbonW","delayW"].forEach(function(id,index){S[id]=weights[index];document.getElementById(id).value=weights[index]});renderPlan()})});
-document.querySelectorAll("#task button").forEach(function(b){b.classList.toggle("on",b.dataset.task===S.task);b.addEventListener("click",function(){S.task=b.dataset.task;document.querySelectorAll("#task button").forEach(x=>x.classList.toggle("on",x===b));document.querySelectorAll(".training-only").forEach(x=>x.classList.toggle("hide",S.task!=="training"));document.querySelectorAll(".inference-only").forEach(x=>x.classList.toggle("hide",S.task!=="inference"));renderPlan()})});
-document.querySelectorAll(".training-only").forEach(x=>x.classList.toggle("hide",S.task!=="training"));document.querySelectorAll(".inference-only").forEach(x=>x.classList.toggle("hide",S.task!=="inference"));
+loadState();validateState();if(!CARBON_OK){["maxCarbon","carbonW"].forEach(function(id){document.getElementById(id).disabled=true});var carbonGoal=document.querySelector('[data-objective="carbon"]');carbonGoal.disabled=true;carbonGoal.title="No carbon forecast"}
+var FIELDS=["model","task","precision","count","tokens","deadline","shard","statebytes","headroom","context","batch","kvprecision","pue","system","maxCost","maxCarbon","maxDelay","powerlimit","gpuhour"];
+function fillControls(){FIELDS.concat("costW","carbonW","delayW").forEach(function(id){var el=document.getElementById(id),v=String(S[id]);el.value=v;
+/* A shared link can hold a value the list does not offer. */
+if(el.tagName==="SELECT")Picker.set(el,v)});
+document.querySelectorAll(".training-only").forEach(x=>x.classList.toggle("hide",S.task!=="training"));document.querySelectorAll(".inference-only").forEach(x=>x.classList.toggle("hide",S.task!=="inference"))}
+FIELDS.forEach(function(id){var el=document.getElementById(id);el.addEventListener("change",function(){S[id]=["model","task","precision","shard","kvprecision","powerlimit"].includes(id)?el.value:+el.value;validateState();fillControls();renderPlan()})});
+["costW","carbonW","delayW"].forEach(function(id){var el=document.getElementById(id);el.addEventListener("input",function(){S[id]=+el.value;renderPlan()})});
+document.getElementById("objective").addEventListener("change",function(){var weights={balanced:[50,50,0],cost:[100,0,0],carbon:[0,100,0],speed:[0,0,100]}[this.value];if(!weights)return;S.costW=weights[0];S.carbonW=weights[1];S.delayW=weights[2];fillControls();renderPlan()});
+var resizing;addEventListener("resize",function(){clearTimeout(resizing);resizing=setTimeout(function(){if(DRAWN)drawPrices(DRAWN)},120)});
+fillControls();
 document.getElementById("market").addEventListener("change",function(){var defaults={GB:"national",CAISO:"sp15",NYISO:"nyc",MISO:"indiana",ERCOT:"houston"};goMarket(this.value,defaults[this.value]||"national")});
 document.getElementById("location").addEventListener("change",function(){goMarket("__CURRENT_MARKET__",this.value)});
 var loadNode=document.getElementById("loadNode");if(loadNode)loadNode.addEventListener("click",function(){var n=document.getElementById("customNode").value.trim();if(n)goMarket("CAISO",n)});

@@ -14,7 +14,7 @@
   (window.CHART_DATA = window.CHART_DATA || {})[CFG.key] = P;
 
   var root = document.getElementById(CFG.id);
-  var svg = root.querySelector("svg");
+  var svg = root.querySelector(".ch-main");
   var sub = root.querySelector(".ch-sub");
   var nav = root.querySelector(".ch-nav");
   var q = function (s) { return root.querySelector(s); };
@@ -55,14 +55,14 @@
     // -0.00 is not a price. Rounding can land a value just below zero and
     // the formatter faithfully prints the sign.
     if (Object.is(v, -0) || (v < 0 && v > -Math.pow(10, -CFG.precision) / 2)) v = 0;
-    return (v < 0 ? "−" : "") + CFG.prefix + fmt.format(Math.abs(v));
+    return (v < 0 ? "-" : "") + CFG.prefix + fmt.format(Math.abs(v));
   }
   function num(v) {
     if (S.pctChange && !isDistribution(S.type)) return pctFmt.format(v) + "%";
     return plain(v);
   }
   function withUnit(text) { return CFG.prefix ? text : text + " " + CFG.unit; }
-  function signed(v) { return (v > 0 ? "+" : v < 0 ? "−" : "") + CFG.prefix + fmt.format(Math.abs(v)); }
+  function signed(v) { return (v > 0 ? "+" : v < 0 ? "-" : "") + CFG.prefix + fmt.format(Math.abs(v)); }
 
   // ---- time zone helpers ---------------------------------------------------
   function zp(ms) {
@@ -244,9 +244,50 @@
     });
   }
 
+  // One drawing unit is one pixel, so text is the same size on every screen.
+  var drawnAt = 0;
+  function fit() {
+    var full = root.classList.contains("ch-full"), wide = Math.round(svg.getBoundingClientRect().width);
+    if (!wide) return;
+    W = Math.max(260, wide); PAD_L = W < 600 ? 46 : 60;
+    svg.style.height = full ? "" : CFG.height + "px";
+    H = full ? Math.max(260, Math.round(svg.getBoundingClientRect().height)) : CFG.height;
+    svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+    sub.setAttribute("viewBox", "0 0 " + W + " " + SUB_H); sub.style.height = SUB_H + "px";
+    nav.setAttribute("viewBox", "0 0 " + W + " " + NAV_H); nav.style.height = NAV_H + "px";
+    if (drawnAt !== W) { navPts = null; drawnAt = W; }
+  }
+  var redraw;
+  window.addEventListener("resize", function () { clearTimeout(redraw); redraw = setTimeout(draw, 60); });
+
+  // Cheap is the lowest third of the readings shown and expensive the highest
+  // third, as on Overview. The line changes colour where it crosses them.
+  function colourByPrice(raw, refVal, Y) {
+    var key = q("[data-key]"), grad = q(".ch-prices");
+    if (!CFG.priced || !grad) return false;
+    var v = raw.map(function (p) { return p.m; }).sort(function (a, b) { return a - b; });
+    var low = v[Math.floor((v.length - 1) / 3)], high = v[Math.ceil((v.length - 1) * 2 / 3)], on = high - low > 0.005;
+    setHidden(key, !on);
+    if (!on) return false;
+    function place(value) {
+      var shown = S.pctChange && refVal ? (value / refVal - 1) * 100 : value;
+      return Math.max(0, Math.min(1, (Y(shown) - PAD_T) / (H - PAD_T - PAD_B)));
+    }
+    grad.setAttribute("y1", PAD_T); grad.setAttribute("y2", H - PAD_B);
+    var a = place(high), b = place(low);
+    if (S.pctChange && refVal < 0) { grad.innerHTML = ""; return false; }
+    grad.innerHTML = [["dear", 0], ["dear", a], ["mid", a], ["mid", b], ["cheap", b], ["cheap", 1]].map(function (stop) {
+      return '<stop class="ch-stop-' + stop[0] + '" offset="' + stop[1].toFixed(4) + '"/>'; }).join("");
+    q("[data-key-low]").textContent = "Cheap, up to " + plain(low);
+    q("[data-key-high]").textContent = "Expensive, from " + plain(high);
+    return true;
+  }
+
   function draw() {
+    fit();
     setAvailability();
     var win = windowMs();
+    setHidden(q('[data-act="reset"]'), !(S.win || S.yZoom !== 1 || S.yOffset));
     syncTimeControls(win);
     drawNav(win);
     keyStats(win);
@@ -263,8 +304,9 @@
     if (document.activeElement !== from) from.value = isoDay(win[0]);
     if (document.activeElement !== to) to.value = isoDay(win[1]);
     var f = filterText();
-    q("[data-winlabel]").textContent = when(win[0], false) + " – " + when(win[1], false) +
-      " · " + duration(win[1] - win[0]) + (f ? " · " + f : "");
+var day = function (ms) { return dtf("short", { day: "numeric", month: "short", year: "numeric" }).format(new Date(ms)); };
+    q("[data-winlabel]").textContent = day(win[0]) + " – " + day(win[1]) +
+      (S.win ? ", " + duration(win[1] - win[0]) : "") + (f ? ", " + f : "");
     q('[data-act="prev"]').disabled = win[0] <= FIRST;
     q('[data-act="next"]').disabled = win[1] >= LAST;
   }
@@ -276,7 +318,7 @@
       .forEach(function (el) { setHidden(el, true); });
     if (message) q(".ch-marks").innerHTML = '<text class="ch-empty" x="' + ((W + PAD_L) / 2) + '" y="' + (H / 2) +
       '" text-anchor="middle">' + esc(message) + "</text>";
-    q("[data-val]").textContent = "—"; q("[data-chg]").textContent = ""; q("[data-ohlc]").innerHTML = "";
+    q("[data-val]").textContent = "–"; q("[data-chg]").textContent = ""; q("[data-ohlc]").innerHTML = "";
     q("[data-when]").textContent = "";
   }
 
@@ -327,7 +369,7 @@
       for (var d = Math.floor(Math.log10(yLo)); d <= Math.ceil(Math.log10(yHi)); d++)
         [1, 2, 5].forEach(function (mant) { var v = mant * Math.pow(10, d); if (v >= yLo && v <= yHi) yLine(v); });
     } else {
-      var step = niceStep(yHi - yLo, 8);
+      var step = niceStep(yHi - yLo, 5);
       for (var v2 = Math.ceil(yLo / step) * step; v2 <= yHi; v2 += step) yLine(v2);
     }
 
@@ -339,7 +381,7 @@
       gp += '<rect class="ch-gap" x="' + xa.toFixed(1) + '" y="' + PAD_T + '" width="' + Math.max(1, xb - xa).toFixed(1) +
             '" height="' + (H - PAD_T - PAD_B) + '"/>';
       if (xb - xa > 70) gp += '<text class="ch-gaplabel" x="' + ((xa + xb) / 2).toFixed(1) + '" y="' + (PAD_T + 16) +
-            '" text-anchor="middle">No data · ' + duration(gap.b - gap.a) + "</text>";
+            '" text-anchor="middle">No data, ' + duration(gap.b - gap.a) + "</text>";
     });
     q(".ch-gaps").innerHTML = gp;
 
@@ -410,6 +452,7 @@
     }
     q(".ch-envelope").setAttribute("d", env);
     q(".ch-marks").innerHTML = marks;
+    root.classList.toggle("ch-priced", colourByPrice(raw, refVal, Y));
     q(".ch-grid").innerHTML = S.grid ? g : ""; q(".ch-yaxis").innerHTML = yt;
 
     var prevEl = q(".ch-prev");
@@ -475,7 +518,7 @@
       nl.setAttribute("y1", PAD_T); nl.setAttribute("y2", H - PAD_B); setHidden(ng, false);
     } else setHidden(ng, true);
 
-    var ticks = timeTicks(w0, w1, 8), ax = "", xg = "";
+    var ticks = timeTicks(w0, w1, W < 600 ? 4 : 8), ax = "", xg = "";
     ticks.forEach(function (tk) {
       var tx = X(tk.t);
       if (tx < PAD_L + 2 || tx > W - 2) return;
@@ -500,8 +543,7 @@
       q(".ch-subbars").innerHTML = sb;
     }
 
-    var ivLabel = iv >= DAY ? (iv / DAY) + "D" : iv >= HOUR ? (iv / HOUR) + "h" : (iv / 60000) + "m";
-    q("[data-iv]").textContent = ivLabel + " · " + n + " candles";
+    q("[data-iv]").textContent = (iv >= DAY ? (iv === DAY ? "daily" : iv / DAY + "-day") : iv === HOUR ? "hourly" : iv > HOUR ? iv / HOUR + "-hour" : "half-hourly") + " averages";
 
     var latest = pts[n - 1], latestY = Math.max(PAD_T, Math.min(H - PAD_B, Y(latest.m)));
     var latestLine = q(".ch-latest-line");
@@ -577,7 +619,7 @@
       q(".ch-navline").setAttribute("d", line);
       q(".ch-navarea").setAttribute("d", area);
       var tk = "";
-      timeTicks(FIRST, LAST, 10).forEach(function (t) {
+      timeTicks(FIRST, LAST, W < 600 ? 4 : 10).forEach(function (t) {
         var x = NX(t.t);
         tk += '<line class="ch-navtick" x1="' + x.toFixed(1) + '" x2="' + x.toFixed(1) + '" y1="0" y2="' + NAV_H + '"/>' +
               '<text class="ch-navlabel' + (t.major ? " ch-tick-major" : "") + '" x="' + (x + 4).toFixed(1) + '" y="11">' + esc(t.label) + "</text>";
@@ -666,10 +708,10 @@
     var yLo = Math.min.apply(null, yr), yHi = Math.max.apply(null, yr);
     var mark = yHi > yLo ? (last.v - yLo) / (yHi - yLo) * 100 : 50;
     var d1 = avgBetween(LAST - DAY, LAST + 1), d7 = avgBetween(LAST - 7 * DAY, LAST + 1), d30 = avgBetween(LAST - 30 * DAY, LAST + 1);
-    var dash = "—", f = filterText();
+    var dash = "–", f = filterText();
 
     box.innerHTML =
-      '<h3 class="ch-ks-title">Statistics for the selected range' + (f ? " · " + esc(f) : "") + "</h3><dl>" +
+      '<h3 class="ch-ks-title">Statistics for the selected range' + (f ? ", " + esc(f) : "") + "</h3><dl>" +
       row("Latest", withUnit(plain(last.v)), when(last.t, true)) +
       row("Range open", withUnit(plain(first.v)), when(first.t, true)) +
       row("High", withUnit(plain(hiP.v)), when(hiP.t, true)) +
@@ -699,7 +741,7 @@
   function perfStrip() {
     var box = q("[data-perf]"), now = avgBetween(LAST - DAY, LAST + 1), out = "";
     Object.keys(CFG.ranges).forEach(function (key) {
-      var w = rangeWin(key), then = avgBetween(w[0], w[0] + DAY), txt = "—", cls = "";
+      var w = rangeWin(key), then = avgBetween(w[0], w[0] + DAY), txt = "–", cls = "";
       if (now !== null && then !== null && key !== "1D") {
         var ch = then ? (now / then - 1) * 100 : 0;
         txt = pctFmt.format(ch) + "%"; cls = ch > 0.05 ? " ch-rise" : ch < -0.05 ? " ch-fall" : "";
@@ -723,7 +765,7 @@
   // each level within the selected range, independent of when.
   function drawHistogram() {
     var win = windowMs(), vals = rawIn(win).map(function (p) { return p.v; });
-    [sub, q(".ch-pct"), q(".ch-boll"), q(".ch-ma"), q(".ch-ema"), q(".ch-now"), q(".ch-latest"), q("[data-tip]"), q(".ch-prev"), q(".ch-meas")]
+    [sub, q(".ch-pct"), q(".ch-boll"), q(".ch-ma"), q(".ch-ema"), q(".ch-now"), q(".ch-latest"), q("[data-tip]"), q(".ch-prev"), q(".ch-meas"), q("[data-key]")]
       .forEach(function (el) { setHidden(el, true); });
     q(".ch-spans").innerHTML = ""; q(".ch-gaps").innerHTML = ""; q(".ch-envelope").setAttribute("d", "");
     q("[data-chg]").textContent = "";
@@ -861,7 +903,7 @@
   function prevAt(t) {
     var best = null, bd = Infinity;
     (view.prev || []).forEach(function (p) { var d = Math.abs(p.t - t); if (d < bd) { bd = d; best = p; } });
-    return best && bd <= view.iv ? num(best.m) : "—";
+    return best && bd <= view.iv ? num(best.m) : "–";
   }
 
   function tAt(cx) {

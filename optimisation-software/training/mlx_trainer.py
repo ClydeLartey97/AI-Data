@@ -21,6 +21,17 @@ PAD_TO = 32
 #: many lengths made it grow until the Mac was swapping to disk.
 KEEP_BYTES = 500_000_000
 
+#: Layer classes already set to store less while training.
+_CHECKPOINTED: set[type] = set()
+
+
+def checkpoint_once(layer, checkpoint) -> None:
+    """MLX changes the layer's class for good, so only the first load may do it.
+    Done again after each pause, every value would be worked out once more."""
+    if type(layer) not in _CHECKPOINTED:
+        checkpoint(layer)
+        _CHECKPOINTED.add(type(layer))
+
 
 class Trainer:
     def __init__(self, run: dict, folder: Path) -> None:
@@ -110,7 +121,7 @@ class Trainer:
             linear_to_lora_layers(self.model, len(self.model.layers), LORA)
         # Works some values out twice instead of storing them, which halves
         # the memory for a little more time. It applies to every layer.
-        grad_checkpoint(self.model.layers[0])
+        checkpoint_once(self.model.layers[0], grad_checkpoint)
         self.model.train()
         self.optimiser = optim.Adam(learning_rate=LORA_RATE if lora else FULL_RATE)
         self._gradient = nn.value_and_grad(self.model, self._loss)

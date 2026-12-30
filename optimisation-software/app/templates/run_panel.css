@@ -1,0 +1,14 @@
+/* One training run, live on Overview and finished on History. */
+.run-head{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:38px}
+.run-tag{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;color:var(--text-2)}.run-tag>span:nth-child(2){color:var(--text);font-weight:600}
+.live-dot{display:none}.is-live .live-dot{display:block}
+.run-what{margin-top:10px;font-size:26px;letter-spacing:-.022em;line-height:1.3}.run-sub{margin-top:4px;color:var(--text-2)}
+.run-now{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin-top:22px}.run-now strong{font-size:42px;font-weight:650;letter-spacing:-.034em;line-height:1.1}.run-now span{color:var(--text-2)}
+.run-track{position:relative;height:12px;margin-top:14px;border-radius:6px;background:var(--rule);overflow:hidden}.run-fill{height:100%;width:0;min-width:6px;background:var(--text);transition:width 1.6s linear}.run-track i{position:absolute;top:0;bottom:0;width:2px;background:var(--sheet)}
+.run-marks{display:flex;margin-top:7px;font-size:13px;color:var(--text-2)}.run-marks span{min-width:0;overflow:hidden;white-space:nowrap}.run-marks .on{color:var(--text);font-weight:650}
+#runSection .tiles{margin:22px 0 0}.run-done{margin-top:16px;max-width:76ch}
+.run-chart{margin-top:28px}.run-chart .fine{margin:2px 0 16px}.run-plot{position:relative;padding-left:42px;font-size:13px;color:var(--text-2)}.run-plot>span{position:absolute;left:0}#runHigh{top:-4px}#runLow{bottom:-4px}
+#runPlot{position:relative;height:130px;border-bottom:1px solid var(--sep)}#runPlot svg{display:block;width:100%;height:100%}#runCurve{stroke:var(--s2);stroke-width:1.75}
+#runDots i{position:absolute;width:10px;height:10px;margin:-5px;border-radius:50%;background:var(--text);box-shadow:0 0 0 2px var(--sheet)}
+#runText{max-width:80ch;color:var(--text-2);overflow-wrap:anywhere}
+.run-text{margin:10px 0 0;max-width:80ch}.run-text dt{color:var(--text-2);font-size:13px}.run-text dd{margin:2px 0 14px;white-space:pre-wrap;overflow-wrap:anywhere}

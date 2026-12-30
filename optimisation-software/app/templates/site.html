@@ -1,111 +1,56 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Site setup · Optimisation Software</title>__THEME_BOOTSTRAP__
+<title>Site setup · Optimisation Software</title>
+__THEME_BOOTSTRAP__
 <style>
-:root{color-scheme:light dark;--bg:#f5f5f7;--card:#fff;--text:#111114;--muted:#65656b;
---line:#dedee3;--blue:#0066d6;--green:#187a38;--amber:#9a5b00;--red:#c53030;
---text-2:var(--muted);--sep:var(--line);--text-3:#a4a4aa;--orange:#b35300;--shadow:0 1px 3px rgba(0,0,0,.08);
-font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",Helvetica,Arial,sans-serif}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-size:14px}
-
-main{max-width:1280px;margin:auto;padding:34px 22px 60px}
-.intro h2{font-size:34px;letter-spacing:-.04em;margin:0 0 6px}
-.intro p{margin:0 0 22px;color:var(--muted);max-width:720px;line-height:1.45}
-.eyebrow{color:var(--muted);font-size:12.5px;font-weight:600}
-.split{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(320px,.6fr);gap:12px;align-items:start}
-.card{background:var(--card);border:1px solid var(--line);border-radius:15px;padding:20px}
-.card+.card{margin-top:12px}
-h3{font-size:17px;margin:0 0 4px;letter-spacing:-.02em}
-.hint{color:var(--muted);margin:0 0 16px;line-height:1.45}
-.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
-label{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--muted)}
-input,select{font:inherit;font-size:14px;color:var(--text);background:var(--bg);
-border:1px solid var(--line);border-radius:9px;padding:9px 11px;width:100%}
-button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);
-border-radius:9px;padding:9px 13px;cursor:pointer}button:hover{border-color:var(--blue)}
-button.primary{background:var(--blue);border-color:var(--blue);color:#fff}
-.plant{border:1px solid var(--line);border-radius:12px;padding:15px;margin-bottom:10px;background:var(--bg)}
-.plant-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;gap:10px}
-.plant-top b{font-size:14px}
-.actions{display:flex;gap:8px;margin-top:16px;flex-wrap:wrap}
-.status{margin-top:14px;line-height:1.5}.status.error{color:var(--red)}.status.ok{color:var(--green)}
-.note{color:var(--muted);font-size:12.5px;line-height:1.5;margin:12px 0 0}
-.summary div{display:flex;justify-content:space-between;gap:12px;padding:9px 0;
-border-bottom:1px solid var(--line)}.summary div:last-child{border-bottom:0}
-.summary span{color:var(--muted)}.summary b{font-weight:600;text-align:right}
-.warn{color:var(--amber);line-height:1.5;margin:10px 0 0}
-@media(max-width:900px){.split{grid-template-columns:1fr}}
-@media(max-width:700px){main{padding-top:24px}}
-__FLEET_CSS__
 __THEME_CSS__
-@media(min-width:1100px){.fields{grid-template-columns:repeat(5,1fr)}}
-.split{gap:48px}.split>*>.card:first-child,.split>.card{border-top:0}h3{font-size:15px;font-weight:600}
-.plant{background:none;border:0;border-top:1px solid var(--sep);border-radius:0!important;padding:14px 0;margin:0}.plant-top input{font-weight:500}
-.split>div>.actions{border-top:1px solid var(--sep);padding-top:18px;margin:0}.status:empty{display:none}
-.summary b{font-weight:500}
-</style></head>
-<body>__THEME_CONTROL__
+__FLEET_CSS__
+.ask .gap input[type=text],.ask .gap input:not([type]){min-width:3ch}
+.fold .fields+.fields{margin-top:16px}
+.plant{padding:18px 20px;margin-bottom:12px;border-radius:12px;background:var(--sheet)}.plant-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}.plant-top input{font-weight:600}
+.summary div{display:flex;justify-content:space-between;gap:16px;padding:9px 0;border-bottom:1px solid var(--sep);max-width:620px}.summary div:last-child{border-bottom:0}.summary span{color:var(--text-2)}.summary b{font-weight:500;text-align:right}
+#warnings{margin-top:14px;color:var(--text-2)}
+</style></head><body>__THEME_CONTROL__
 <header class="top-bar"><span class="top-bar-name">Optimisation Software</span>__PRODUCT_NAV__</header>
 <main>
-<div class="page-head"><div><h2>Site setup</h2>
-<p>Enter these once, from your connection agreement, power contracts and datasheets. Power you generate on site or take over a private wire lets more jobs run at once. Contracts on paper are recorded but never counted as power.</p></div></div>
-<div class="tabs" role="tablist" aria-label="Site setup"><button type="button" data-tab="tabSite">Site and power</button><button type="button" data-tab="tabHardware">Hardware</button><button type="button" data-tab="tabMeasured">Measurements</button></div>
-<div class="tab-panel" id="tabSite"><div class="split">
-<div>
-<section class="card"><h3>Site</h3>
-<p class="hint">The coordinates are used to fetch the weather for your plants.</p>
+<header class="ask"><h1><span class="gap"><input id="siteName" value="Main campus" aria-label="Site name"></span> buys power in <span class="gap"><select id="market" aria-label="Market"><option value="GB">Great Britain</option><option value="CAISO">California (CAISO)</option><option value="NYISO">New York (NYISO)</option><option value="MISO">the Midwest (MISO)</option><option value="ERCOT">Texas (ERCOT)</option></select></span> and can draw up to <span class="gap"><input id="maxImport" type="number" min="0" step="1" value="4000" aria-label="Most power from the grid, in kW"></span> kW from the grid</h1>
+<p>Enter this once, from your connection agreement, power contracts and datasheets. Every plan uses it.</p></header>
+<section class="sheet" aria-label="Power for jobs"><div class="answer"><div class="answer-lead"><strong id="roomLead">–</strong><span id="roomSub"></span></div>
+<div class="facts" id="supplyFacts" hidden><div class="tile"><small>Most in the forecast</small><strong id="supplyPeak">–</strong></div><div class="tile"><small>Least in the forecast</small><strong id="supplyLow">–</strong></div></div></div>
+<div class="next"><button type="button" class="primary" id="save">Save site</button><button type="button" id="preview">Save and check with your plants</button><button type="button" id="reload">Load saved</button></div>
+<p class="status" id="status" role="status"></p><p class="warn" id="warnings" hidden></p></section>
+<section class="folds"><div id="tabSite">
+<details class="fold"><summary><b>Base load and cooling</b><span id="sumFacility"></span></summary><div class="inside">
+<p class="note">Base load is everything except the jobs. PUE is the total power a job draws, with cooling, for each unit its hardware uses. The electrical limit is your switchgear, and is higher than the grid limit if you generate on site.</p>
 <div class="fields">
-<label>Name<input id="siteName" value="Main campus"></label>
+<label>Base load, kW<input id="baseLoad" type="number" min="0" step="1" value="900"></label>
+<label>Daytime PUE<input id="pue" type="number" min="1" max="5" step="0.01" value="1.24"></label>
+<label>Night PUE<input id="nightPue" type="number" min="1" max="5" step="0.01" value="1.16"></label>
+<label>Electrical limit, kW<input id="electricalLimit" type="number" min="0" step="1" placeholder="derived if blank"></label>
+<label>How is this known<select id="facilityEvidence"><option value="estimated">Estimated</option><option value="nameplate">Nameplate</option><option value="contracted">Contracted</option><option value="metered">Metered</option></select></label>
+<label>Dispatch priority<select id="priority"><option value="renewable">Renewable first</option><option value="carbon_free">Carbon-free first</option><option value="carbon">Lowest carbon</option><option value="cost">Lowest cost</option></select></label>
+</div>
+<p class="fine">If you choose Metered, add a meter or connection ID under Place and connection.</p></div></details>
+<details class="fold"><summary><b>Your own generation</b><span id="sumPlants"></span></summary><div class="inside">
+<p class="note">Wind, solar, a generator or a contract. Give each plant its own coordinates so it gets its own weather. Power you generate on site or take over a private wire lets more jobs run at once. Contracts on paper are recorded but never counted as power.</p>
+<div id="plants"></div><button type="button" id="addPlant">Add a plant</button>
+<p class="fine">The forecast uses public weather and typical panels and turbines, not readings at your plants. The timing should be about right. The amounts may be high.</p></div></details>
+<details class="fold"><summary><b>Place and connection</b><span id="sumPlace"></span></summary><div class="inside">
+<p class="note">The coordinates are used to fetch the weather for your plants. The location picks which regional price and carbon figures are used.</p>
+<div class="fields">
 <label>Latitude<input id="siteLat" type="number" step="0.0001" value="51.5074"></label>
 <label>Longitude<input id="siteLon" type="number" step="0.0001" value="-0.1278"></label>
-<label>Market<select id="market"><option value="GB">GB</option><option value="CAISO">CAISO</option><option value="NYISO">NYISO</option><option value="MISO">MISO</option><option value="ERCOT">ERCOT</option></select></label>
-<label>Price / carbon location<input id="location" value="national"></label>
-</div>
-<details class="more"><summary>More settings</summary><div class="fields">
+<label>Price and carbon location<input id="location" value="national"></label>
 <label>Site ID<input id="siteId" value="dc-1"></label>
 <label>Meter or connection ID<input id="siteMeter" placeholder="optional"></label>
 <label>Time zone<input id="siteTz" value="Europe/London"></label>
 <label>Declared by<input id="declaredBy" value="Site engineering"></label>
-</div></details></section>
-
-<section class="card"><h3>Facility</h3>
-<p class="hint">Base load is everything except the jobs. The import limit is your grid connection. The electrical limit is your switchgear, and is higher if you generate on site.</p>
-<div class="fields">
-<label>Base load · kW<input id="baseLoad" type="number" min="0" step="1" value="900"></label>
-<label>Daytime PUE<input id="pue" type="number" min="1" max="5" step="0.01" value="1.24"></label>
-<label>Max grid import · kW<input id="maxImport" type="number" min="0" step="1" value="4000"></label>
+</div></div></details>
+<details class="fold"><summary><b>What is saved</b><span id="sumSaved">Nothing yet</span></summary><div class="inside"><div class="summary" id="summary"><div><span>Status</span><b>Not saved</b></div></div></div></details>
 </div>
-<details class="more"><summary>More settings</summary><div class="fields">
-<label>Night PUE<input id="nightPue" type="number" min="1" max="5" step="0.01" value="1.16"></label>
-<label>Electrical limit · kW<input id="electricalLimit" type="number" min="0" step="1" placeholder="derived if blank"></label>
-<label>How is this known<select id="facilityEvidence"><option value="estimated">Estimated</option><option value="nameplate">Nameplate</option><option value="contracted">Contracted</option><option value="metered">Metered</option></select></label>
-<label>Dispatch priority<select id="priority"><option value="renewable">Renewable first</option><option value="carbon_free">Carbon-free first</option><option value="carbon">Lowest carbon</option><option value="cost">Lowest cost</option></select></label>
-</div>
-<p class="note">If you choose <b>Metered</b>, add a meter or connection ID in the Site section.</p></details>
-</section>
-
-<section class="card"><h3>Generation plants</h3>
-<p class="hint">Wind, solar, a generator or a contract. Give each plant its own coordinates so it gets its own weather.</p>
-<div id="plants"></div>
-<div class="actions"><button type="button" id="addPlant">Add a plant</button></div>
-</section>
-
-<div class="actions">
-<button type="button" class="primary" id="save">Save site</button>
-<button type="button" id="preview">Check available power</button>
-<button type="button" id="reload">Load saved</button>
-</div>
-<p class="status" id="status"></p>
-</div>
-
-<aside class="card"><h3>Power from this site</h3>
-<div class="summary" id="summary"><div><span>Status</span><b>Not saved</b></div></div>
-<p class="note">Worked out from a public weather forecast and typical panels and turbines, not from readings at your plants. The timing should be about right. The amounts may be high.</p>
-<p class="warn" id="warnings" hidden></p>
-</aside>
-</div></div>
 __FLEET_HTML__
+</section>
 </main>
 <script>
 (function(){"use strict";
@@ -121,7 +66,7 @@ function select(options,value){var s=document.createElement("select");options.fo
 function addPlant(data){data=data||{};
 var box=el("div",null,"plant"),top=el("div",null,"plant-top"),name=input("text",data.name||"Rooftop array");
 name.style.maxWidth="260px";var remove=el("button","Remove");remove.type="button";
-remove.addEventListener("click",function(){box.remove()});
+remove.className="remove";remove.addEventListener("click",function(){box.remove();sayRoom()});
 top.appendChild(name);top.appendChild(remove);box.appendChild(top);
 var grid=el("div",null,"fields"),extra=el("div",null,"fields"),fold=el("details",null,"more");
 var refs={name:name,
@@ -140,18 +85,27 @@ var refs={name:name,
  meter:input("text",data.grid_connection_id||"")};
 extra.appendChild(field("Plant ID",refs.id));
 grid.appendChild(field("Kind",refs.kind));
-grid.appendChild(field("Capacity · kW",refs.capacity));
+grid.appendChild(field("Capacity, kW",refs.capacity));
 extra.appendChild(field("Availability from",refs.method));
 grid.appendChild(field("Latitude",refs.lat));
 grid.appendChild(field("Longitude",refs.lon));
 grid.appendChild(field("Delivery",refs.delivery));
 extra.appendChild(field("How is this known",refs.evidence));
-extra.appendChild(field("Forecast confidence 0-1",refs.confidence));
-extra.appendChild(field("Cost · per MWh",refs.cost));
-extra.appendChild(field("Carbon · g/kWh",refs.carbon));
-extra.appendChild(field("Delivery loss · %",refs.loss));
+extra.appendChild(field("Forecast confidence, 0 to 1",refs.confidence));
+extra.appendChild(field("Cost per MWh",refs.cost));
+extra.appendChild(field("Carbon, g/kWh",refs.carbon));
+extra.appendChild(field("Delivery loss, %",refs.loss));
 extra.appendChild(field("Meter or connection ID",refs.meter));
-box.appendChild(grid);fold.appendChild(el("summary","Forecast, cost, carbon and meter"));fold.appendChild(extra);box.appendChild(fold);box.refs=refs;plants.appendChild(box)}
+box.appendChild(grid);fold.appendChild(el("summary","Forecast, cost, carbon and meter"));fold.appendChild(extra);box.appendChild(fold);box.refs=refs;plants.appendChild(box);sayRoom()}
+/* The answer: what the grid connection leaves for jobs once the base load is met. */
+function sayRoom(){var get=function(id){return Number(document.getElementById(id).value)},set=function(id,text){document.getElementById(id).textContent=text},kw=function(v){return Math.round(v).toLocaleString("en-GB")+" kW"},
+ room=get("maxImport")-get("baseLoad"),pue=Math.max(1,get("pue")||1),own=0,count=plants.children.length;
+ Array.prototype.forEach.call(plants.children,function(box){if(box.refs.delivery.value!=="contractual")own+=Number(box.refs.capacity.value)||0});
+ set("roomLead",room>0?kw(room)+" for jobs":"No room for jobs");
+ set("roomSub",room>0?"Left from the grid after "+kw(get("baseLoad"))+" of base load. With cooling, that runs "+kw(room/pue)+" of hardware."+(own?" Your own plants can add to it.":""):"The base load of "+kw(get("baseLoad"))+" uses all of the grid connection. Raise the limit or check the base load.");
+ set("sumFacility",kw(get("baseLoad"))+" of base load, PUE "+pue);set("sumPlants",count?count+(count===1?" plant, up to ":" plants, up to ")+kw(own):"None");
+ set("sumPlace",document.getElementById("location").value+", "+document.getElementById("siteLat").value+", "+document.getElementById("siteLon").value)}
+document.querySelector("main").addEventListener("input",sayRoom);
 function number(node){var v=node.value.trim();return v===""?null:Number(v)}
 function collect(){
  var sources=[];
@@ -190,7 +144,7 @@ function row(label,value){var d=el("div");d.appendChild(el("span",label));d.appe
 function showProfile(profile,extra){
  var summary=document.getElementById("summary");summary.replaceChildren();
  summary.appendChild(row("Site",profile.site.name));
- summary.appendChild(row("Market",profile.market+" · "+profile.location));
+ summary.appendChild(row("Market",profile.market+", "+profile.location));
  summary.appendChild(row("Plants declared",profile.sources.length));
  summary.appendChild(row("Physically delivered",profile.sources.filter(function(s){return s.physical}).length));
  summary.appendChild(row("Grid import limit",(profile.facility.max_import_kw||0)+" kW"));
@@ -198,7 +152,8 @@ function showProfile(profile,extra){
  if(extra&&extra.peak!=null){summary.appendChild(row("Peak available power",Math.round(extra.peak)+" kW"));
   summary.appendChild(row("Lowest available power",Math.round(extra.low)+" kW"))}
  var warn=document.getElementById("warnings"),notes=(profile.warnings||[]).concat((extra&&extra.warnings)||[]);
- warn.hidden=notes.length===0;warn.textContent=notes.join(" · ")}
+ warn.hidden=notes.length===0;warn.textContent=notes.join(". ");document.getElementById("sumSaved").textContent=profile.site.name+", with "+profile.sources.length+(profile.sources.length===1?" plant":" plants");
+ var known=!!(extra&&extra.peak!=null);document.getElementById("supplyFacts").hidden=!known;if(known){document.getElementById("supplyPeak").textContent=Math.round(extra.peak).toLocaleString("en-GB")+" kW";document.getElementById("supplyLow").textContent=Math.round(extra.low).toLocaleString("en-GB")+" kW"}}
 async function send(){
  status.className="status";status.textContent="Checking…";
  var response=await fetch("/api/v1/site-profile",{method:"POST",
@@ -227,7 +182,7 @@ async function load(){
  if(p.facility.electrical_limit_declared)document.getElementById("electricalLimit").value=p.facility.electrical_limit_kw;
  document.getElementById("facilityEvidence").value=p.facility.evidence;
  document.getElementById("priority").value=p.dispatch_priority;
- plants.replaceChildren();p.sources.forEach(addPlant);
+ plants.replaceChildren();p.sources.forEach(addPlant);sayRoom();
  status.className="status";status.textContent="Loaded your saved site.";
  showProfile(p)}
 async function preview(){

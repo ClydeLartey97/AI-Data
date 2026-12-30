@@ -295,7 +295,8 @@ def test_home_is_ai_operations_and_grid_is_specialist_view(local_server):
         grid = response.read().decode()
     assert "<title>Overview" in home
     assert "<h2>Jobs</h2>" in home
-    assert "<h1>Energy</h1>" in grid
+    assert "<title>Energy" in grid
+    assert 'id="marketSelect"' in grid
     assert ">Energy</a>" in grid
 
 

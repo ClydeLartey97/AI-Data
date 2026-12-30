@@ -1,4 +1,4 @@
-"""Operator-facing audit journal for persisted scheduling decisions."""
+"""History: finished training runs, and saved plans that can be scored."""
 from __future__ import annotations
 
 from app import template
@@ -14,4 +14,7 @@ def render() -> str:
         "__THEME_CSS__": THEME_CSS,
         "__THEME_CONTROL__": THEME_CONTROL,
         "__PRODUCT_NAV__": product_nav("history"),
+        "__RUN_CSS__": template.load("run_panel.css"),
+        "__RUN_HTML__": template.load("run_panel.html"),
+        "__RUN_JS__": template.load("run_panel.js"),
     })

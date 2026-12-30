@@ -158,6 +158,11 @@ CATALOGUE.update({m.key: m for m in [
     _m("llama4-scout", "Llama 4 Scout", "Llama", 109.0, 17.0, "MoE, 16 experts"),
     _m("llama4-maverick", "Llama 4 Maverick", "Llama", 400.0, 17.0, "MoE, 128 experts"),
 
+    # Small models that can be trained on a laptop
+    _m("smollm2-360m", "SmolLM2 360M", "SmolLM", 0.36),
+    _m("smollm2-1.7b", "SmolLM2 1.7B", "SmolLM", 1.71),
+    _m("tinyllama-1.1b", "TinyLlama 1.1B Chat", "Llama", 1.1),
+
     # Qwen 3
     _m("qwen3-0.6b", "Qwen3 0.6B", "Qwen", 0.6),
     _m("qwen3-4b", "Qwen3 4B", "Qwen", 4.0),
@@ -241,9 +246,12 @@ class Architecture:
     heads: int
     kv_heads: int          # < heads means grouped-query attention
     estimated: bool = False
+    head_size: int | None = None  # where it is not hidden / heads
 
     @property
     def head_dim(self) -> int:
+        if self.head_size:
+            return self.head_size
         return self.hidden // self.heads if self.heads else 128
 
     @property
@@ -270,11 +278,16 @@ ARCHITECTURES: dict[str, Architecture] = {
     "mistral-7b":   Architecture(32, 4096, 32, 8),
     "mixtral-8x7b": Architecture(32, 4096, 32, 8),
     "mixtral-8x22b": Architecture(56, 6144, 48, 8),
+    "qwen25-0.5b":  Architecture(24, 896, 14, 2),
     "qwen25-7b":    Architecture(28, 3584, 28, 4),
     "qwen25-14b":   Architecture(48, 5120, 40, 8),
     "qwen25-32b":   Architecture(64, 5120, 40, 8),
     "qwen25-72b":   Architecture(80, 8192, 64, 8),
+    "qwen3-0.6b":   Architecture(28, 1024, 16, 8, head_size=128),
     "qwen3-8b":     Architecture(36, 4096, 32, 8),
+    "smollm2-360m": Architecture(32, 960, 15, 5),
+    "smollm2-1.7b": Architecture(24, 2048, 32, 32),
+    "tinyllama-1.1b": Architecture(22, 2048, 32, 4),
     "qwen3-32b":    Architecture(64, 5120, 64, 8),
     "gemma2-9b":    Architecture(42, 3584, 16, 8),
     "gemma2-27b":   Architecture(46, 4608, 32, 16),

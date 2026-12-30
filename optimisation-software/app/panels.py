@@ -88,7 +88,7 @@ def _frame(w: int, h: int, pad_l: int, pad_b: int, lo: float, hi: float,
     return frame
 
 
-def savings_panel(curve: SavingsCurve, *, unit: str = "cost", color: str = "--blue") -> str:
+def savings_panel(curve: SavingsCurve, *, unit: str = "cost", color: str = "--s1") -> str:
     """What a longer deadline is worth - the product's central claim."""
     if not curve.deadlines:
         return '<p class="empty">Not enough history.</p>'
@@ -105,8 +105,8 @@ def savings_panel(curve: SavingsCurve, *, unit: str = "cost", color: str = "--bl
     band = (path(curve.best) + " " +
             " ".join(f"L{X(i):.1f},{Y(v):.1f}" for i, v in reversed(list(enumerate(curve.median)))) + " Z")
     labels = "".join(
-        f'<text class="p-xt" x="{X(i):.1f}" y="{h-4}" text-anchor="middle">'
-        f'{d:.0f}h</text>'
+        f'<text class="p-xt" x="{X(i):.1f}" y="{h-4}" text-anchor="{"end" if i == n - 1 else "middle"}">'
+        f'{d:.0f} h</text>'
         for i, d in enumerate(curve.deadlines) if i % max(1, n // 5) == 0 or i == n - 1)
     pts = "".join(f'<circle class="p-dot" cx="{X(i):.1f}" cy="{Y(v):.1f}" r="2.5"/>'
                   for i, v in enumerate(curve.median))
@@ -117,7 +117,7 @@ def savings_panel(curve: SavingsCurve, *, unit: str = "cost", color: str = "--bl
         "series": [
             {"name": "Median", "color": color,
              "points": [[x, y] for x, y in zip(curve.deadlines, curve.median)]},
-            {"name": "Best case", "color": "--orange", "dash": True,
+            {"name": "Best case", "color": "--s2", "dash": True,
              "points": [[x, y] for x, y in zip(curve.deadlines, curve.best)]},
         ],
         "band": {
@@ -131,12 +131,10 @@ def savings_panel(curve: SavingsCurve, *, unit: str = "cost", color: str = "--bl
       role="img" aria-label="Savings against deadline length">{grid}
       <path class="p-band" d="{band}"/>
       <path class="p-line p-dim" d="{path(curve.best)}"/>
-      <path class="p-line" d="{path(curve.median)}"/>{pts}{labels}
-      <text class="p-key" x="{pad_l+2}" y="14">median · best case ({html.escape(unit)})</text>
-    </svg>"""
+      <path class="p-line" d="{path(curve.median)}"/>{pts}{labels}</svg>"""
 
 
-def profile_panel(profile: Profile, *, color: str = "--price",
+def profile_panel(profile: Profile, *, color: str = "--s1",
                   label: str = "Signal", unit: str = "") -> str:
     """Mean by hour with a p10-p90 band - when flexible work should run."""
     if not profile.hours:
@@ -181,7 +179,7 @@ def profile_panel(profile: Profile, *, color: str = "--price",
       {ticks}</svg>"""
 
 
-def duration_panel(curve: list[tuple[float, float]], *, color: str = "--price",
+def duration_panel(curve: list[tuple[float, float]], *, color: str = "--s1",
                    label: str = "Signal", unit: str = "") -> str:
     """Every half-hour of the year sorted worst to best."""
     if not curve:
@@ -207,11 +205,10 @@ def duration_panel(curve: list[tuple[float, float]], *, color: str = "--price",
     return f"""<svg class="panel" viewBox="0 0 {w} {h}" style="--series:var({color})"
       data-inspector="{_inspector(payload)}"
       role="img" aria-label="Duration curve">{grid}
-      <path class="p-fill" d="{area}"/><path class="p-line" d="{line}"/>{ticks}
-      <text class="p-key" x="{pad_l+2}" y="14">% of the year at or above</text></svg>"""
+      <path class="p-fill" d="{area}"/><path class="p-line" d="{line}"/>{ticks}</svg>"""
 
 
-def scatter_panel(corr: dict, *, w: int = 700, h: int = 190, x_suffix: str = "") -> str:
+def scatter_panel(corr: dict, *, w: int = 340, h: int = 190, x_suffix: str = "") -> str:
     """Price against carbon. Drawn wide because it spans two columns, so
     its text matches the other panels."""
     if not corr.get("n"):
@@ -237,21 +234,20 @@ def scatter_panel(corr: dict, *, w: int = 700, h: int = 190, x_suffix: str = "")
         "kind": "scatter", "xLabel": "Price", "xSuffix": x_suffix, "yLabel": "Carbon intensity",
         "ySuffix": " gCO₂/kWh", "precision": 2,
         "plot": frame.plot(xlo, xhi),
-        "series": [{"name": "Observed interval", "color": "--price",
+        "series": [{"name": "Observed interval", "color": "--s1",
                     "points": [[x, y] for x, y in pts]}],
         "guides": [
             {"axis": "x", "value": corr["price_p10"], "label": "Price p10"},
             {"axis": "y", "value": corr["carbon_p10"], "label": "Carbon p10"},
         ],
     }
-    return f"""<svg class="panel" viewBox="0 0 {w} {h}" style="--series:var(--price)"
+    return f"""<svg class="panel" viewBox="0 0 {w} {h}" style="--series:var(--s1)"
       data-inspector="{_inspector(payload)}"
       role="img" aria-label="Price against carbon intensity">{grid}{dots}
       <line class="p-mark" x1="{qx:.1f}" y1="6" x2="{qx:.1f}" y2="{h-pad_b}"/>
       <line class="p-mark" x1="{pad_l}" y1="{qy:.1f}" x2="{w}" y2="{qy:.1f}"/>
 {xticks}
-      <text class="p-key" x="{pad_l+2}" y="14">r = {corr['r']:.2f}</text>
-      <text class="p-xt" x="{w-4}" y="{h-4}" text-anchor="end">price →</text></svg>"""
+      <text class="p-xt" x="{w-4}" y="{h-4}" text-anchor="end">price</text></svg>"""
 
 
 EXPAND_JS = template.load("panels.js")

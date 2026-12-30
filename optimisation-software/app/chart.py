@@ -48,11 +48,13 @@ class ChartSeries:
     label: str
     unit: str
     points: list[tuple]
-    color_var: str = "--price"
+    color_var: str = "--s1"
     precision: int = 0
     prefix: str = ""
     bands: list = field(default_factory=list)
     now: datetime | None = None
+    #: Colour the line by price: cheap in the lowest third, expensive in the highest.
+    priced: bool = False
 
 
 _HALF_HOUR_MS = 1_800_000
@@ -101,7 +103,7 @@ def chart(series: ChartSeries, *, height: int = 340, default_range: str = "1W") 
     cfg = {
         "id": cid, "height": height, "precision": series.precision,
         "prefix": series.prefix, "unit": series.unit, "key": series.key,
-        "label": series.label, "start": default_range,
+        "label": series.label, "start": default_range, "priced": series.priced,
         "ranges": {key: span for key, _, span in RANGES},
         "bands": [{"a": int(b.start.timestamp() * 1000),
                    "b": int(b.end.timestamp() * 1000), "label": b.label}

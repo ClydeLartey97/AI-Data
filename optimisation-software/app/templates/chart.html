@@ -1,11 +1,11 @@
-<figure class="ch" id="__ID__" style="--series: var(__COLOR__);" tabindex="0">
+<figure class="ch" id="__ID__" style="--series: var(__COLOR__); --prices: url(#__ID__-prices);" tabindex="0">
   <figcaption class="ch-head">
     <div class="ch-id">
-      <span class="ch-label"><span class="ch-dot"></span>__LABEL__</span>
+      <span class="ch-label">__LABEL__</span>
       <span class="ch-unit">__UNIT__</span>
     </div>
     <div class="ch-read">
-      <span class="ch-val" data-val>—</span>
+      <span class="ch-val" data-val>–</span>
       <span class="ch-chg" data-chg></span>
       <span class="ch-when" data-when></span>
     </div>
@@ -23,79 +23,14 @@
     <button type="button" class="ch-btn" data-act="expand" aria-expanded="false">Full screen</button>
   </div>
 
-  <details class="more ch-options"><summary>Chart options</summary>
-  <div class="ch-bar">
-    <span class="ch-dates" role="group" aria-label="Date range">
-      <span class="ch-lbl">Dates</span>
-      <input type="date" data-from aria-label="From date">
-      <span class="ch-dash">–</span>
-      <input type="date" data-to aria-label="To date">
-      <button type="button" class="ch-btn" data-act="dates">Go</button>
-    </span>
-    <span class="ch-grp" role="group" aria-label="Candle interval">
-      <span class="ch-lbl">Interval</span>
-      <span class="ch-seg ch-intervals">__INTERVALS__</span>
-    </span>
-    <span class="ch-grp" role="group" aria-label="Days and hours">
-      <span class="ch-lbl">Filter</span>
-      <span class="ch-seg ch-days">
-        <button type="button" data-days="all" class="on">All days</button>
-        <button type="button" data-days="weekdays">Weekdays</button>
-        <button type="button" data-days="weekends">Weekends</button>
-      </span>
-      <select class="ch-select" data-hfrom aria-label="From hour"></select>
-      <span class="ch-dash">–</span>
-      <select class="ch-select" data-hto aria-label="To hour"></select>
-    </span>
-    <span class="ch-grp" role="group" aria-label="Chart type">
-      <span class="ch-lbl">Type</span>
-      <span class="ch-seg ch-types">
-        <button type="button" data-type="area" class="on">Area</button>
-        <button type="button" data-type="line">Line</button>
-        <button type="button" data-type="candle">Candles</button>
-        <button type="button" data-type="bar">Bars</button>
-        <button type="button" data-type="baseline">Baseline</button>
-        <button type="button" data-type="histogram">Histogram</button>
-        <button type="button" data-type="heatmap">Heatmap</button>
-      </span>
-    </span>
-    <span class="ch-grp" role="group" aria-label="Overlays">
-      <span class="ch-lbl">Overlay</span>
-      <span class="ch-seg ch-overlays">
-        <button type="button" data-ov="prev">Previous period</button>
-        <button type="button" data-ov="ma">MA</button>
-        <button type="button" data-ov="ema">EMA</button>
-        <button type="button" data-ov="pct">Percentiles</button>
-        <button type="button" data-ov="boll">Bollinger</button>
-        <button type="button" data-ov="spread">Spread</button>
-      </span>
-    </span>
-    <span class="ch-grp" role="group" aria-label="Value scale">
-      <span class="ch-lbl">Scale</span>
-      <button type="button" class="ch-btn" data-act="log" aria-pressed="false" title="Logarithmic Y axis">Log</button>
-      <button type="button" class="ch-btn" data-act="pctchg" aria-pressed="false" title="Show as percent change from range start">Δ%</button>
-    </span>
-    <span class="ch-grp ch-right">
-      <button type="button" class="ch-btn" data-act="measure" aria-pressed="false" title="Drag across the chart to measure the change (M)">Measure</button>
-      <button type="button" class="ch-btn" data-act="zone">UTC</button>
-      <button type="button" class="ch-btn on" data-act="grid" aria-pressed="true">Grid</button>
-      <button type="button" class="ch-btn on" data-act="cross" aria-pressed="true">Crosshair</button>
-      <button type="button" class="ch-btn" data-act="y-in" title="Zoom Y axis in">Y +</button>
-      <button type="button" class="ch-btn" data-act="y-out" title="Zoom Y axis out">Y −</button>
-      <button type="button" class="ch-btn" data-act="csv">CSV</button>
-    </span>
-  </div>
-
-  <p class="ch-hint">Pinch or Ctrl-wheel zooms time · Shift-wheel zooms Y · drag pans · Alt-drag pans Y · Shift-drag zooms to a selection · M then drag measures · ← → step a period · double-click resets</p>
-  </details>
-
   <button type="button" class="ch-full-close" aria-label="Close full-screen chart">Close</button>
 
   <div class="ch-plot">
     <div class="ch-legend" data-legend hidden></div>
     <div class="ch-tip" data-tip hidden></div>
-    <svg viewBox="0 0 1000 __H__" preserveAspectRatio="none" role="img"
+    <svg class="ch-main" viewBox="0 0 1000 __H__" preserveAspectRatio="none" role="img"
          aria-label="__LABEL__ over time in __UNIT__">
+      <defs><linearGradient class="ch-prices" id="__ID__-prices" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="0" y2="1"></linearGradient></defs>
       <g class="ch-gaps"></g>
       <g class="ch-grid"></g>
       <g class="ch-spans"></g>
@@ -144,6 +79,72 @@
     </svg>
   </div>
 
-  <div class="ch-perf" data-perf></div>
-  <details class="more ch-stats-fold"><summary>Statistics</summary><div class="ch-keystats" data-keystats></div></details>
+  <div class="key" data-key hidden><span><i class="cheap"></i><span data-key-low></span></span><span><i></i>In between</span><span><i class="dear"></i><span data-key-high></span></span></div>
+  <div class="ch-more">
+  <details class="more ch-options"><summary>Chart options</summary>
+  <div class="ch-bar">
+    <span class="ch-dates" role="group" aria-label="Date range">
+      <span class="ch-lbl">Dates</span>
+      <input type="date" data-from aria-label="From date">
+      <span class="ch-dash">–</span>
+      <input type="date" data-to aria-label="To date">
+      <button type="button" class="ch-btn" data-act="dates">Go</button>
+    </span>
+    <span class="ch-grp" role="group" aria-label="Candle interval">
+      <span class="ch-lbl">Interval</span>
+      <span class="ch-seg ch-intervals">__INTERVALS__</span>
+    </span>
+    <span class="ch-grp" role="group" aria-label="Days and hours">
+      <span class="ch-lbl">Filter</span>
+      <span class="ch-seg ch-days">
+        <button type="button" data-days="all" class="on">All days</button>
+        <button type="button" data-days="weekdays">Weekdays</button>
+        <button type="button" data-days="weekends">Weekends</button>
+      </span>
+      <select class="ch-select" data-hfrom aria-label="From hour"></select>
+      <span class="ch-dash">–</span>
+      <select class="ch-select" data-hto aria-label="To hour"></select>
+    </span>
+    <span class="ch-grp" role="group" aria-label="Chart type">
+      <span class="ch-lbl">Type</span>
+      <span class="ch-seg ch-types">
+        <button type="button" data-type="area" class="on">Area</button>
+        <button type="button" data-type="line">Line</button>
+        <button type="button" data-type="candle">Candles</button>
+        <button type="button" data-type="bar">Bars</button>
+        <button type="button" data-type="baseline">Baseline</button>
+        <button type="button" data-type="histogram">Histogram</button>
+        <button type="button" data-type="heatmap">Heatmap</button>
+      </span>
+    </span>
+    <span class="ch-grp" role="group" aria-label="Overlays">
+      <span class="ch-lbl">Overlay</span>
+      <span class="ch-seg ch-overlays">
+        <button type="button" data-ov="prev">Previous period</button>
+        <button type="button" data-ov="ma">Average</button>
+        <button type="button" data-ov="ema">Weighted average</button>
+        <button type="button" data-ov="pct">Percentiles</button>
+        <button type="button" data-ov="boll">Bollinger</button>
+        <button type="button" data-ov="spread">Spread</button>
+      </span>
+    </span>
+    <span class="ch-grp" role="group" aria-label="Value scale">
+      <span class="ch-lbl">Scale</span>
+      <button type="button" class="ch-btn" data-act="log" aria-pressed="false" title="Logarithmic Y axis">Log</button>
+      <button type="button" class="ch-btn" data-act="pctchg" aria-pressed="false" title="Show as percent change from range start">% change</button>
+    </span>
+    <span class="ch-grp ch-right">
+      <button type="button" class="ch-btn" data-act="measure" aria-pressed="false" title="Drag across the chart to measure the change (M)">Measure</button>
+      <button type="button" class="ch-btn" data-act="zone">UTC</button>
+      <button type="button" class="ch-btn on" data-act="grid" aria-pressed="true">Grid</button>
+      <button type="button" class="ch-btn on" data-act="cross" aria-pressed="true">Crosshair</button>
+      <button type="button" class="ch-btn" data-act="y-in" title="Zoom Y axis in">Y +</button>
+      <button type="button" class="ch-btn" data-act="y-out" title="Zoom Y axis out">Y −</button>
+      <button type="button" class="ch-btn" data-act="csv">CSV</button>
+    </span>
+  </div>
+
+  <p class="ch-hint">Drag to move. Pinch or Ctrl-wheel zooms time. Shift-wheel zooms Y. Alt-drag moves the values. Shift-drag zooms to a selection. Press M and drag to measure. The left and right arrow keys step one period. Double-click resets.</p>
+  </details>
+  <details class="more ch-stats-fold"><summary>Statistics</summary><div class="ch-perf" data-perf></div><div class="ch-keystats" data-keystats></div></details></div>
 </figure>

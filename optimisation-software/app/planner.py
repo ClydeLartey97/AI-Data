@@ -15,7 +15,7 @@ from app import template
 from app.markets import MarketContext
 from app.panels import EXPAND_JS, PANEL_CSS
 from app.theme import THEME_BOOTSTRAP, THEME_CONTROL, THEME_CSS, product_nav
-from app.simulator import COUNTS, device_specs, model_specs
+from app.simulator import device_specs, model_specs
 from core import models as model_catalog, power_modes
 from core.planner import carbon_complete
 
@@ -24,7 +24,7 @@ def _options(context: MarketContext) -> str:
     return "".join(
         f'<option value="{html.escape(x.key)}"'
         f'{" selected" if x.key == context.location_key else ""}>'
-        f'{html.escape(x.name)} · {html.escape(x.detail)}</option>'
+        f'{html.escape(x.name)}, {html.escape(x.detail)}</option>'
         for x in context.locations
     )
 
@@ -43,10 +43,6 @@ def render(context: MarketContext) -> str:
             ),
         )
         for family in model_catalog.families()
-    )
-    count_options = "".join(
-        f'<option value="{n}"{" selected" if n == 8 else ""}>{n:,}</option>'
-        for n in COUNTS
     )
     precision_options = "".join(
         f'<option value="{p}"{" selected" if p == "bf16" else ""}>{p}</option>'
@@ -104,7 +100,6 @@ def render(context: MarketContext) -> str:
         "__CUSTOM_NODE__": custom_node,
         "__MODEL_OPTIONS__": model_options,
         "__PRECISION_OPTIONS__": precision_options,
-        "__COUNT_OPTIONS__": count_options,
         "__SYMBOL__": html.escape(context.symbol),
         "__PROVENANCE__": html.escape(context.provenance),
         "__CARBON_LABEL__": html.escape(context.carbon_label),

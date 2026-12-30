@@ -144,7 +144,7 @@ class LocalDetector(HardwareProvider):
         memory = _number(str(hardware.get("physical_memory") or ""))
         gpu = next((entry for entry in displays if entry.get("sppci_device_type") == "spdisplays_gpu"), {})
         cores = _number(str(gpu.get("sppci_cores") or ""))
-        key = _apple_catalog_key(chip)
+        key = _apple_catalog_key(chip, int(cores) if cores else None)
         notes = tuple(filter(None, (
             f"{cores:.0f} GPU cores reported" if cores is not None else "",
             "Throughput and power remain catalogue estimates",
@@ -587,17 +587,21 @@ def _normal(value: str) -> str:
     return re.sub(r"[^a-z0-9]", "", cleaned)
 
 
-def catalogue_key(name: str) -> str | None:
-    """The catalogue entry for a chip, from the name its system gives it."""
-    return (_apple_catalog_key(name) if name.startswith("Apple")
+def catalogue_key(name: str, cores: int | None = None) -> str | None:
+    """The catalogue entry for a chip, from the name its system gives it. Apple
+    sells some chips with fewer GPU cores under the same name."""
+    return (_apple_catalog_key(name, cores) if name.startswith("Apple")
             else _nvidia_catalog_key(name))
 
 
-def _apple_catalog_key(chip: str) -> str | None:
+def _apple_catalog_key(chip: str, cores: int | None = None) -> str | None:
     normal = _normal(chip)
     matches = [key for key in catalogue.CATALOGUE if key.startswith("m")
                and _normal(key) == normal]
-    return matches[0] if matches else None
+    if not matches:
+        return None
+    smaller = f"{matches[0]}-{int(cores)}" if cores else ""
+    return smaller if smaller in catalogue.CATALOGUE else matches[0]
 
 
 def _nvidia_catalog_key(name: str) -> str | None:

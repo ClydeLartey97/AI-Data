@@ -32,8 +32,9 @@ from urllib.parse import parse_qs, urlsplit
 from urllib.request import urlopen
 
 from app import (api, components, control, dashboard, decisions, planner, scans, simulator,
-                 site, workloads)
+                 site, template, workloads)
 from app.markets import load_market, summarise_market
+from app.theme import THEME_BOOTSTRAP, THEME_CONTROL, THEME_CSS, product_nav
 from core import backfill
 from core import (audit_store, energy, evidence_store, objectives,
                   pilot_report, site_profile, workload_types)
@@ -331,30 +332,10 @@ class _AsyncSiteCache:
 
 
 def _error_page(message: str) -> str:
-    return f"""<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Market data unavailable · Optimisation Software</title>
-<style>
-:root {{ color-scheme: light dark; }}
-body {{ margin:0; min-height:100vh; display:grid; place-items:center;
-  background:#F2F2F7; color:#000;
-  font:15px/1.6 -apple-system, BlinkMacSystemFont, "SF Pro Text", Helvetica, Arial, sans-serif; }}
-@media (prefers-color-scheme: dark) {{ body {{ background:#000; color:#fff; }} }}
-.box {{ max-width:34rem; padding:28px 32px; border-radius:18px; background:#fff; }}
-@media (prefers-color-scheme: dark) {{ .box {{ background:#1C1C1E; }} }}
-h1 {{ margin:0 0 8px; font-size:22px; letter-spacing:-0.015em; }}
-p {{ margin:0 0 6px; opacity:.65; }}
-code {{ font-size:13px; }}
-</style></head>
-<body><div class="box">
-<h1>Couldn't reach the market APIs</h1>
-<p>The selected market view needs public grid data. This is usually a network,
-upstream availability, rate-limit, or location-identifier problem.</p>
-<p><code>{html.escape(message)}</code></p>
-<p>Reload once you're back online.</p>
-<p><a href="">Try again</a> · <a href="/">Open Overview for Great Britain</a></p>
-</div></body></html>"""
-
-
+    return template.fill(template.load("error.html"), {
+        "__THEME_BOOTSTRAP__": THEME_BOOTSTRAP, "__THEME_CSS__": THEME_CSS,
+        "__THEME_CONTROL__": THEME_CONTROL, "__PRODUCT_NAV__": product_nav(""),
+        "__MESSAGE__": html.escape(message)})
 
 
 def make_handler(days: int, job: Job, cache: _Cache, sim_cache: _Cache,
@@ -545,6 +526,7 @@ def make_handler(days: int, job: Job, cache: _Cache, sim_cache: _Cache,
             if path == "/api/v1/runs":
                 self._send_json({"api_version": api.API_VERSION,
                                  "run": training_runs.latest(),
+                                 "history": training_runs.history(),
                                  "energy_method": training_runs.power_method()})
                 return
             if path == "/api/v1/hardware-scan":

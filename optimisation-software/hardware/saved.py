@@ -486,14 +486,21 @@ def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset) -> dict:
         # Tested once a round, which is every pass unless there are many.
         test = data.examples * length * data.test_share * rounds * TEST_PART
         work = train + test
+    apple = known.is_apple(device.chip)
     chip, basis = known.for_training(device.chip) if setup.trains else (device.chip, None)
+    if setup.trains and apple:
+        params = models.CATALOGUE[setup.model].compute_params_b
+        shape = models.architecture_for(setup.model, params)
+        work *= known.layer_work(params * 1e9, shape.layers)
+        # Never more than the chip draws flat out.
+        chip = replace(chip, tdp_watts=min(
+            device.chip.tdp_watts, chip.tdp_watts * known.width_power(shape.hidden)))
     result = estimate_device(
         WorkloadSpec(model_key=setup.model,
                      task="training" if setup.trains else "inference",
                      precision=setup.precision, tokens=work,
                      accelerator_count=used, batch_size=setup.batch_size,
                      context_length=setup.sequence_length), chip)
-    apple = known.is_apple(device.chip)
     if setup.trains:
         loading = LOADING_SHARE
         if apple:

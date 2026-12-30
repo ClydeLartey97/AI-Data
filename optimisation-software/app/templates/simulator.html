@@ -1,263 +1,127 @@
 <!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Hardware · Optimisation Software</title>
 __THEME_BOOTSTRAP__
 <style>
-:root {
-  color-scheme: light dark;
-  --bg:#F2F2F7; --card:#FFF; --text:#000;
-  --text-2:rgba(60,60,67,.60); --text-3:rgba(60,60,67,.30); --sep:rgba(60,60,67,.18);
-  --blue:#007AFF; --green:#248A3D; --orange:#B35300; --red:#C7261B;
-  --shadow:0 1px 2px rgba(0,0,0,.04),0 6px 20px rgba(0,0,0,.06);
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg:#000; --card:#1C1C1E; --text:#FFF;
-    --text-2:rgba(235,235,245,.60); --text-3:rgba(235,235,245,.30); --sep:rgba(84,84,88,.65);
-    --blue:#0A84FF; --green:#2A9D48; --orange:#E08A2E; --red:#E2554A; --shadow:none;
-  }
-}
-:root[data-theme="dark"] {
-  --bg:#000; --card:#1C1C1E; --text:#FFF;
-  --text-2:rgba(235,235,245,.60); --text-3:rgba(235,235,245,.30); --sep:rgba(84,84,88,.65);
-  --blue:#0A84FF; --green:#2A9D48; --orange:#E08A2E; --red:#E2554A; --shadow:none;
-}
-*{box-sizing:border-box}
-body{margin:0;padding:0 24px 72px;background:var(--bg);color:var(--text);
-font:15px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Arial,sans-serif;
--webkit-font-smoothing:antialiased}
-.wrap{max-width:1120px;margin:0 auto}
-header{padding:32px 0 28px}
-h1{margin:0 0 6px;font-size:40px;line-height:1.08;font-weight:700;letter-spacing:-.022em}
-.sub{color:var(--text-2);font-size:17px;margin:0}
-nav{margin-top:16px;display:inline-flex;gap:2px;padding:3px;border-radius:11px;
-background:color-mix(in srgb,var(--text) 5%,transparent)}
-nav a{font-size:13px;font-weight:550;text-decoration:none;padding:6px 14px;border-radius:8px;
-color:var(--text-2);transition:background .15s ease,color .15s ease}
-nav a:hover{color:var(--text)}
-nav a.on{background:var(--card);color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.10)}
-.card{background:var(--card);border-radius:18px;padding:22px 24px;box-shadow:var(--shadow);margin-bottom:18px}
-.card>h2{margin:0 0 4px;font-size:20px;font-weight:640;letter-spacing:-.015em}
-.card>.note{margin:0 0 18px;color:var(--text-2);font-size:14px}
-.controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(148px,1fr));gap:14px}
-.ctl{display:flex;flex-direction:column;gap:6px}
-.ctl label{font-size:12px;color:var(--text-2);font-weight:510}
-.ctl select,.ctl input{font:inherit;font-size:14px;padding:9px 12px;border-radius:10px;
-border:1px solid var(--sep);background-color:var(--card);color:var(--text);width:100%}
-.ctl select{padding-right:34px;cursor:pointer;-webkit-appearance:none;appearance:none;
-background-image:url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' stroke='%23888' stroke-width='1.8' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-background-repeat:no-repeat;background-position:right 12px center}
-.ctl select:hover,.ctl input:hover{border-color:var(--text-3)}
-.ctl select:focus,.ctl input:focus{outline:none;border-color:var(--blue);
-box-shadow:0 0 0 3px color-mix(in srgb,var(--blue) 22%,transparent)}
-.ctl select option{background:var(--card);color:var(--text)}
-.joined{display:flex} .joined input{border-radius:10px 0 0 10px}
-.joined button{border:0;border-radius:0 10px 10px 0;background:var(--blue);color:#fff;
-font:600 12px inherit;padding:0 12px;cursor:pointer}
-.seg{display:inline-flex;gap:3px;background:color-mix(in srgb,var(--text) 5%,transparent);
-padding:3px;border-radius:10px}
-.seg button{font:inherit;font-size:13px;font-weight:550;padding:7px 16px;border:0;border-radius:8px;
-background:transparent;color:var(--text-2);cursor:pointer}
-.seg button.on{background:var(--card);color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.10)}
-.hide{display:none}
-.task-only.hide{display:none}
-.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:1px;
-background:var(--sep);border-radius:14px;overflow:hidden;margin-top:18px}
-.tile{background:var(--card);padding:16px 18px}
-.tile-label{font-size:12px;color:var(--text-2)}
-.tile-value{font-size:27px;font-weight:630;letter-spacing:-.02em;margin:4px 0 2px;
-font-variant-numeric:tabular-nums}
-.tile-sub{font-size:12px;color:var(--text-2)}
-.prov{display:inline-block;font-size:10px;font-weight:640;letter-spacing:.05em;padding:2px 7px;
-border-radius:5px;margin-left:6px;vertical-align:2px}
-.prov.SPEC{background:color-mix(in srgb,var(--blue) 14%,transparent);color:var(--blue)}
-.prov.ESTIMATED{background:color-mix(in srgb,var(--orange) 16%,transparent);color:var(--orange)}
-.prov.MEASURED{background:color-mix(in srgb,var(--green) 14%,transparent);color:var(--green)}
-.prov.DERIVED{background:color-mix(in srgb,var(--green) 9%,transparent);color:var(--text-2)}
-.detected{margin-bottom:18px;padding:12px 15px;border-radius:12px;
-background:color-mix(in srgb,var(--green) 10%,transparent);color:var(--text);font-size:13px}
-.detected>span{display:block;color:var(--green);font-size:11.5px;font-weight:650;
-letter-spacing:-0.005em;margin-bottom:3px}
-.detected small{display:block;color:var(--text-2);margin-top:4px}
-.warn{margin-top:16px;padding:13px 16px;border-radius:12px;font-size:14px;
-background:color-mix(in srgb,var(--red) 10%,transparent);color:var(--red)}
-.warn.soft{background:color-mix(in srgb,var(--orange) 12%,transparent);color:var(--orange)}
-table{width:100%;border-collapse:collapse;margin-top:8px;font-size:13px;font-variant-numeric:tabular-nums}
-th,td{text-align:right;padding:9px 10px;border-bottom:1px solid var(--sep)}
-th:first-child,td:first-child{text-align:left}
-th{color:var(--text-2);font-weight:510;font-size:12px}
-tr.best td{background:color-mix(in srgb,var(--green) 8%,transparent)}
-tr.nofit td{opacity:.42}
-.assum{margin:14px 0 0;padding-left:18px;color:var(--text-2);font-size:13px}
-.assum li{margin:3px 0}
-.foot{color:var(--text-2);font-size:13px;margin-top:26px}
-.fleet{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
-.fleet-chip{display:inline-flex;align-items:center;gap:8px;padding:6px 10px;border-radius:9px;
-border:1px solid var(--sep);background:color-mix(in srgb,var(--text) 3%,transparent);
-font-size:13px;font-variant-numeric:tabular-nums}
-.fleet-chip b{font-weight:620}
-.fleet-chip i{font-style:normal;color:var(--text-2);font-size:11px}
-.fleet-chip button{border:0;background:transparent;color:var(--text-3);cursor:pointer;
-font:inherit;font-size:15px;line-height:1;padding:0 2px}
-.fleet-chip button:hover{color:var(--red)}
-.fleet-add{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:16px}
-.fleet-add select{font:inherit;font-size:13px;padding:6px 10px;border-radius:9px;
-border:1px solid var(--sep);background:var(--card);color:var(--text)}
-.fleet-sum{margin-left:auto;font-size:12px;color:var(--text-2);font-variant-numeric:tabular-nums}
-#pathmap{width:100%;height:auto;display:block}
-.pm-col{fill:var(--text-3);font-size:9px;font-weight:700;letter-spacing:.12em}
-.pm-rib{opacity:.26}
-.pm-node{stroke:none}
-.pm-job{fill:var(--text);opacity:.8}
-.pm-lab{fill:var(--text);font-size:11.5px;font-weight:600;letter-spacing:-.01em}
-.pm-sub{fill:var(--text-2);font-size:10px;font-variant-numeric:tabular-nums}
-.pm-joblab{fill:var(--bg);font-size:11.5px;font-weight:700}
-.pm-jobsub{fill:var(--bg);font-size:10px;opacity:.75;font-variant-numeric:tabular-nums}
-.pm-warn{fill:var(--red);font-size:12px;font-weight:800}
-@media(max-width:720px){h1{font-size:32px}}
 __PANEL_CSS__
 __THEME_CSS__
-.assum{padding-left:16px}@media(min-width:900px){.card>.controls{grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}}
-.detected{color:var(--text-2)}
-.fleet-chip{border:0;background:none;padding:0;color:var(--text)}.fleet-chip b{font-weight:500}.fleet-chip i{font-size:13px}
-.fleet{gap:4px 20px}.pm-col{font-size:11px;font-weight:400;letter-spacing:0;fill:var(--text-2)}.pm-lab,.pm-joblab{font-weight:500}
-#cmp th,#cmp td,#scale th,#scale td{padding-left:18px}#cmp th:first-child,#cmp td:first-child,#scale th:first-child,#scale td:first-child{padding-left:0}
-</style>
-</head>
-<body>
-__THEME_CONTROL__
+.hide{display:none!important}
+.joined{display:flex;gap:8px}.joined input{flex:1}
+.own-model{display:flex;flex-wrap:wrap;gap:14px;margin-top:14px}
+.need{display:grid;grid-template-columns:max-content minmax(0,1fr) max-content;gap:10px 16px;align-items:center;max-width:720px;margin:26px 0 0 40px}
+.need i{display:block;height:14px;border-radius:4px;background:var(--text)}.need i.has{background:var(--mid)}.need b{font-weight:600}
+.need-track{background:var(--well);border-radius:4px}
+.choices{margin:34px 0 0 40px}.choices table{margin-top:6px}.choices td{vertical-align:middle}.choices td:first-child b{font-weight:600}
+.choices button{min-height:34px}
+#warn{margin-top:20px}#warn:empty{display:none}#warn .warn:last-child{margin-bottom:0}
+tr.best td{font-weight:600}tr.nofit td{color:var(--text-2)}
+.assum{margin:0;padding-left:18px}.assum li{margin:4px 0}.detected{margin-top:12px;color:var(--text-2)}
+.fleet{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.fleet-chip{display:inline-flex;align-items:center;gap:8px;padding:6px 8px 6px 13px;border-radius:8px;background:var(--sheet)}
+.fleet-chip b{font-weight:600}.fleet-chip i{font-style:normal;color:var(--text-2)}
+.fleet-chip button{min-height:0;padding:0 6px;border:0;background:none;color:var(--text-2);font-size:17px}
+.fleet-add{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:18px}.fleet-sum{color:var(--text-2)}
+.wide-svg svg{display:block;width:100%;min-width:760px;height:auto}
+.pm-col,.pm-sub{fill:var(--text-2);font-size:12.5px}.pm-lab{fill:var(--text);font-size:13.5px;font-weight:600}
+.pm-job{fill:var(--text)}.pm-joblab{fill:var(--bg);font-size:13px;font-weight:650}.pm-jobsub{fill:var(--bg);font-size:12.5px}.pm-warn{fill:var(--text);font-size:13px;font-weight:700}
+.pnl{margin-top:0!important}#rchart text{font-size:12.5px;fill:var(--text-2)}
+@media(max-width:860px){.need,.choices{margin-left:0}.need{grid-template-columns:1fr max-content;gap:6px 16px}.need-track{grid-column:1/-1}.need>:nth-child(-n+3){grid-row:1}.need>:nth-child(n+4){grid-row:3}.need>:nth-child(2){grid-row:2}.need>:nth-child(5){grid-row:4}.need b{text-align:right}
+.choices :is(th,td):nth-child(n+3):not(:last-child){display:none}.choices td{padding-right:10px}}
+</style></head><body>__THEME_CONTROL__
 <header class="top-bar"><span class="top-bar-name">Optimisation Software</span>__NAVIGATION__</header>
-<div class="wrap">
+<main>
+<header class="ask"><h1><span class="gap"><select id="task" aria-label="Train or run"><option value="training">Train</option><option value="inference">Run</option></select></span> <span class="gap"><select id="model" aria-label="Model">__MODEL_OPTIONS__</select></span> on <span class="gap"><input id="count" type="number" min="1" max="1024" step="1" inputmode="numeric" aria-label="Number of devices"></span> × <span class="gap"><select id="device" aria-label="Device">__DEVICE_OPTIONS__</select></span> for <span class="gap"><select id="tokens" data-typed="count" data-least="1" data-most="1e16" aria-label="Tokens">
+      <option value="10000000">10 million</option><option value="100000000">100 million</option>
+      <option value="1000000000">1 billion</option><option value="10000000000">10 billion</option>
+      <option value="100000000000">100 billion</option><option value="15000000000000">15 trillion</option>
+    </select></span> tokens</h1>
+<div class="own-model custom-only hide"><div class="ctl"><label for="cparams">Size of the model, billion parameters</label><input id="cparams" type="number" min="0.01" step="0.1" value="7"></div>
+<div class="ctl"><label for="cactive">Used for each token, billion (0 for all)</label><input id="cactive" type="number" min="0" step="0.1" value="0"></div></div>
+</header>
 
-<header class="page-head"><div><h1>Hardware</h1>
-<p>__NOTE__</p>
-  __DETECTED_BANNER__</div></header>
+<section class="sheet" id="result" aria-label="Answer" aria-live="polite">
+<div class="answer" id="fitsBox"><div class="answer-lead"><strong id="runLead">–</strong><span id="runSub"></span></div><div class="facts" id="tiles"></div></div>
+<div id="shortBox" hidden><div class="stop"><div class="answer-lead small"><strong>It does not fit</strong><span id="shortSub"></span></div></div>
+<div class="need" id="need"></div><div class="choices"><h2 id="choicesTitle">Smallest number of devices that fits</h2><div id="choices"></div></div></div>
+<div id="warn"></div>
+<div class="next" id="nextStep"><a class="btn" id="planThis" href="/planner">Plan when to run it</a></div>
+</section>
 
-<section class="card">
-  <h2>Model and device</h2>
-  <div class="controls">
-    <div class="ctl"><label for="model">Model</label><select id="model">__MODEL_OPTIONS__</select></div>
-    <div class="ctl custom-only hide"><label for="cparams">Parameters (B)</label>
-      <input id="cparams" type="number" min="0.01" step="0.1" value="7"></div>
-    <div class="ctl custom-only hide"><label for="cactive">Active (B), 0 if dense</label>
-      <input id="cactive" type="number" min="0" step="0.1" value="0"></div>
-    <div class="ctl"><label for="device">Hardware</label><select id="device">__DEVICE_OPTIONS__</select></div>
-    <div class="ctl"><label for="count">Accelerators</label><select id="count">__COUNT_OPTIONS__</select></div>
-    <div class="ctl"><label for="tokens">Token budget</label><select id="tokens">
-      <option value="10000000">10M</option><option value="100000000">100M</option>
-      <option value="1000000000">1B</option><option value="10000000000">10B</option>
-      <option value="100000000000">100B</option><option value="15000000000000">15T (full pretrain)</option>
-    </select></div>
-    <div class="ctl"><label>Task</label><span class="seg" id="task">
-      <button type="button" data-t="training" class="on">Training</button>
-      <button type="button" data-t="inference">Inference</button></span></div>
-  </div>
-  <details class="more"><summary>More settings</summary><div class="controls">
-    __GRID_CONTROLS__
-    __CUSTOM_NODE__
-    <div class="ctl"><label for="prec">Weight precision</label><select id="prec">__PRECISION_OPTIONS__</select></div>
-    <div class="ctl training-only task-only"><label for="shard">Training memory</label><select id="shard">
+<section class="folds">
+<details class="fold" id="tabDevices"><summary><b>Other devices</b><span id="sumDevices"></span></summary><div class="inside">
+<p class="note" id="devicesNote"></p>
+<div class="table-wrap"><table id="cmp"><thead><tr><th>Device</th><th>Time</th><th>Power</th><th>Energy</th><th>Memory</th><th>Cost</th><th>Carbon</th><th>Speed is</th></tr></thead><tbody></tbody></table></div>
+<button type="button" class="log-more" id="allDevices"></button></div></details>
+
+<details class="fold" id="tabCount"><summary><b>Number of devices</b><span id="sumCount"></span></summary><div class="inside">
+<div class="table-wrap"><table id="scale"><thead><tr><th>Devices</th><th>Time</th><th>Energy</th><th>Kept when shared</th><th>Memory</th></tr></thead><tbody></tbody></table></div>
+<p class="fine">Kept when shared is how much of the ideal speed is left once the devices swap results with each other.</p>
+<button type="button" class="log-more" id="allCounts"></button></div></details>
+
+<details class="fold" id="tabMixed"><summary><b>Mixed hardware</b><span id="sumMixed"></span></summary><div class="inside">
+<p class="note">Add groups of different devices. Work is split so they all finish together.</p>
+<div class="fleet" id="fleet"></div>
+<div class="fleet-add"><select id="addDev" aria-label="Device to add"></select>
+<select id="addN" aria-label="Number to add"><option value="1">1</option><option value="2">2</option><option value="4" selected>4</option><option value="8">8</option><option value="16">16</option><option value="32">32</option><option value="64">64</option><option value="128">128</option>
+    </select>
+<button type="button" id="addBtn">Add group</button><span class="fleet-sum" id="fleetSum"></span></div>
+<div class="scroll wide-svg"><svg id="pathmap" viewBox="0 0 1000 110" role="img" aria-label="Allocation of work across device groups and time windows"></svg></div>
+<div class="table-wrap" id="legTable" hidden></div></div></details>
+
+<details class="fold" id="tabRenewables"><summary><b>On-site renewables</b><span id="sumRenewables"></span></summary><div class="inside">
+<section class="card pnl"><h3>Power made on site against power needed</h3>
+<p class="note">Estimated from the weather forecast.</p>
+<div class="controls">
+<div class="ctl"><label for="site">Location</label><select id="site">__SITE_OPTIONS__</select></div>
+<div class="ctl"><label for="solar">Solar installed</label><select id="solar">__CAPACITY_OPTIONS__</select></div>
+<div class="ctl"><label for="wind">Wind installed</label><select id="wind">__CAPACITY_OPTIONS__</select></div></div>
+<div class="tiles" id="rtiles"></div><div id="rgap"></div>
+<div class="scroll wide-svg"><svg id="rchart" viewBox="0 0 1000 230" role="img" aria-label="Renewable generation against facility load"></svg></div>
+</section></div></details>
+
+<details class="fold"><summary><b>Settings</b><span id="sumSettings"></span></summary><div class="inside"><div class="controls">
+<div class="ctl"><label for="prec">Weight precision</label><select id="prec">__PRECISION_OPTIONS__</select></div>
+<div class="ctl training-only task-only"><label for="shard">Training memory</label><select id="shard">
       <option value="zero3">FSDP / ZeRO-3 sharded</option>
       <option value="replicated">Replicated data parallel</option>
     </select></div>
-    <div class="ctl training-only task-only"><label for="statebytes">Bytes per parameter</label><select id="statebytes">
-      <option value="16">16 · mixed-precision Adam</option>
-      <option value="8">8 · reduced-state optimiser</option>
+<div class="ctl training-only task-only"><label for="statebytes">Bytes per parameter</label><select id="statebytes">
+      <option value="16">16, mixed-precision Adam</option>
+      <option value="8">8, reduced-state optimiser</option>
     </select></div>
-    <div class="ctl training-only task-only"><label for="headroom">Memory kept spare</label><select id="headroom">
+<div class="ctl training-only task-only"><label for="headroom">Memory kept spare</label><select id="headroom">
       <option value="10">10%</option><option value="20">20%</option>
       <option value="30">30%</option><option value="50">50%</option>
     </select></div>
-    <div class="ctl inference-only task-only hide"><label for="context">Context length</label><select id="context">
+<div class="ctl inference-only task-only hide"><label for="context">Context length</label><select id="context">
       <option value="2048">2k</option><option value="8192">8k</option>
       <option value="32768">32k</option><option value="131072">128k</option>
     </select></div>
-    <div class="ctl inference-only task-only hide"><label for="batch">Concurrent sequences</label><select id="batch">
+<div class="ctl inference-only task-only hide"><label for="batch">Concurrent sequences</label><select id="batch">
       <option value="1">1</option><option value="8">8</option><option value="32">32</option>
       <option value="128">128</option><option value="512">512</option>
     </select></div>
-    <div class="ctl inference-only task-only hide"><label for="kvprec">KV cache precision</label><select id="kvprec">
+<div class="ctl inference-only task-only hide"><label for="kvprec">KV cache precision</label><select id="kvprec">
       <option value="bf16">bf16</option><option value="fp16">fp16</option>
       <option value="fp8">fp8</option><option value="int8">int8</option>
     </select></div>
-    <div class="ctl"><label for="pue">Facility PUE</label><select id="pue">
-      <option value="1">1.00 · IT only</option><option value="1.1">1.10</option>
+<div class="ctl"><label for="pue">Facility PUE</label><select id="pue">
+      <option value="1">1.00, IT only</option><option value="1.1">1.10</option>
       <option value="1.2">1.20</option><option value="1.3">1.30</option>
       <option value="1.4">1.40</option><option value="1.5">1.50</option>
     </select></div>
-    <div class="ctl"><label for="system">System efficiency</label><select id="system">
-      <option value="100">100% · idealised</option><option value="90">90%</option>
+<div class="ctl"><label for="system">System efficiency</label><select id="system">
+      <option value="100">100%, idealised</option><option value="90">90%</option>
       <option value="85">85%</option><option value="80">80%</option><option value="70">70%</option>
     </select></div>
-  </div></details>
-  <div class="tiles" id="tiles"></div>
-  <div id="warn"></div>
-  <details class="more how"><summary>How this is worked out</summary><ul class="assum" id="assum"></ul></details>
-</section>
+__GRID_CONTROLS__
+__CUSTOM_NODE__
+</div><p class="fine">__NOTE__</p></div></details>
 
-<div class="tabs" role="tablist" aria-label="More about this hardware"><button type="button" data-tab="tabDevices">Compare devices</button><button type="button" data-tab="tabCount">Number of devices</button><button type="button" data-tab="tabMixed">Mixed hardware</button><button type="button" data-tab="tabRenewables">On-site renewables</button></div>
-<div class="tab-panel" id="tabMixed">
-<section class="card">
-  <h2>Mixed hardware</h2>
-  <p class="note">Add groups of different devices. Work is split so they all finish together.</p>
-  <div class="fleet" id="fleet"></div>
-  <div class="fleet-add">
-    <select id="addDev"></select>
-    <select id="addN">
-      <option value="1">1</option><option value="2">2</option><option value="4" selected>4</option>
-      <option value="8">8</option><option value="16">16</option><option value="32">32</option>
-      <option value="64">64</option><option value="128">128</option>
-    </select>
-    <button type="button" class="ch-btn" id="addBtn">Add group</button>
-    <span class="fleet-sum" id="fleetSum"></span>
-  </div>
-  <svg id="pathmap" viewBox="0 0 1000 110" role="img"
-       aria-label="Allocation of work across device groups and time windows"></svg>
-  <div class="table-wrap" id="legTable" hidden></div>
+<details class="fold"><summary><b>How this is worked out</b><span id="foot"></span></summary><div class="inside"><ul class="assum" id="assum"></ul>__DETECTED_BANNER__</div></details>
 </section>
-</div>
-
-<div class="tab-panel" id="tabRenewables">
-<section class="card pnl">
-  <h2>On-site renewables</h2>
-  <p class="note">Estimated from the weather forecast.</p>
-  <div class="controls">
-    <div class="ctl"><label for="site">Location</label><select id="site">__SITE_OPTIONS__</select></div>
-    <div class="ctl"><label for="solar">Solar installed</label><select id="solar">__CAPACITY_OPTIONS__</select></div>
-    <div class="ctl"><label for="wind">Wind installed</label><select id="wind">__CAPACITY_OPTIONS__</select></div>
-  </div>
-  <div class="tiles" id="rtiles"></div>
-  <div id="rgap"></div>
-  <svg id="rchart" viewBox="0 0 1000 230" role="img" aria-label="Renewable generation against facility load"
-       style="width:100%;height:auto;display:block;margin-top:18px;overflow:visible"></svg>
-</section>
-</div>
-
-<div class="tab-panel" id="tabDevices">
-<section class="card">
-  <h2>Every device, least energy first</h2>
-  <p class="note">The model does not fit in memory on grey rows.</p>
-  <div style="overflow-x:auto"><table id="cmp"><thead><tr>
-    <th>Device</th><th>Runtime</th><th>Power</th><th>Energy</th><th>Memory</th><th>Cost</th><th>CO₂</th>
-  </tr></thead><tbody></tbody></table></div>
-</section>
-</div>
-
-<div class="tab-panel" id="tabCount">
-<section class="card">
-  <h2>Number of devices</h2>
-  
-  <div style="overflow-x:auto"><table id="scale"><thead><tr>
-    <th>Devices</th><th>Runtime</th><th>Energy</th><th>Scaling</th><th>Memory</th>
-  </tr></thead><tbody></tbody></table></div>
-</section>
-</div>
-
-<p class="foot" id="foot"></p>
-</div>
+</main>
 
 <script>
 var D = __DEVICES_JSON__;
@@ -291,7 +155,8 @@ var S = { model:"llama31-8b", prec:"bf16", device:__LOCAL_DEFAULT_JSON__, count:
   if(["training","inference"].indexOf(S.task)<0) S.task="training";
   if(["zero3","replicated"].indexOf(S.shard)<0) S.shard="zero3";
   if(!BYTES[S.kvprec]) S.kvprec="bf16";
-  if(COUNTS.indexOf(S.count)<0) S.count=__LOCAL_DEFAULT_COUNT__;
+  if(!(S.count>=1&&S.count<=1024)) S.count=__LOCAL_DEFAULT_COUNT__;
+  S.count=Math.round(S.count);
   if(!(S.tokens>0)) S.tokens=1e9;
   S.pue=Math.min(3,Math.max(1,S.pue));
   S.system=Math.min(100,Math.max(1,S.system));
@@ -374,24 +239,71 @@ function est(dk,n){
 function money(k){ return GRID.ok ? k*GRID.price_cheap/1000 : null; }
 function co2(k){ return GRID.ok && GRID.carbon_clean != null ? k*GRID.carbon_clean/1000 : null; }
 
+/* The smallest number of a device that holds the model, or 0 if none does.
+   When every device keeps a full copy, adding devices does not help. */
+function smallest(dk){
+  var m=modelOf(),dev=D[dk];
+  if(S.task==="training"&&S.shard==="replicated") return fitsMemory(m,dev,1)?1:0;
+  var n=Math.max(1,Math.ceil(memNeed(m,1)/dev.mem-1e-9));
+  return n<=1024?n:0;
+}
+function put(id,text){ document.getElementById(id).textContent=text; }
+function safe(text){ return String(text).replace(/&/g,"&amp;").replace(/</g,"&lt;"); }
+function many(n,name){ return nf(n,0)+" \u00d7 "+name; }
+function gb(v){ return nf(v,v<10?1:0)+"\u00a0GB"; }
+function kwhText(v){ return v>=1e6?nf(v/1e6,1)+" GWh":v>=1e4?nf(v/1e3,1)+" MWh":nf(v,v<10?1:0)+" kWh"; }
+function costText(kwh){ var c=money(kwh); return c===null?"No price":cash(c,Math.abs(c)<1000?2:0); }
+var ALL_DEVICES=false, ALL_COUNTS=false;
+
+function choicesFor(m){
+  var mine=smallest(S.device), rows=[];
+  Object.keys(D).forEach(function(k){ var n=smallest(k); if(n&&k!==S.device) rows.push({k:k,n:n,r:est(k,n)}); });
+  rows.sort(function(a,b){ return a.n-b.n||a.r.kwh-b.r.kwh; });
+  rows=rows.slice(0,mine?3:4);
+  if(mine) rows.unshift({k:S.device,n:mine,r:est(S.device,mine)});
+  return rows;
+}
+
+/* With no model in the address, open on the largest one that fits here. */
+(function(){
+  if(new URLSearchParams(location.search).has("model")||fitsMemory(modelOf(),D[S.device],S.count)) return;
+  var best=Object.keys(MODELS).filter(function(k){ return fitsMemory(MODELS[k],D[S.device],S.count); })
+    .sort(function(a,b){ return MODELS[b].params-MODELS[a].params; })[0];
+  if(best) S.model=best;
+})();
+
 function render(){
-  var m=modelOf(), dev=D[S.device], r=est(S.device,S.count);
-  var c=money(r.kwh), g=co2(r.kwh);
-  document.getElementById("tiles").innerHTML =
-    tile("Runtime",dur(r.hours),kwText(r.kw)+" facility · "+kwText(r.itkw)+" IT") +
-    tile("Facility energy",nf(r.kwh,0)+" kWh","PUE "+nf(S.pue,2)+" · whole run") +
-    tile("Cost",c===null?"—":cash(c),"cheapest window") +
-    tile("Carbon",g===null?"Not available":nf(g,1)+" kg",g===null?"no carbon forecast":"cleanest window") +
-    tile("Memory",nf(r.mem,0)+" GB","need ~"+nf(memNeed(m,S.count),0)+" GB"+
-      (dev.memprov?" · capacity "+dev.memprov:""));
+  var m=modelOf(), dev=D[S.device], r=est(S.device,S.count), need=memNeed(m,S.count), copies=S.task==="training"&&S.shard==="replicated";
+  var c=money(r.kwh), g=co2(r.kwh), doing=S.task==="training"?"Training ":"Running ";
+  document.getElementById("fitsBox").hidden=document.getElementById("nextStep").hidden=!r.fits;
+  document.getElementById("shortBox").hidden=r.fits;
+  document.getElementById("tabRenewables").hidden=!r.fits;
+  document.getElementById("tiles").innerHTML="";
+  if(r.fits){
+    put("runLead",dur(r.hours));
+    put("runSub",doing.trim()+" "+m.name+" on "+many(S.count,dev.name)+(c===null?" uses ":" costs "+cash(c,Math.abs(c)<1000?2:0)+" at the cheapest prices, and uses ")+kwhText(r.kwh)+".");
+    document.getElementById("tiles").innerHTML=
+      tile("Power",kwText(r.kw),kwText(r.itkw)+" before cooling")+
+      tile("Carbon",g===null?"Not known":nf(g,1)+" kg",g===null?"no carbon forecast":"at the cleanest time")+
+      tile("Memory",gb(r.mem),"needs about "+gb(need)+(dev.memprov?", "+dev.memprov.toLowerCase():""));
+  } else {
+    var each=copies?m.params*S.statebytes*(1+S.headroom/100):need, has=copies?dev.mem:r.mem, top=Math.max(each,has);
+    put("shortSub",doing+m.name+" at "+S.prec+" needs about "+gb(each)+(copies?" on every device. Each "+dev.name+" has ":" of memory. "+many(S.count,dev.name)+(S.count>1?" have ":" has "))+gb(has)+".");
+    document.getElementById("need").innerHTML='<span>Needs</span><span class="need-track"><i style="width:'+(each/top*100).toFixed(1)+'%"></i></span><b>'+gb(each)+
+      '</b><span>Has</span><span class="need-track"><i class="has" style="width:'+Math.max(.5,has/top*100).toFixed(1)+'%"></i></span><b>'+gb(has)+"</b>";
+    var rows=choicesFor(m);
+    put("choicesTitle",rows.length?"Smallest number of devices that fits":"No device here can hold it");
+    document.getElementById("choices").innerHTML=(copies?'<p class="note">Every device keeps a full copy at this setting, so adding more does not help. <button type="button" class="link" id="splitMemory">Split the memory across devices instead</button></p>':"")+
+      (rows.length?'<div class="table-wrap"><table><thead><tr><th>Devices</th><th>Time</th><th>Energy</th><th>Cost</th><th></th></tr></thead><tbody>'+rows.map(function(x){
+        return "<tr><td><b>"+many(x.n,safe(D[x.k].name))+"</b></td><td>"+dur(x.r.hours)+"</td><td>"+kwhText(x.r.kwh)+"</td><td>"+costText(x.r.kwh)+
+          '</td><td><button type="button" data-use="'+x.k+'" data-n="'+x.n+'" aria-label="Use '+x.n+" "+safe(D[x.k].name)+'">Use this</button></td></tr>';}).join("")+"</tbody></table></div>"
+        :'<p class="note">Choose a smaller model or a lower precision.</p>');
+  }
 
   var w=[];
-  if(!r.fits) w.push('<div class="warn"><b>Does not fit.</b> '+m.name+' at '+S.prec+
-    ' needs about '+nf(memNeed(m,S.count),0)+' GB across the fleet for '+S.task+'; '+nf(S.count,0)+'\u00d7 '+dev.name+
-    ' gives '+nf(r.mem,0)+' GB. Runtime below is compute cost only.</div>');
-  if(m.moe) w.push('<div class="warn soft"><b>Mixture of experts.</b> '+nf(m.params,0)+
-    'B total, ~'+nf(m.active,0)+'B active per token. Compute uses the active count; memory '+
-    'uses the total, because every expert must stay resident.</div>');
+  if(m.moe) w.push('<div class="warn soft">'+safe(m.name)+" has "+nf(m.params,0)+" billion parameters and uses about "+nf(m.active,0)+
+    " billion for each token. The time uses the smaller figure. The memory uses the larger one, because every part must stay loaded.</div>");
+  if(dev.link==="Unified memory"&&(r.fits?S.count:smallest(S.device))>1) w.push('<div class="warn soft">Several Macs have to share the work over a network. That slows them down, and the time here does not include it.</div>');
   document.getElementById("warn").innerHTML=w.join("");
 
   document.getElementById("assum").innerHTML=[
@@ -401,8 +313,8 @@ function render(){
       : "Decode bounded by memory bandwidth: tokens/sec \u2248 bandwidth \u00f7 model bytes.",
     dev.name+" at "+nf(dev.mfu*100,0)+"% of its "+nf(dev.tflops,0)+" TFLOPS peak, not peak.",
     S.count>1 ? "Scaling "+nf(r.scaling*100,0)+"% of linear over "+dev.link+
-      " including the selected "+nf(S.system,0)+"% measured system efficiency."
-      : "Single device at "+nf(S.system,0)+"% measured system efficiency.",
+      " including the selected "+nf(S.system,0)+"% system efficiency."
+      : "Single device at "+nf(S.system,0)+"% system efficiency.",
     "Facility energy = IT energy \u00d7 PUE "+nf(S.pue,2)+".",
     S.task==="inference" ? "KV cache: "+nf(kvGB(m),1)+" GB for "+nf(S.batch,0)+
       " sequences at "+nf(S.context,0)+" tokens and "+S.kvprec+
@@ -416,31 +328,35 @@ function render(){
       (dev.evidence?". Resolved: "+dev.evidence+".":"")
   ].map(function(x){return "<li>"+x+"</li>";}).join("");
 
-  var rows=Object.keys(D).map(function(k){return {k:k,d:D[k],r:est(k,S.count)};})
-    .sort(function(a,b){ if(a.r.fits!==b.r.fits) return a.r.fits?-1:1; return a.r.kwh-b.r.kwh; });
-  var best=rows.find(function(x){return x.r.fits;});
-  document.querySelector("#cmp tbody").innerHTML=rows.map(function(x){
-    return '<tr class="'+(!x.r.fits?"nofit":(best&&x.k===best.k?"best":""))+'"><td>'+
-      x.d.vendor+" "+x.d.name+'<span class="prov '+x.d.prov+'">'+x.d.prov+
-      "</span>"+(x.d.memprov?'<span class="prov '+x.d.memprov+'">MEMORY '+x.d.memprov+'</span>':"")+
-      "</td><td>"+dur(x.r.hours)+"</td><td>"+nf(x.r.kw,1)+" kW</td><td><b>"+
-      nf(x.r.kwh,0)+" kWh</b></td><td>"+nf(x.r.mem,0)+" GB</td><td>"+
-      (money(x.r.kwh)===null?"—":cash(money(x.r.kwh)))+"</td><td>"+
-      (co2(x.r.kwh)===null?"—":nf(co2(x.r.kwh),1)+" kg")+"</td></tr>";
-  }).join("");
+  var fitting=Object.keys(D).map(function(k){return {k:k,d:D[k],r:est(k,S.count)};})
+    .filter(function(x){return x.r.fits;}).sort(function(a,b){return a.r.kwh-b.r.kwh;}), total=Object.keys(D).length;
+  put("sumDevices",fitting.length?fitting[0].d.name+" uses the least energy of the "+fitting.length+" that can hold it":"None can hold it at "+(S.count===1?"one device":S.count+" devices"));
+  put("devicesNote",(S.count===1?"One device":nf(S.count,0)+" devices")+" of each kind, least energy first. "+(total-fitting.length?"The other "+(total-fitting.length)+" are too small at this number.":""));
+  document.querySelector("#cmp tbody").innerHTML=fitting.slice(0,ALL_DEVICES?undefined:10).map(function(x){
+    return '<tr'+(x.k===S.device?' class="best"':"")+"><td>"+x.d.vendor+" "+x.d.name+"</td><td>"+dur(x.r.hours)+"</td><td>"+kwText(x.r.kw)+"</td><td>"+
+      kwhText(x.r.kwh)+"</td><td>"+gb(x.r.mem)+(x.d.memprov?", "+x.d.memprov.toLowerCase():"")+"</td><td>"+
+      (money(x.r.kwh)===null?"\u2014":cash(money(x.r.kwh)))+"</td><td>"+
+      (co2(x.r.kwh)===null?"\u2014":nf(co2(x.r.kwh),1)+" kg")+"</td><td>"+x.d.prov.charAt(0)+x.d.prov.slice(1).toLowerCase()+"</td></tr>";
+  }).join("")||'<tr><td colspan="8">Raise the number of devices to compare them.</td></tr>';
+  var more=document.getElementById("allDevices"); more.hidden=fitting.length<=10;
+  more.textContent=ALL_DEVICES?"Show the first 10":"Show all "+fitting.length+" devices";
 
-  document.querySelector("#scale tbody").innerHTML=COUNTS.map(function(n){
+  var least=smallest(S.device), counts=COUNTS.concat([S.count,least||1]).filter(function(n,at,all){return all.indexOf(n)===at&&least&&n>=least;}).sort(function(a,b){return a-b;});
+  var shown=ALL_COUNTS?counts:counts.filter(function(n,at){return at<6||n===S.count;});
+  put("sumCount",least===1?"One "+dev.name+" can hold it":least?"At least "+many(least,dev.name):"No number of "+dev.name+" can hold it at these settings");
+  document.querySelector("#scale tbody").innerHTML=shown.map(function(n){
     var e=est(S.device,n);
-    return "<tr"+(n===S.count?' class="best"':"")+"><td>"+nf(n,0)+"\u00d7 "+dev.name+
-      "</td><td>"+dur(e.hours)+"</td><td>"+nf(e.kwh,0)+" kWh</td><td>"+
-      nf(e.scaling*100,0)+"%</td><td>"+nf(e.mem,0)+" GB</td></tr>";
+    return "<tr"+(n===S.count?' class="best"':"")+"><td>"+many(n,dev.name)+
+      "</td><td>"+dur(e.hours)+"</td><td>"+kwhText(e.kwh)+"</td><td>"+
+      nf(e.scaling*100,0)+"%</td><td>"+gb(e.mem)+"</td></tr>";
   }).join("");
+  more=document.getElementById("allCounts"); more.hidden=counts.length<=shown.length&&!ALL_COUNTS;
+  more.textContent=ALL_COUNTS?"Show fewer":"Show up to "+nf(counts[counts.length-1]||0,0);
 
-  renewables(r.kw);
+  put("sumSettings",S.prec+", "+(S.task==="training"?(copies?"a full copy on each device":"memory split across devices")+", "+nf(S.headroom,0)+"% spare":nf(S.context,0)+" tokens of context, "+nf(S.batch,0)+" at once")+", PUE "+nf(S.pue,2)+", "+nf(S.system,0)+"% system efficiency");
+  if(r.fits) renewables(r.kw);
   if (typeof drawFleet === 'function') drawFleet();
-  document.getElementById("foot").textContent =
-    m.name+" \u00b7 "+nf(m.params,1)+"B parameters at "+S.prec+" \u00b7 needs ~"+
-    nf(memNeed(m,S.count),0)+" GB.";
+  put("foot",m.name+", "+nf(m.params,1)+" billion parameters at "+S.prec+", about "+gb(need));
   syncURL();
 }
 
@@ -452,7 +368,8 @@ function syncURL(){
 }
 
 function carrySettings(){
-  var link=document.querySelector('.product-nav a[href^="/planner"]');
+  var link=document.querySelector('.product-nav a[href^="/planner"]'), plan=document.getElementById("planThis");
+  plan.hidden=S.model==="__custom__";
   if(!link||S.model==="__custom__") return;
   var url=new URL(link.getAttribute("href"),location.origin),
     shared={model:S.model,task:S.task,precision:S.prec,count:S.count,tokens:S.tokens,
@@ -460,6 +377,7 @@ function carrySettings(){
       batch:S.batch,kvprecision:S.kvprec,pue:S.pue,system:S.system};
   Object.keys(shared).forEach(function(k){ url.searchParams.set(k,String(shared[k])); });
   link.setAttribute("href",url.pathname+"?"+url.searchParams.toString());
+  plan.setAttribute("href",link.getAttribute("href"));
 }
 
 function goMarket(market,locationKey){
@@ -472,7 +390,7 @@ function renewables(load){
   var svg=document.getElementById("rchart"),s=SITES[S.site];
   if(!s){svg.dataset.inspector=JSON.stringify({kind:"line",xLabel:"Forecast hour",xSuffix:" h",
     yLabel:"Power",ySuffix:" kW",precision:2,series:[]});
-    document.getElementById("rtiles").innerHTML=tile("Site forecast","Loading…","The simulator remains usable while optional weather signals refresh.");
+    document.getElementById("rtiles").innerHTML=tile("Weather forecast","Loading…","");put("sumRenewables","Loading the weather forecast");
     document.getElementById("rgap").innerHTML="";return;}
   var n=s.solar.length,matched=0,imp=0,cur=0,gen=0,full=0,avail=[];
   for(var i=0;i<n;i++){
@@ -482,15 +400,16 @@ function renewables(load){
   }
   var dem=load*n, hourly=dem?matched/dem*100:0, annual=dem?gen/dem*100:0;
   document.getElementById("rtiles").innerHTML=
-    tile("Hourly matched",nf(hourly,1)+"%","period by period")+
-    tile("Imported",nf(imp,0)+" kWh","off the grid")+
-    tile("Curtailed",nf(cur,0)+" kWh","nowhere to go")+
-    tile("Fully covered",full+" / "+n+" h","no grid needed")+
+    tile("Covered on site",nf(hourly,1)+"%","hour by hour")+
+    tile("Bought",nf(imp,0)+" kWh","from the grid")+
+    tile("Not used",nf(cur,0)+" kWh","made when not needed")+
+    tile("Fully covered",full+" / "+n+" h","nothing bought")+
     tile("Grid region",s.region,s.carbon===null?"":s.carbon+" gCO\u2082/kWh now");
+  put("sumRenewables",nf(S.solar,0)+" kW of solar and "+nf(S.wind,0)+" kW of wind in "+S.site+" would cover "+nf(hourly,0)+"% of the power");
   document.getElementById("rgap").innerHTML=(annual>100&&hourly<99)
-    ? '<div class="warn soft"><b>Generates '+nf(annual,0)+'% of what it needs, covers '+
-      nf(hourly,1)+'% of it.</b> Annual netting would call this fully renewable; '+nf(imp,0)+
-      ' kWh is still bought, because the generation arrived when the load did not.</div>':"";
+    ? '<div class="warn soft">The plants make '+nf(annual,0)+'% of the power needed, but cover only '+
+      nf(hourly,1)+'% of it. The other '+nf(imp,0)+
+      ' kWh is still bought, because the power was made at other times.</div>':"";
   var W=1000,H=230,L=56,R=10,T=10,B=34;
   var peak=Math.max(load,Math.max.apply(null,avail))||1;
   var span=peak/4,power=Math.pow(10,Math.floor(Math.log10(span))),f=span/power,
@@ -500,35 +419,36 @@ function renewables(load){
   for(var v=0;v<=top+step*1e-6;v+=step){
     axes+='<line x1="'+L+'" y1="'+Y(v).toFixed(1)+'" x2="'+(W-R)+'" y2="'+Y(v).toFixed(1)+
       '" stroke="var(--sep)" stroke-width="1" vector-effect="non-scaling-stroke"/>'+
-      '<text x="'+(L-8)+'" y="'+(Y(v)+4).toFixed(1)+'" text-anchor="end" font-size="12" fill="var(--text-3)">'+
+      '<text x="'+(L-8)+'" y="'+(Y(v)+4).toFixed(1)+'" text-anchor="end" fill="var(--text-2)">'+
       nf(v,step>=1?0:1)+'</text>';
   }
   var every=n>72?24:n>24?12:6;
   for(var h=0;h<n;h+=every){
-    axes+='<text x="'+X(h).toFixed(1)+'" y="'+(H-B+18)+'" text-anchor="middle" font-size="12" fill="var(--text-3)">+'+h+' h</text>';
+    axes+='<text x="'+X(h).toFixed(1)+'" y="'+(H-B+18)+'" text-anchor="middle" fill="var(--text-2)">+'+h+' h</text>';
   }
   axes+='<text x="14" y="'+(T+(H-T-B)/2)+'" transform="rotate(-90 14 '+(T+(H-T-B)/2)+')" text-anchor="middle" font-size="12" fill="var(--text-2)">kW</text>';
   var line=""; for(var j=0;j<n;j++) line+=(j?"L":"M")+X(j).toFixed(1)+","+Y(avail[j]).toFixed(1);
   svg.innerHTML=axes+'<path d="M'+X(0).toFixed(1)+','+Y(0).toFixed(1)+line.replace(/^M[^L]*/,function(m){return "L"+m.slice(1)})+
-    "L"+X(n-1).toFixed(1)+","+Y(0).toFixed(1)+'Z" fill="var(--green)" opacity=".16"/><path d="'+line+
-    '" fill="none" stroke="var(--green)" stroke-width="2" vector-effect="non-scaling-stroke"/>'+
+    "L"+X(n-1).toFixed(1)+","+Y(0).toFixed(1)+'Z" fill="var(--s2)" opacity=".18"/><path d="'+line+
+    '" fill="none" stroke="var(--s2)" stroke-width="2" vector-effect="non-scaling-stroke"/>'+
     '<line x1="'+L+'" y1="'+Y(load).toFixed(1)+'" x2="'+(W-R)+'" y2="'+Y(load).toFixed(1)+
-    '" stroke="var(--blue)" stroke-width="2" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/>'+
-    '<text x="'+(L+6)+'" y="'+(Y(load)-6).toFixed(1)+'" fill="var(--blue)" font-size="12">load '+
+    '" stroke="var(--text)" stroke-width="2" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/>'+
+    '<text x="'+(L+6)+'" y="'+(Y(load)-6).toFixed(1)+'" style="fill:var(--text);font-weight:600">needed '+
     nf(load,1)+' kW</text>';
   var plot={left:L,right:W-R,top:T,bottom:H-B,xmin:0,xmax:Math.max(n-1,1),ymin:0,ymax:top};
   svg.dataset.inspector=JSON.stringify({kind:"line",xLabel:"Forecast hour",xSuffix:" h",
     yLabel:"Power",ySuffix:" kW",precision:2,plot:plot,stepHours:1,zero:true,xTime:s.start?Date.parse(s.start):undefined,series:[
-      {name:"Renewable generation",color:"--green",area:true,points:avail.map(function(v,i){return [i,v]})},
-      {name:"Facility load",color:"--blue",dash:true,points:avail.map(function(v,i){return [i,load]})}]});
+      {name:"Renewable generation",color:"--s2",area:true,points:avail.map(function(v,i){return [i,v]})},
+      {name:"Facility load",color:"--s1",dash:true,points:avail.map(function(v,i){return [i,load]})}]});
   svg.closest(".pnl").dispatchEvent(new Event("inspector:update"));
 }
 
 function bind(id,key,num){
   var el=document.getElementById(id); if(!el) return;
-  el.value=String(S[key]);
+  if(el.tagName==="SELECT") Picker.set(el,String(S[key])); else el.value=String(S[key]);
   function upd(e){
     S[key]= num ? (+e.target.value||0) : e.target.value;
+    if(id==="count") S.count=Math.min(1024,Math.max(1,Math.round(S.count)||1));
     if(id==="model") document.querySelectorAll(".custom-only").forEach(function(x){
       x.classList.toggle("hide", S.model!=="__custom__"); });
     render();
@@ -536,22 +456,26 @@ function bind(id,key,num){
   el.addEventListener("change",upd);
   if(el.tagName==="INPUT") el.addEventListener("input",upd);
 }
-["model","prec","device","site","shard","kvprec"].forEach(function(i){bind(i,i,false);});
+["model","prec","device","site","shard","kvprec","task"].forEach(function(i){bind(i,i,false);});
 ["count","tokens","cparams","cactive","solar","wind","statebytes","headroom","context","batch","pue","system"].forEach(function(i){bind(i,i,true);});
 document.querySelectorAll(".custom-only").forEach(function(x){
   x.classList.toggle("hide",S.model!=="__custom__");
 });
-document.querySelectorAll("#task button").forEach(function(b){
-  b.classList.toggle("on",b.dataset.t===S.task);
-  b.addEventListener("click",function(){
-    document.querySelectorAll("#task button").forEach(function(o){o.classList.remove("on");});
-    b.classList.add("on"); S.task=b.dataset.t;
-    document.querySelectorAll(".training-only").forEach(function(x){x.classList.toggle("hide",S.task!=="training");});
-    document.querySelectorAll(".inference-only").forEach(function(x){x.classList.toggle("hide",S.task!=="inference");});
-    render(); });
+function showTask(){
+  document.querySelectorAll(".training-only").forEach(function(x){x.classList.toggle("hide",S.task!=="training");});
+  document.querySelectorAll(".inference-only").forEach(function(x){x.classList.toggle("hide",S.task!=="inference");});
+}
+document.getElementById("task").addEventListener("change",showTask);
+showTask();
+document.getElementById("result").addEventListener("click",function(e){
+  var use=e.target.closest("[data-use]");
+  if(use){ S.device=use.dataset.use; S.count=+use.dataset.n; }
+  else if(e.target.id==="splitMemory"){ S.shard="zero3"; document.getElementById("shard").value="zero3"; }
+  else return;
+  document.getElementById("device").value=S.device; document.getElementById("count").value=S.count; render();
 });
-document.querySelectorAll(".training-only").forEach(function(x){x.classList.toggle("hide",S.task!=="training");});
-document.querySelectorAll(".inference-only").forEach(function(x){x.classList.toggle("hide",S.task!=="inference");});
+document.getElementById("allDevices").addEventListener("click",function(){ALL_DEVICES=!ALL_DEVICES;render();});
+document.getElementById("allCounts").addEventListener("click",function(){ALL_COUNTS=!ALL_COUNTS;render();});
 var marketSelect=document.getElementById("marketSelect"), gridLocation=document.getElementById("gridLocation");
 if(marketSelect) marketSelect.addEventListener("change",function(){
   var defaults={GB:"national",CAISO:"sp15",NYISO:"nyc",MISO:"indiana",ERCOT:"houston"};
@@ -575,7 +499,7 @@ function installSites(next){
 }
 function pollSites(){fetch("/api/v1/sites").then(function(response){return response.json()}).then(function(payload){
   if(installSites(payload.sites))return;if(payload.refreshing)setTimeout(pollSites,1000);else
-    document.getElementById("rtiles").innerHTML=tile("Site forecast","Unavailable","Optional public weather signals did not respond. Hardware and grid calculations remain active.");
+    document.getElementById("rtiles").innerHTML=tile("Site forecast","Unavailable","The weather service did not answer.");
 }).catch(function(){setTimeout(pollSites,2500)})}
 if(!Object.keys(SITES).length)setTimeout(pollSites,100);
 
@@ -617,17 +541,17 @@ function drawPath(){
           '<text class="pm-col" x="'+xW+'" y="11">When</text>';
   var ribs="",nodes="",labs="",y=pad,sy=pad;
   a.legs.forEach(function(l,i){
-    var h=hs[i], fill=i%3===0?"var(--blue)":(i%3===1?"var(--green)":"var(--orange)");
+    var h=hs[i], fill="var(--mid)";
     var m1=(xJ+wJ+xD)/2, m2=(xD+wD+xW)/2;
-    ribs+='<path opacity=".26" fill="'+fill+'" d="M'+(xJ+wJ)+','+sy.toFixed(1)+
+    ribs+='<path opacity=".35" fill="'+fill+'" d="M'+(xJ+wJ)+','+sy.toFixed(1)+
       ' C'+m1+','+sy.toFixed(1)+' '+m1+','+y.toFixed(1)+' '+xD+','+y.toFixed(1)+
       ' L'+xD+','+(y+h).toFixed(1)+' C'+m1+','+(y+h).toFixed(1)+' '+m1+','+(sy+h).toFixed(1)+
       ' '+(xJ+wJ)+','+(sy+h).toFixed(1)+' Z"/>';
-    ribs+='<path opacity=".26" fill="'+fill+'" d="M'+(xD+wD)+','+y.toFixed(1)+
+    ribs+='<path opacity=".35" fill="'+fill+'" d="M'+(xD+wD)+','+y.toFixed(1)+
       ' C'+m2+','+y.toFixed(1)+' '+m2+','+y.toFixed(1)+' '+xW+','+y.toFixed(1)+
       ' L'+xW+','+(y+h).toFixed(1)+' C'+m2+','+(y+h).toFixed(1)+' '+m2+','+(y+h).toFixed(1)+
       ' '+(xD+wD)+','+(y+h).toFixed(1)+' Z"/>';
-    nodes+='<rect fill="'+fill+'" opacity=".72" x="'+xD+'" y="'+y.toFixed(1)+
+    nodes+='<rect fill="'+fill+'" opacity=".6" x="'+xD+'" y="'+y.toFixed(1)+
       '" width="'+wD+'" height="'+h.toFixed(1)+'" rx="4"/>'+
       '<rect fill="'+fill+'" opacity=".4" x="'+xW+'" y="'+y.toFixed(1)+
       '" width="'+wW+'" height="'+h.toFixed(1)+'" rx="4"/>';
@@ -635,13 +559,13 @@ function drawPath(){
     labs+='<text class="pm-lab" x="'+(xD+10)+'" y="'+(cy-(room?4:-4)).toFixed(1)+'">'+
       nf(l.n,0)+"× "+l.name+"</text>";
     if(room) labs+='<text class="pm-sub" x="'+(xD+10)+'" y="'+(cy+10).toFixed(1)+'">'+
-      nf(l.share*100,1)+"% of work · "+nf(l.kw,1)+" kW</text>";
+      nf(l.share*100,1)+"% of work, "+nf(l.kw,1)+" kW</text>";
     labs+='<text class="pm-lab" x="'+(xW+10)+'" y="'+(cy-(room?4:-4)).toFixed(1)+'">'+win+"</text>";
     if(room){ var b=[dur(l.hours!==undefined?l.hours:a.hours)];
       if(GRID.ok){ b.push(cash(GRID.price_cheap,0)+"/MWh");
                    if(GRID.carbon_clean!=null) b.push(nf(GRID.carbon_clean,0)+" gCO₂"); }
       labs+='<text class="pm-sub" x="'+(xW+10)+'" y="'+(cy+10).toFixed(1)+'">'+
-        b.join(" · ")+"</text>"; }
+        b.join(", ")+"</text>"; }
     y+=h+gap; sy+=h+gap;
   });
   out+=ribs+'<rect class="pm-job" x="'+xJ+'" y="'+pad+'" width="'+wJ+'" height="'+
@@ -650,25 +574,27 @@ function drawPath(){
     '<text class="pm-jobsub" x="'+(xJ+10)+'" y="'+(pad+jobH/2+10).toFixed(1)+'">'+S.task+"</text>"+
     nodes+labs;
   if(!a.fits) out+='<text class="pm-warn" x="'+(xD+wD-6)+'" y="'+(pad+12)+
-    '" text-anchor="end">memory short</text>';
+    '" text-anchor="end">Does not fit</text>';
   svg.innerHTML=out;
   var lt=document.getElementById("legTable"); lt.hidden=n<2;
   if(n>1) lt.innerHTML='<table><thead><tr><th>Group</th><th>Share of work</th><th>Power</th><th>Energy</th><th>Memory</th></tr></thead><tbody>'+
     a.legs.map(function(l){ return '<tr><td>'+l.n+'× '+l.name+'</td><td>'+nf(l.share*100,1)+'%</td><td>'+nf(l.kw,1)+
       ' kW</td><td>'+nf(l.kw*a.hours,1)+' kWh</td><td>'+nf(D[l.dev].mem*l.n,0)+' GB</td></tr>'; }).join("")+'</tbody></table>';
   var fs=document.getElementById("fleetSum");
-  if(fs) fs.textContent = a.legs.reduce(function(s,l){return s+l.n;},0)+
-    " accelerators · "+nf(a.mem,0)+" GB · "+nf(a.kw,1)+" kW · "+
-    dur(a.hours)+" · "+nf(a.kwh,0)+" kWh";
+  var said=a.fits?a.legs.reduce(function(s,l){return s+l.n;},0)+" devices, "+gb(a.mem)+", "+nf(a.kw,1)+" kW, "+dur(a.hours)+", "+kwhText(a.kwh)
+    :"Does not fit. It needs "+gb(a.need)+" and these have "+gb(a.mem);
+  if(fs) fs.textContent=said;
+  svg.style.display=a.fits?"":"none"; if(!a.fits) lt.hidden=true;
+  put("sumMixed",FLEET.length?said:"No groups added");
 }
 function drawFleet(){
   var el=document.getElementById("fleet"); if(!el) return;
   if(!FLEET.length){
-    el.innerHTML='<span class="fleet-chip"><i>No groups added, so this shows the device chosen above.</i></span>';
+    el.innerHTML='<span class="note">No groups added, so this shows the device chosen above.</span>';
   } else {
     el.innerHTML=FLEET.map(function(g,i){
       return '<span class="fleet-chip"><b>'+g.n+'×</b> '+D[g.dev].name+' <i>'+
-        D[g.dev].vendor+'</i><button type="button" data-rm="'+i+'">×</button></span>'; }).join("");
+        D[g.dev].vendor+'</i><button type="button" data-rm="'+i+'" aria-label="Remove '+D[g.dev].name+'">×</button></span>'; }).join("");
     el.querySelectorAll("[data-rm]").forEach(function(b){
       b.addEventListener("click",function(){ FLEET.splice(+b.dataset.rm,1); drawFleet(); }); });
   }

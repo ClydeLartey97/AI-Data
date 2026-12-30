@@ -176,7 +176,6 @@ def render(devices: dict, models: dict, grid: dict, sites: dict,
         '<optgroup label="Custom">'
         '<option value="__custom__">Custom model…</option></optgroup>')
     device_opts = device_options(devices)
-    count_opts = "".join(f'<option value="{n}">{n:,}</option>' for n in COUNTS)
     prec_opts = precision_options()
     site_opts = "".join(f'<option value="{html.escape(k)}">{html.escape(k)}</option>' for k in sites)
     if not site_opts:
@@ -190,13 +189,13 @@ def render(devices: dict, models: dict, grid: dict, sites: dict,
     grid_location_opts = "".join(
         f'<option value="{html.escape(choice["key"])}"'
         f'{" selected" if choice["key"] == location_key else ""}>'
-        f'{html.escape(choice["name"])} · {html.escape(choice["detail"])}</option>'
+        f'{html.escape(choice["name"])}, {html.escape(choice["detail"])}</option>'
         for choice in grid_locations
     )
     if grid_locations and location_key not in {choice["key"] for choice in grid_locations}:
         grid_location_opts = (
             f'<option value="{html.escape(location_key)}" selected>'
-            f'Custom PNode · {html.escape(grid.get("location_name", location_key))}</option>'
+            f'Custom PNode, {html.escape(grid.get("location_name", location_key))}</option>'
             + grid_location_opts
         )
     query = urlencode({"market": market_key, "location": location_key})
@@ -266,7 +265,6 @@ def render(devices: dict, models: dict, grid: dict, sites: dict,
         "__MODEL_OPTIONS__": model_opts,
         "__PRECISION_OPTIONS__": prec_opts,
         "__DEVICE_OPTIONS__": device_opts,
-        "__COUNT_OPTIONS__": count_opts,
         "__SITE_OPTIONS__": site_opts,
         "__CAPACITY_OPTIONS__": cap_opts,
         "__DEVICES_JSON__": json.dumps(devices),

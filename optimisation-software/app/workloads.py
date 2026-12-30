@@ -102,8 +102,12 @@ def _signals(context: MarketContext, current, cheapest, cleanest) -> str:
         rows.append(("Lowest carbon ahead",
                      f"{cleanest.carbon_intensity:.0f}<small> gCO₂/kWh at "
                      f"{cleanest.timestamp:%H:%M} UTC</small>"))
-    return "".join(f"<div><dt>{name}</dt><dd>{value}</dd></div>"
-                   for name, value in rows)
+    query = html.escape(f"/grid?market={context.market_key}"
+                        f"&location={context.location_key}")
+    return "".join(
+        f"<div><dt>{name}</dt><dd>"
+        + (f'<a href="{query}">{value}</a>' if "<small>" in value else value)
+        + "</dd></div>" for name, value in rows)
 
 
 def render(context: MarketContext) -> str:
@@ -318,6 +322,12 @@ def render(context: MarketContext) -> str:
             None if point.price is None else round(point.price, 2)
             for point in context.series
         ]),
+        "__RUN_CSS__": template.load("run_panel.css"),
+        "__RUN_HTML__": template.load("run_panel.html"),
+        "__RUN_JS__": template.load("run_panel.js"),
+        "__PRICE_NOW__": (
+            "No price for this half-hour." if current.price is None else
+            f"Power costs {money(html.escape(context.symbol), current.price)} per MWh now."),
         "__SIGNALS__": _signals(context, current, cheapest, cleanest),
         "__CARBON_CAP_NOTE__": (
             "(0 for none)" if carbon_ready else "(no carbon forecast)"),
