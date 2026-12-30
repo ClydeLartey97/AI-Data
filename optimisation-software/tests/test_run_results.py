@@ -148,8 +148,9 @@ def test_finished_runs_correct_the_next_estimate():
     for number in (1, 2):
         _finish(f"run-{number}", 1.2, 1.1)
     found = _next()
-    # Three runs, and the estimate counts as two more.
-    assert _ratio(found) == pytest.approx((1.2 ** 0.6, 1.1 ** 0.6))
+    # Three runs that agree move it most of the way.
+    time, power = _ratio(found)
+    assert 1.18 < time < 1.2 and 1.07 < power < 1.1
     assert found["learned"]["runs"] == found["learned"]["power_runs"] == 3
     assert found["learned"]["applied"]
     assert sum(row["share"] for row in found["section_profile"]) == pytest.approx(1)
@@ -164,18 +165,25 @@ def test_what_is_learned_does_not_build_on_itself():
     for number in range(8):
         _finish(f"run-{number}", 1.2, when=number)
         assert _ratio(_next())[0] <= 1.2 + 1e-9
-    assert _ratio(_next())[0] == pytest.approx(1.2 ** 0.8)
+    assert _ratio(_next())[0] == pytest.approx(1.2, abs=0.005)
+
+
+def test_runs_that_disagree_change_nothing():
+    for number, ratio in enumerate((0.9, 1.12, 1.05, 0.96, 1.02)):
+        _finish(f"run-{number}", ratio)
+    found = _next()
+    assert _ratio(found)[0] == 1 and found["learned"]["applied"]
 
 
 def test_one_odd_run_cannot_move_it_far():
     _finish("odd", 30.0, 30.0)
     assert _ratio(_next()) == (1, 1)
     _finish("run", when=1)
-    # Counted as twice its estimate, halfway to the other run, at half weight.
-    assert _ratio(_next())[0] == pytest.approx(2 ** (1 / 4))
+    assert _ratio(_next()) == (1, 1)
     for number in range(4):
         _finish(f"run-{number}", 1.1, 1.0, when=number + 2)
-    assert _ratio(_next()) == pytest.approx((1.1 ** (6 / 8), 1.0))
+    time, power = _ratio(_next())
+    assert 1.07 < time < 1.1 and power == pytest.approx(1)
 
 
 def test_only_the_latest_runs_count():
@@ -183,12 +191,11 @@ def test_only_the_latest_runs_count():
         _finish(f"old-{number}", 1.5, when=number)
     for number in range(learned.MOST_RUNS):
         _finish(f"new-{number}", 0.9, when=100 + number)
-    assert _ratio(_next())[0] == pytest.approx(0.9 ** (10 / 12))
+    assert _ratio(_next())[0] == pytest.approx(0.9, abs=0.005)
     assert _next()["learned"]["runs"] == learned.MOST_RUNS
 
 
-def test_runs_of_other_models_methods_and_devices_are_left_out():
-    _finish("model", 1.5, setup=replace(SETUP, model="smollm2-360m"))
+def test_runs_of_other_methods_and_devices_are_left_out():
     _finish("method", 1.5, setup=replace(SETUP, method="fine_tuning"))
     _finish("device", 1.5, device=replace(MAC, accelerator="m5-max"))
     _finish("stopped", 1.5, status="stopped")
@@ -196,7 +203,19 @@ def test_runs_of_other_models_methods_and_devices_are_left_out():
     (learned.root() / "broken").mkdir()
     (learned.root() / "broken" / "state.json").write_text("{")
     assert _next()["learned"] is None
-    assert _next(model="smollm2-360m")["learned"]["runs"] == 1
+
+
+def test_other_models_count_only_where_models_have_been_compared():
+    gpu = replace(MAC, accelerator="h100-sxm")
+    other = replace(SETUP, model="smollm2-360m", passes=100)  # over a minute on it
+    for number in range(3):
+        for device in (MAC, gpu):
+            _finish(f"{device.accelerator}-{number}", 1.2, device=device, setup=other)
+    found = _next()["learned"]
+    assert found["every_model"] and found["runs"] == 3 and found["time"] > 1.18
+    assert saved.estimate(gpu, SETUP, DATA)["learned"] is None
+    same = saved.estimate(gpu, other, DATA)["learned"]
+    assert not same["every_model"] and same["runs"] == 3
 
 
 def test_longer_text_than_expected_is_not_taken_for_a_slow_device():
@@ -225,7 +244,7 @@ def test_waiting_for_data_is_not_taken_for_a_slow_device():
 def test_a_run_with_no_energy_reading_only_corrects_the_time():
     for number in range(3):
         _finish(f"run-{number}", 1.2, None)
-    assert _ratio(_next()) == pytest.approx((1.2 ** 0.6, 1.0))
+    assert _ratio(_next()) == pytest.approx((1.19, 1.0), abs=0.01)
     assert _next()["learned"]["power_runs"] == 0
 
 

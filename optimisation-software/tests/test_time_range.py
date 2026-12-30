@@ -55,6 +55,13 @@ def test_after_enough_runs_the_range_is_what_they_show(finish):
     assert runs == 10 and high == pytest.approx(math.exp(abs(math.log(0.9))), rel=1e-6)
 
 
+def test_a_device_that_is_always_slower_gets_a_longer_time_not_a_wider_range(finish):
+    finish(*[1.4] * 12)
+    plain = saved.estimate(MAC, SETUP, DATA, learn=False)["runtime_hours"]
+    assert saved.estimate(MAC, SETUP, DATA)["runtime_hours"] == pytest.approx(1.4 * plain, rel=0.01)
+    assert _range()[1] == pytest.approx(1 + learned.LEAST_MISS)
+
+
 def test_the_range_is_never_tighter_than_runs_vary(finish):
     finish(*[1.0] * 20)
     assert _range()[1] == pytest.approx(1 + learned.LEAST_MISS)

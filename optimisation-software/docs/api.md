@@ -571,13 +571,16 @@ when the run started. An hour without one uses the stored market price
 figure is null and the run is left out of the totals. Runs with no energy reading
 are left out too.
 
-Finished runs also correct the next estimate for the same model and method on the
-same device. `devices/estimate` gives this as `learned`: the number of `runs`
-behind it, and how many times longer (`time`) and more powerful (`power`) they
-were than the estimate. Up to ten of the latest runs count, by their middle. One
-run changes nothing, the estimate itself counts as two runs, and no run counts as
-more than twice or less than half its estimate. Runs of under a minute are left
-out.
+Finished runs also correct the next estimate for the same method on the same
+device. `devices/estimate` gives this as `learned`: the number of `runs` behind
+it, and how many times longer (`time`) and more powerful (`power`) jobs are now
+taken to be than the estimate alone says. Up to 20 of the latest runs count, by
+their middle. They count for less the more they differ from each other, and for
+nothing if chance could explain what they show. One run changes nothing, and no
+run counts as more than twice or less than half its estimate. Runs of under a
+minute are left out. `every_model` is true where runs of every model count, which
+is on chips where the differences between models have been measured. On other
+chips only runs of the same model do.
 
 ## The cost of hardware time
 

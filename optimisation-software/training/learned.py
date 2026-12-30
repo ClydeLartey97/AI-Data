@@ -1,10 +1,9 @@
 """Corrects estimates with what finished runs took on the same device.
 
-Each finished run is compared with what today's estimate would say for it. The
-middle of the latest runs corrects the next one. The same job can take 10% more
-or less time from one run to the next, so a single run changes nothing, and the
-estimate always counts as much as two runs. No run counts as more than twice or
-less than half its estimate.
+Each finished run is compared with what today's estimate would say for it. If the
+latest runs agree that the device is faster or slower than estimated, the next
+estimate is corrected. A single run changes nothing, and no run counts as more
+than twice or less than half its estimate.
 """
 from __future__ import annotations
 
@@ -17,11 +16,9 @@ from pathlib import Path
 
 DATA = Path(__file__).resolve().parents[1] / "data"
 #: Finished runs used, newest first.
-MOST_RUNS = 10
+MOST_RUNS = 20
 #: Runs needed before they change anything.
 FEWEST_RUNS = 2
-#: How many runs the estimate itself counts as.
-ESTIMATE_COUNTS = 2
 #: The furthest one run can count as being from its estimate.
 FURTHEST = 2.0
 #: Runs shorter than this many seconds are mostly loading, so they are left out.
@@ -94,24 +91,25 @@ def _every(device: str) -> list[dict]:
     return sorted(found, key=lambda row: row["finished"], reverse=True)
 
 
-def _finished(device: str, model: str, method: str) -> list[dict]:
+def _finished(device: str, model: str | None, method: str) -> list[dict]:
     return [row for row in _every(device)
-            if (row["setup"].get("model"), row["setup"].get("method"))
-            == (model, method)][:MOST_RUNS]
+            if row["setup"].get("method") == method
+            and model in (None, row["setup"].get("model"))][:MOST_RUNS]
 
 
-def usual_miss(device: str, estimate) -> tuple[float, int] | None:
+def usual_miss(device: str, estimate, learned: float = 1.0) -> tuple[float, int] | None:
     """How far off 8 in 10 estimates are on this device, as a share, and how many
     finished runs say so. None until there are enough. Runs of every model count.
     `estimate` gives today's hours for a stored setup and the dataset as it was
-    asked for, so text that was longer than expected counts as a miss too."""
+    asked for, so text that was longer than expected counts as a miss too.
+    `learned` is how much longer than that jobs are now taken to be."""
     misses = []
     for run in _every(device)[:RANGE_RUNS]:
         try:
             hours = estimate(run["setup"], run["asked"])
         except (ValueError, KeyError, TypeError):
             continue
-        misses.append(abs(math.log(run["seconds"] / 3600 / hours)))
+        misses.append(abs(math.log(run["seconds"] / 3600 / hours / learned)))
     if len(misses) < FEWEST_FOR_RANGE:
         return None
     # Counting one more run than there are allows for the next one being worse.
@@ -119,20 +117,28 @@ def usual_miss(device: str, estimate) -> tuple[float, int] | None:
     return max(LEAST_MISS, math.expm1(sorted(misses)[place - 1])), len(misses)
 
 
-def _middle(ratios: list[float]) -> float:
+def _agreed(ratios: list[float]) -> float:
+    """What the runs agree on, against 1 for as estimated. They count for less
+    the more they differ from each other, and for nothing if chance alone could
+    explain it."""
     if len(ratios) < FEWEST_RUNS:
         return 1.0
     edge = math.log(FURTHEST)
-    middle = statistics.median(
-        max(-edge, min(edge, math.log(ratio))) for ratio in ratios)
-    return math.exp(middle * len(ratios) / (len(ratios) + ESTIMATE_COUNTS))
+    logs = [max(-edge, min(edge, math.log(ratio))) for ratio in ratios]
+    middle = statistics.median(logs)
+    # 1.48 turns the middle distance into a standard deviation.
+    apart = max(LEAST_MISS, 1.48 * statistics.median(
+        abs(value - middle) for value in logs))
+    if not middle:
+        return 1.0
+    return math.exp(middle * max(0.0, 1 - 2 * apart ** 2 / len(logs) / middle ** 2))
 
 
-def correction(device: str, model: str, method: str, estimate) -> dict | None:
-    """How much longer jobs of this model take on this device than estimated,
-    and how much more power they draw. Both are 1 until there are enough runs.
-    `estimate` gives the uncorrected hours
-    and kW for a stored setup and dataset."""
+def correction(device: str, model: str | None, method: str, estimate) -> dict | None:
+    """How much longer jobs take on this device than estimated, and how much more
+    power they draw. Both are 1 until there are enough runs that agree. `model`
+    is None to learn from runs of every model. `estimate` gives the uncorrected
+    hours and kW for a stored setup and dataset."""
     times, powers = [], []
     for run in _finished(device, model, method):
         try:
@@ -145,5 +151,5 @@ def correction(device: str, model: str, method: str, estimate) -> dict | None:
     if not times:
         return None
     return {"runs": len(times), "power_runs": len(powers),
-            "applied": len(times) >= FEWEST_RUNS,
-            "time": _middle(times), "power": _middle(powers)}
+            "applied": len(times) >= FEWEST_RUNS, "every_model": model is None,
+            "time": _agreed(times), "power": _agreed(powers)}

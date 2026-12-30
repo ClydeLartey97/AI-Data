@@ -645,7 +645,7 @@ def _stages(rounds: int, passes: int, train: float, test: float,
 UNTESTED_MISS = {"scan": 0.25, "similar": 0.4, None: 0.6}
 
 
-def _miss(device: SavedDevice, basis: str | None) -> tuple[float, int]:
+def _miss(device: SavedDevice, basis: str | None, corrected: float) -> tuple[float, int]:
     """How far off the estimated time usually is, as a share, and how many
     finished runs that is from."""
     from training import learned
@@ -658,27 +658,31 @@ def _miss(device: SavedDevice, basis: str | None) -> tuple[float, int]:
         return estimate(device, ModelSetup(**setup), Dataset(**data),
                         learn=False)["runtime_hours"]
 
-    return (learned.usual_miss(device.description, hours)
+    return (learned.usual_miss(device.description, hours, corrected)
             or (UNTESTED_MISS[basis], 0))
 
 
 def _learned(device: SavedDevice, setup: ModelSetup) -> dict | None:
-    """What finished runs of this model on this device say about its estimates."""
+    """What finished runs on this device say about its estimates. Where the
+    differences between models have been measured, runs of every model count.
+    Elsewhere only those of the same model do."""
     from training import learned  # it needs nothing from here until now
 
     def plain(setup: dict, data: dict) -> tuple[float, float]:
         found = estimate(device, ModelSetup(**setup), Dataset(**data), learn=False)
         return found["runtime_hours"], found["it_power_kw"]
 
-    return learned.correction(device.description, setup.model, setup.method, plain)
+    return learned.correction(
+        device.description, None if makers.of(device.chip).training else setup.model,
+        setup.method, plain)
 
 
 def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset,
              learn: bool = True) -> dict:
     """How long this setup takes on this data and device, the power it draws
     and the stages it goes through. Accelerators the setup leaves free, and
-    their share of the CPU, are not counted. Finished runs of the same model
-    on the same device correct the time and power, unless `learn` is False."""
+    their share of the CPU, are not counted. Finished runs on the same device
+    correct the time and power, unless `learn` is False."""
     used = _used(device, setup)
     data = replace(data, tokens_each=data.tokens_each
                    * models.TEXT_TOKENS.get(setup.model, 1.0))
@@ -720,8 +724,9 @@ def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset,
         # Never more than the chips draw flat out.
         power = min(power * learned["power"],
                     max(power, device.chip.tdp_watts * used / 1000))
-    miss, range_runs = (_miss(device, basis) if learn and setup.trains
-                        else (0.0, 0))
+    miss, range_runs = 0.0, 0
+    if learn and setup.trains:
+        miss, range_runs = _miss(device, basis, learned["time"] if learned else 1.0)
     if setup.trains:
         loading = LOADING_SHARE
         if maker:
