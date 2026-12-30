@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Hardware · Optimisation Software</title>
+<title>Hardware · Power by 3x</title>
 __THEME_BOOTSTRAP__
 <style>
 __PANEL_CSS__
@@ -29,7 +29,7 @@ tr.best td{font-weight:600}tr.nofit td{color:var(--text-2)}
 @media(max-width:860px){.need,.choices{margin-left:0}.need{grid-template-columns:1fr max-content;gap:6px 16px}.need-track{grid-column:1/-1}.need>:nth-child(-n+3){grid-row:1}.need>:nth-child(n+4){grid-row:3}.need>:nth-child(2){grid-row:2}.need>:nth-child(5){grid-row:4}.need b{text-align:right}
 .choices :is(th,td):nth-child(n+3):not(:last-child){display:none}.choices td{padding-right:10px}}
 </style></head><body>__THEME_CONTROL__
-<header class="top-bar"><span class="top-bar-name">Optimisation Software</span>__NAVIGATION__</header>
+<header class="top-bar"><span class="top-bar-name">Power <span>by 3x</span></span>__NAVIGATION__</header>
 <main>
 <header class="ask"><h1><span class="gap"><select id="task" aria-label="Train or run"><option value="training">Train</option><option value="inference">Run</option></select></span> <span class="gap"><select id="model" aria-label="Model">__MODEL_OPTIONS__</select></span> on <span class="gap"><input id="count" type="number" min="1" max="1024" step="1" inputmode="numeric" aria-label="Number of devices"></span> × <span class="gap"><select id="device" aria-label="Device">__DEVICE_OPTIONS__</select></span> for <span class="gap"><select id="tokens" data-typed="count" data-least="1" data-most="1e16" aria-label="Tokens">
       <option value="10000000">10 million</option><option value="100000000">100 million</option>

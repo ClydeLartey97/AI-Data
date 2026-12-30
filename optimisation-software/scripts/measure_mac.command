@@ -1,5 +1,5 @@
 #!/bin/bash
-# Measure this Mac for the Optimisation Software hardware library.
+# Measure this Mac for the Power by 3x hardware library.
 #
 # One line in Terminal, nothing to install first:
 #

@@ -1,10 +1,10 @@
-# AI-Energy
+# Power by 3x
 
-Work on the energy cost and carbon intensity of AI compute.
+Power cuts the electricity bill of AI work. 3x is the company behind it.
 
-## Optimisation software
+## The app
 
-[`optimisation-software/`](optimisation-software/) cuts the electricity bill of AI work. It splits each job into sections and chooses how much power each one gets and when it runs, so heavy sections use cheap hours and light ones fill the dear hours. It uses three inputs:
+The code is in [`optimisation-software/`](optimisation-software/), the app's earlier name. It cuts the electricity bill of AI work. It splits each job into sections and chooses how much power each one gets and when it runs, so heavy sections use cheap hours and light ones fill the dear hours. It uses three inputs:
 
 1. Hardware efficiency. Accelerators have different power-to-throughput curves, so each job goes to the unit that suits it.
 2. Grid price and carbon. Flexible work moves into cheaper, lower-carbon half-hours and regions. Work with a hard deadline runs anyway.
@@ -62,5 +62,7 @@ The tests run offline. The planning equations, data formats, calibration rules a
 © 2026 Clyde Lartey. All rights reserved.
 
 This repository is public so the work can be read and evaluated. It is not open source: no part of it may be used, copied, modified or distributed without written permission. See [LICENSE](LICENSE).
+
+Please ask before you fork it, by opening an issue here. GitHub lets anyone fork a public repository, but a fork does not give you permission to use the code.
 
 The DMTF Redfish mockup fixtures (`optimisation-software/tests/fixtures/redfish/`) keep their own BSD-3-Clause licence. The Philly trace is not included; Microsoft publishes it under CC BY 4.0.

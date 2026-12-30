@@ -1041,7 +1041,7 @@ def main() -> None:
     backfill.keep_filled(args.days, "GB",
                          log=lambda message: print(message, flush=True))
 
-    print(f"Optimisation Software running at {url}")
+    print(f"Power by 3x running at {url}")
     print("  Local only - nothing is exposed to the network. Ctrl-C to stop.")
     if not args.no_open:
         threading.Timer(0.5, lambda: webbrowser.open(url)).start()

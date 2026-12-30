@@ -9,7 +9,7 @@
   "forwardPorts": [8765],
   "portsAttributes": {
     "8765": {
-      "label": "Optimisation Software",
+      "label": "Power by 3x",
       "onAutoForward": "notify"
     }
   },

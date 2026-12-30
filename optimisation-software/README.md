@@ -1,6 +1,6 @@
-# Optimisation Software
+# Power by 3x
 
-Cuts the electricity bill of AI work. It splits each job into sections, then chooses how much power each section gets and when it runs. Heavy sections go in cheap hours. Light sections fill the dear ones with their power turned down. The job still meets its deadline.
+Power cuts the electricity bill of AI work. It splits each job into sections, then chooses how much power each section gets and when it runs. Heavy sections go in cheap hours. Light sections fill the dear ones with their power turned down. The job still meets its deadline.
 
 It handles seven workload types: AI training, AI inference, 3D rendering and video, HPC simulation, ETL, general batch, and a custom type.
 
@@ -15,6 +15,8 @@ python3 -m venv .venv
 .venv/bin/pip install .
 .venv/bin/optimisation-software          # http://localhost:8765
 ```
+
+Power was called Optimisation Software until 30 December 2026. The folder, the package and this command still have that name.
 
 The only dependencies are `numpy`, `pandas`, `requests` and `psutil`. All five markets work straight away and none needs an API key.
 

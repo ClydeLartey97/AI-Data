@@ -34,7 +34,7 @@ p,.note{text-wrap:pretty}
 
 /* Side bar */
 .top-bar{position:fixed;inset:0 0 auto 0;z-index:60;height:var(--bar);display:flex;align-items:center;gap:6px;padding:0 calc(var(--edge) + 38px) 0 var(--edge);background:var(--bg)}
-.top-bar-name{flex:none;margin-right:24px;font-size:15px;font-weight:650;letter-spacing:-.012em}
+.top-bar-name{flex:none;margin-right:24px;font-size:15px;font-weight:650;letter-spacing:-.012em;white-space:nowrap}.top-bar-name span{font-weight:450;color:var(--muted)}
 .product-nav{display:flex;align-items:center;margin-right:auto;margin-left:-11px}
 /* The three groups are told apart by a short line between them. */
 .nav-group{display:flex;align-items:center;gap:1px}.nav-group>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
