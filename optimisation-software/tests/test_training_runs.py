@@ -54,7 +54,7 @@ class Meter:
         return {"cpu": 2 * self.clock(), "gpu": 10 * self.clock()}
 
 
-def _worker(tmp_path, sections, prices=((0, 100.0),), step=1.0):
+def _worker(tmp_path, sections, prices=((999_000, 100.0),), step=1.0):
     clock, folder = Clock(), tmp_path / "runs" / "one"
     folder.mkdir(parents=True)
     runs._write(folder / "run.json", {
@@ -148,7 +148,7 @@ def test_it_waits_for_each_section_and_reloads_after_a_long_gap(tmp_path):
     start = 1_000_000.0
     worker, clock, folder = _worker(tmp_path, [
         {"start": start + 600, "until": 0.5}, {"start": start + 7200, "until": 1.0}],
-        prices=((0, 200.0), (start + 500, 50.0), (start + 7000, 100.0)))
+        prices=((start - 100, 200.0), (start + 500, 50.0), (start + 7000, 100.0)))
     worker.work()
     events = worker.trainer.events
     at = events.index("unload")
@@ -159,7 +159,8 @@ def test_it_waits_for_each_section_and_reloads_after_a_long_gap(tmp_path):
     assert sum(row["seconds"] or 0 for row in done["stages"]) == pytest.approx(72)
     # Cheaper hours were used than the hour it was started in.
     assert 50 < done["money"]["average_price"] < 100
-    assert done["money"]["start_price"] == 200
+    assert done["money"]["cost_now"] == pytest.approx(72 * 12 * 1.2 / 3.6e9 * 200)
+    assert done["money"]["saved"] > 0 and not done["money"]["estimated"]
     assert done["money"]["cost"] == pytest.approx(
         72 * 12 * 1.2 / 3.6e9 * done["money"]["average_price"])
 

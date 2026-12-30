@@ -13,8 +13,15 @@ function runStatus(run){
   var part=/^(training|testing), pass (\d+)$/.exec(run.stage||"");
   return part?(part[1]==="training"?"Pass "+part[2]+" of "+run.passes+" through the data":"Testing after pass "+part[2]+" of "+run.passes):"Loading the model"}
 function runEnd(run){if(run.status!=="finished")return(run.message||"It did not finish.")+" It got to "+Math.floor(run.progress*100)+"%.";
-  var t=runTotals(run),m=run.money;return"It took "+runTime(t[1])+" against an estimated "+runTime(t[0])+(t[3]==null?"":", and used "+watthours(t[3])+" of electricity"+(m?", which cost "+runCost(m):""))+"."}
-function runCost(m){return m.cost<.0001?"under "+smallMoney(.0001,m.currency):smallMoney(m.cost,m.currency)}
+  var t=runTotals(run),m=run.money;return"It took "+runTime(t[1])+" against an estimated "+runTime(t[0])+(t[3]==null?"":", and used "+watthours(t[3])+" of electricity"+(m&&m.cost!=null?", which cost "+runCost(m.cost,m.currency):""))+"."+(m?" "+runSaving(m,true):"")}
+function runCost(value,currency){return Math.abs(value)<1e-9?"nothing":Math.abs(value)<.0001?(value<0?"minus ":"")+"under "+smallMoney(.0001,currency):smallMoney(value,currency)}
+/* The real cost next to running straight away. The second figure is worked out, because it did not happen. */
+function runSaving(m,done){
+  if(m.cost==null)return"There is no price for some of the hours it ran, so the cost is not known.";
+  if(!m.waited)return"It ran straight away at full power, so its timing saved nothing."+runPrices(m);
+  if(m.cost_now==null)return"There is no price for some of the hours it would have used straight away, so the saving is not known.";
+  var gain=m.saved;return"Running it straight away at full power would have cost "+runCost(m.cost_now,m.currency)+(done?"":" for the work so far")+", so waiting "+(Math.abs(gain)<1e-9?"made no difference":(gain>0?"saved ":"cost an extra ")+runCost(Math.abs(gain),m.currency)+(m.cost_now>0?" ("+(Math.abs(gain)/m.cost_now*100).toFixed(1)+"%)":""))+"."+runPrices(m)}
+function runPrices(m){return m.estimated?" This is an estimate, because some of those prices are forecasts.":m.stored?" Some of those hours use the stored market price, because no day-ahead price was known when it started.":""}
 function runPasses(run){var total=run.stages.reduce(function(sum,s){return sum+s.estimated_seconds},0),found=[],at=0;
   run.stages.forEach(function(s){at+=s.estimated_seconds/total;var name=/pass (\d+)$/.exec(s.label);if(!name)return;var last=found[found.length-1];
     if(!last||last.name!==name[1])found.push(last={name:name[1]});last.end=at});if(found.length)found[found.length-1].end=1;return found}
@@ -46,12 +53,13 @@ function showRun(run,method){lastRun=run;var active=!!run&&RUNNING.indexOf(run.s
   var sums=runTotals(run),left=run.finishes?Math.max(0,run.finishes-Date.now()/1000):null;
   set("runLeft",left==null?"–":left<60?"Under 1 min":left<5400?Math.round(left/60)+" min":(left/3600).toFixed(1)+" h");set("runEnds",run.finishes?"Ends about "+clock(run.finishes):"");
   set("runTaken",runTime(sums[1]));set("runTakenSub",runTime(sums[0])+" estimated in all");set("runWatts",run.watts?run.watts.toFixed(1)+" W":"–");
-  set("runEnergy",watthours(sums[3]));set("runCost",run.money?"Costs "+runCost(run.money):"");
+  set("runEnergy",watthours(sums[3]));set("runCost",run.money&&run.money.cost!=null?"Costs "+runCost(run.money.cost,run.money.currency):"");
   hide("runReading",!(moving&&run.reading));set("runText",run.reading||"");document.getElementById("stopRun").hidden=!active;drawRun(run);if(ON_OVERVIEW)markJobs();
   if(!active&&!document.getElementById("runSection").hidden){try{localStorage.setItem("optimisation-seen-run",run.id)}catch(error){}}
   var body=document.getElementById("runRows"),rows=run.stages.map(function(s){return[s.label.charAt(0).toUpperCase()+s.label.slice(1),s.estimated_seconds,s.seconds,s.estimated_joules,s.joules]}),t=runTotals(run);rows.push(["Total",t[0],t[1],t[2],t[3]]);
   body.replaceChildren.apply(body,rows.map(function(r){var row=document.createElement("tr"),name=document.createElement("th");name.scope="row";name.textContent=r[0];row.appendChild(name);addCells(row,[runTime(r[1]),runTime(r[2]),watthours(r[3]),watthours(r[4])]);return row}));
-  var notes=[],m=run.money;if(m){var gain=m.cost_at_start_price-m.cost;notes.push("The electricity so far costs "+smallMoney(m.cost,m.currency)+". At the price when you pressed Start it would be "+smallMoney(m.cost_at_start_price,m.currency)+(m.cost_at_start_price>0&&Math.abs(gain/m.cost_at_start_price)>=.005?", so the timing "+(gain>0?"saved ":"cost an extra ")+percent(Math.abs(gain)/m.cost_at_start_price*100):"")+".")}
+  var notes=[],m=run.money;if(m&&active)notes.push(runSaving(m));
+  if(run.learned_runs)notes.push("The estimate was corrected by "+run.learned_runs+" earlier runs of this model on this device.");
   if(run.test_losses.length)notes.push("Error on the held-back examples after each pass: "+run.test_losses.map(function(x){return x.toFixed(2)}).join(", ")+". Lower is better.");
   if(run.tokens)notes.push("The data came to "+Math.round(run.tokens).toLocaleString("en-GB")+" tokens, against an estimated "+Math.round(run.estimated_tokens).toLocaleString("en-GB")+".");
   if(run.memory_gb)notes.push("It used up to "+run.memory_gb.toFixed(1)+" GB of memory, against an estimated "+Number(run.estimated_memory_gb).toFixed(1)+" GB.");

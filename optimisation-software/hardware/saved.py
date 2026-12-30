@@ -562,10 +562,23 @@ def _stages(rounds: int, passes: int, train: float, test: float,
     return stages
 
 
-def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset) -> dict:
+def _learned(device: SavedDevice, setup: ModelSetup) -> dict | None:
+    """What finished runs of this model on this device say about its estimates."""
+    from training import learned  # it needs nothing from here until now
+
+    def plain(setup: dict, data: dict) -> tuple[float, float]:
+        found = estimate(device, ModelSetup(**setup), Dataset(**data), learn=False)
+        return found["runtime_hours"], found["it_power_kw"]
+
+    return learned.correction(device.description, setup.model, setup.method, plain)
+
+
+def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset,
+             learn: bool = True) -> dict:
     """How long this setup takes on this data and device, the power it draws
     and the stages it goes through. Accelerators the setup leaves free, and
-    their share of the CPU, are not counted."""
+    their share of the CPU, are not counted. Finished runs of the same model
+    on the same device correct the time and power, unless `learn` is False."""
     used = _used(device, setup)
     # Longer examples are cut to the sequence length.
     length = min(data.tokens_each, setup.sequence_length)
@@ -594,12 +607,19 @@ def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset) -> dict:
                      precision=setup.precision, tokens=work,
                      accelerator_count=used, batch_size=setup.batch_size,
                      context_length=setup.sequence_length), chip)
+    hours, power = result.runtime_hours, result.it_power_kw
+    learned = _learned(device, setup) if learn and setup.trains else None
+    if learned:
+        hours *= learned["time"]
+        # Never more than the chips draw flat out.
+        power = min(power * learned["power"],
+                    max(power, device.chip.tdp_watts * used / 1000))
     if setup.trains:
         loading = LOADING_SHARE
         if apple:
             weights = models.CATALOGUE[setup.model].weight_gb(setup.precision)
             loading = min(loading, (LOAD_START + LOAD_PER_GB * weights)
-                          / (result.runtime_hours * 3600))
+                          / (hours * 3600))
         stages = _stages(rounds, setup.passes, train, test, loading)
     # The longest example is taken as twice the average, up to the limit.
     needed = (_memory_gb(setup, length, min(2 * data.tokens_each, setup.sequence_length)
@@ -632,8 +652,8 @@ def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset) -> dict:
         "hardware": device.description + (
             "" if used == device.count else f", using {used:,}"),
         "compute_unit": "cpu" if device.chip.kind == "CPU" else "gpu",
-        "runtime_hours": result.runtime_hours,
-        "it_power_kw": result.it_power_kw + cpu_power,
+        "runtime_hours": hours,
+        "it_power_kw": power + cpu_power,
         "cpu_power_kw": cpu_power,
         "memory_required_gb": needed,
         "memory_available_gb": result.memory_available_gb,
@@ -641,6 +661,7 @@ def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset) -> dict:
         "power_limit_supported": device.chip.kind in POWER_LIMITED,
         "provenance": result.provenance,
         "basis": basis,
+        "learned": learned,
     }
 
 

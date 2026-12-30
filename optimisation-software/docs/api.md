@@ -535,7 +535,7 @@ python -m training.files smollm2-360m tinyllama-1.1b
 
 | Request | What it does |
 |---|---|
-| `GET /api/v1/runs` | The latest run: what is training on what, its status and progress, power now, when it should finish (`finishes`), an example it is learning from, the error so far, and time and energy for each stage. `history` lists the finished ones among the last 20, each with its time, energy, speed and memory next to the estimate |
+| `GET /api/v1/runs` | The latest run: what is training on what, its status and progress, power now, when it should finish (`finishes`), an example it is learning from, the error so far, and time and energy for each stage. `history` lists every finished one, each with its time, energy, speed, memory and `money` next to the estimate. `totals` adds up `money` over all of them, by currency |
 | `POST /api/v1/runs` | Starts one, from `device_id`, `setup_id`, `dataset_id`, `job_id`, `pue` and the plan's `sections` (`start` and `hours`), or `now` |
 | `POST /api/v1/runs/stop` | Stops the run with this `id` |
 
@@ -549,6 +549,24 @@ stopped run cannot be carried on. Runs are kept in `data/runs/`.
 Energy comes from the chip's own counters and needs no password. It covers the
 GPU of the whole Mac and the CPU of the training program. Memory, storage and
 the power supply are left out. The two text samples are not counted.
+
+`money` has the `cost` of the electricity a run used, `cost_now` for the same
+work done straight away at full power, and `saved`, the difference. The energy
+is measured. `cost_now` is worked out, because it did not happen: the same energy
+is moved to start when the run was started, with no pauses and without loading
+the model again after them. Each hour has the published day-ahead price known
+when the run started. An hour without one uses the stored market price
+(`stored`), then a forecast (`estimated`). If an hour has no price at all, the
+figure is null and the run is left out of the totals. Runs with no energy reading
+are left out too.
+
+Finished runs also correct the next estimate for the same model and method on the
+same device. `devices/estimate` gives this as `learned`: the number of `runs`
+behind it, and how many times longer (`time`) and more powerful (`power`) they
+were than the estimate. Up to ten of the latest runs count, by their middle. One
+run changes nothing, the estimate itself counts as two runs, and no run counts as
+more than twice or less than half its estimate. Runs of under a minute are left
+out.
 
 ## The cost of hardware time
 

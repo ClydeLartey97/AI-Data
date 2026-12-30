@@ -28,7 +28,7 @@ import psutil
 from core import models
 from hardware import mac_power
 from hardware.saved import MOST_ROUNDS, Dataset, ModelSetup, SavedDevice
-from training import files, stream
+from training import files, results, stream
 
 PROJECT = Path(__file__).resolve().parents[1]
 ACTIVE = ("starting", "waiting", "running", "paused")
@@ -131,8 +131,10 @@ def _stages(estimate: dict) -> list[dict]:
 
 def start(job_id: str, device: SavedDevice, setup: ModelSetup, data: Dataset,
           estimate: dict, sections, prices: list, currency: str,
-          pue: float = 1.0) -> dict:
-    """Start a run and return its summary. `sections` is None to start now."""
+          pue: float = 1.0, market: str | None = None) -> dict:
+    """Start a run and return its summary. `sections` is None to start now.
+    Each price is when it starts and the price, with True added if it is a
+    forecast and not a published price."""
     reason = problem(device, setup, data, estimate["fits"])
     if reason:
         raise RunError(reason)
@@ -163,6 +165,9 @@ def start(job_id: str, device: SavedDevice, setup: ModelSetup, data: Dataset,
             "stages": _stages(estimate), "tokens": estimate["tokens"],
             "memory_gb": estimate["memory_required_gb"],
             "prices": prices, "currency": currency, "pue": pue,
+            "market": market,
+            "learned_runs": (estimate["learned"]["runs"] if estimate.get("learned")
+                             and estimate["learned"]["applied"] else 0),
         })
         with (folder / "log.txt").open("wb") as log:
             process = subprocess.Popen(
@@ -190,35 +195,6 @@ def _alive(folder: Path) -> bool:
         return False
     except BlockingIOError:
         return True
-
-
-def _price_at(prices: list, when: float) -> float | None:
-    found = None
-    for begins, price in prices:
-        if begins > when:
-            break
-        found = price
-    return found
-
-
-def _money(run: dict, segments: list) -> dict | None:
-    """What the energy cost when it was used, and what it would have cost at
-    the price when the run was started."""
-    before = _price_at(run["prices"], run["created"])
-    if before is None or not segments:
-        return None
-    cost = energy = 0.0
-    for begins, _, joules in segments:
-        price = _price_at(run["prices"], begins)
-        if price is None:
-            return None
-        megawatt_hours = joules * run["pue"] / 3.6e9
-        cost, energy = cost + megawatt_hours * price, energy + megawatt_hours
-    if not energy:
-        return None
-    return {"currency": run["currency"], "cost": cost,
-            "cost_at_start_price": energy * before,
-            "average_price": cost / energy, "start_price": before}
 
 
 def _finishes(run: dict, state: dict, now: float) -> float | None:
@@ -290,22 +266,24 @@ def summary(folder: Path) -> dict:
         "samples": state.get("samples", {}),
         "estimated_memory_gb": run.get("memory_gb"),
         "memory_gb": state.get("memory_gb"),
-        "money": _money(run, state.get("segments", [])),
+        "money": results.money(run, state.get("segments", []),
+                               used.get("restarting", {}).get("joules") or 0.0),
+        "currency": run["currency"], "learned_runs": run.get("learned_runs", 0),
         "finished": state.get("finished"), "folder": str(folder),
     }
 
 
-def _all() -> list[dict]:
+def _all(most: int | None = 20) -> list[dict]:
     if not root().is_dir():
         return []
     return [summary(path.parent) for path in
-            sorted(root().glob("*/run.json"), reverse=True)[:20]]
+            sorted(root().glob("*/run.json"), reverse=True)[:most]]
 
 
 def history() -> list[dict]:
     """What each finished run took, next to its estimate, newest first."""
     rows = []
-    for run in _all():
+    for run in _all(None):
         if run["status"] != "finished":
             continue
         training = [stage for stage in run["stages"]
@@ -316,11 +294,14 @@ def history() -> list[dict]:
         share = 1 - run["test_share"] if tested else 1.0
         measured = [stage["joules"] for stage in run["stages"]]
         whole = all(joules is not None for joules in measured)
+        if not whole:
+            run["money"] = None  # it would leave some of the energy out
         rows.append({
             **{key: run[key] for key in (
                 "id", "job_id", "finished", "model", "model_name", "data_name",
                 "examples", "passes", "batch_size", "method", "device", "tokens",
-                "memory_gb", "estimated_memory_gb", "test_losses")},
+                "memory_gb", "estimated_memory_gb", "test_losses", "money",
+                "currency", "pauses", "learned_runs")},
             "seconds": sum(stage["seconds"] or 0 for stage in run["stages"]),
             "estimated_seconds": sum(stage["estimated_seconds"]
                                      for stage in run["stages"]),

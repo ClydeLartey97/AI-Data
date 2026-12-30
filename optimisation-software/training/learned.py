@@ -1,0 +1,97 @@
+"""Corrects estimates with what finished runs took on the same device.
+
+Each finished run is compared with what today's estimate would say for it. The
+middle of the latest runs corrects the next one. The same job can take 10% more
+or less time from one run to the next, so a single run changes nothing, and the
+estimate always counts as much as two runs. No run counts as more than twice or
+less than half its estimate.
+"""
+from __future__ import annotations
+
+import json
+import math
+import os
+import statistics
+from functools import lru_cache
+from pathlib import Path
+
+DATA = Path(__file__).resolve().parents[1] / "data"
+#: Finished runs used, newest first.
+MOST_RUNS = 10
+#: Runs needed before they change anything.
+FEWEST_RUNS = 2
+#: How many runs the estimate itself counts as.
+ESTIMATE_COUNTS = 2
+#: The furthest one run can count as being from its estimate.
+FURTHEST = 2.0
+#: Runs shorter than this many seconds are mostly loading, so they are left out.
+SHORTEST = 60.0
+
+
+def root() -> Path:
+    return Path(os.environ.get("TRAINING_RUNS") or DATA / "runs")
+
+
+@lru_cache(maxsize=2000)
+def _read(folder: str, changed: int) -> dict | None:
+    """What a finished run took. `changed` is when its state was written, so
+    the file is read again only if it is new."""
+    try:
+        state = json.loads((Path(folder) / "state.json").read_text(encoding="utf-8"))
+        if state["status"] != "finished":
+            return None
+        run = json.loads((Path(folder) / "run.json").read_text(encoding="utf-8"))
+        rows = [state["stages"].get(stage["label"], {}) for stage in run["stages"]]
+        seconds = sum(row.get("seconds") or 0.0 for row in rows)
+        joules = [row.get("joules") for row in rows if row.get("seconds")]
+        if not math.isfinite(seconds) or seconds < SHORTEST:
+            return None
+        return {"finished": state["finished"], "device": run["device"],
+                "setup": run["setup"], "data": run["data"], "seconds": seconds,
+                "watts": sum(joules) / seconds
+                if joules and None not in joules and sum(joules) > 0 else None}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None  # one bad run must not stop an estimate
+
+
+def _finished(device: str, model: str, method: str) -> list[dict]:
+    found = []
+    for path in root().glob("*/state.json"):
+        try:
+            row = _read(str(path.parent), path.stat().st_mtime_ns)
+        except OSError:
+            continue
+        if row and (row["device"], row["setup"].get("model"),
+                    row["setup"].get("method")) == (device, model, method):
+            found.append(row)
+    return sorted(found, key=lambda row: row["finished"], reverse=True)[:MOST_RUNS]
+
+
+def _middle(ratios: list[float]) -> float:
+    if len(ratios) < FEWEST_RUNS:
+        return 1.0
+    edge = math.log(FURTHEST)
+    middle = statistics.median(
+        max(-edge, min(edge, math.log(ratio))) for ratio in ratios)
+    return math.exp(middle * len(ratios) / (len(ratios) + ESTIMATE_COUNTS))
+
+
+def correction(device: str, model: str, method: str, estimate) -> dict | None:
+    """How much longer jobs of this model take on this device than estimated,
+    and how much more power they draw. Both are 1 until there are enough runs.
+    `estimate` gives the uncorrected hours
+    and kW for a stored setup and dataset."""
+    times, powers = [], []
+    for run in _finished(device, model, method):
+        try:
+            hours, kilowatts = estimate(run["setup"], run["data"])
+        except (ValueError, KeyError, TypeError):
+            continue
+        times.append(run["seconds"] / 3600 / hours)
+        if run["watts"]:
+            powers.append(run["watts"] / 1000 / kilowatts)
+    if not times:
+        return None
+    return {"runs": len(times), "power_runs": len(powers),
+            "applied": len(times) >= FEWEST_RUNS,
+            "time": _middle(times), "power": _middle(powers)}
