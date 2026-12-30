@@ -2,6 +2,8 @@
 together as a job on Overview."""
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from core.estimator import WorkloadSpec, estimate_device
@@ -130,6 +132,26 @@ def test_pairings_agree_with_the_estimate():
     small = by_name["Music fine-tune"]
     assert saved.pairings(mac, devices, small, setups, _data())["devices"] == [
         mac.id, "example"]
+
+
+def _dolly():
+    return next(item for item in saved.EXAMPLE_DATASETS if item.id == "example-dolly")
+
+
+def test_cutting_long_examples_shortens_the_average():
+    """The real averages of 600 rows of Dolly, whose average is 182 tokens."""
+    data = replace(_dolly(), tokens_each=182)
+    for limit, real in ((256, 130), (512, 158), (1024, 173), (2048, 177)):
+        assert data.cut_length(limit) == pytest.approx(real, rel=0.03)
+    assert data.cut_length(1e7) == pytest.approx(182)
+    even = replace(data, spread=0.0)
+    assert (even.cut_length(100), even.cut_length(512)) == (100, 182)
+
+
+def test_a_dataset_keeps_how_uneven_it_is_with_a_run():
+    data = _dolly()
+    assert saved.Dataset(**data.stored()).cut_length(512) == data.cut_length(512)
+    assert "spread" not in replace(data, spread=0.0).stored()
 
 
 def test_known_datasets_run_from_minutes_to_months():

@@ -261,6 +261,7 @@ def summary(folder: Path) -> dict:
         "losses": state.get("losses", []),
         "stages": stages, "loss": state.get("loss"),
         "test_losses": state.get("test_losses", []),
+        "data_seconds": state.get("data_seconds") or 0.0,
         "restart_seconds": used.get("restarting", {}).get("seconds", 0.0),
         "estimated_tokens": run["tokens"], "tokens": state.get("tokens"),
         "samples": state.get("samples", {}),
@@ -288,7 +289,8 @@ def history() -> list[dict]:
             continue
         training = [stage for stage in run["stages"]
                     if stage["label"].startswith("training")]
-        seconds = sum(stage["seconds"] or 0 for stage in training)
+        seconds = (sum(stage["seconds"] or 0 for stage in training)
+                   - run["data_seconds"])
         # Each pass trains on what is not held back for testing.
         tested = sum(stage["label"].startswith("testing") for stage in run["stages"])
         share = 1 - run["test_share"] if tested else 1.0

@@ -100,6 +100,11 @@ class Trainer:
         self.tokens += sum(map(len, rows))
         return rows
 
+    @property
+    def data_seconds(self) -> float:
+        """How long the training stood still waiting for data."""
+        return self._stream.waited if self.data.get("link") else 0.0
+
     _shown: list[int] | None = None
 
     def _load_model(self) -> None:

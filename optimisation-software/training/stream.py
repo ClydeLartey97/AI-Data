@@ -50,6 +50,7 @@ class Stream:
     def __init__(self, link: dict, block: int) -> None:
         self.link, self.block = link, block
         self._held: dict[tuple[int, int], Future] = {}
+        self.waited = 0.0  # seconds the training stood still for data
         self._pool = ThreadPoolExecutor(1)
 
     def _ask(self, start: int, count: int) -> Future:
@@ -66,7 +67,9 @@ class Stream:
             self._ask(*after)
         keep = {(start, count), after}
         self._held = {key: value for key, value in self._held.items() if key in keep}
+        began = time.monotonic()
         found, _ = wanted.result()
+        self.waited += time.monotonic() - began
         if len(found) != count:
             raise StreamError("Hugging Face gave fewer rows than it said it had")
         return found

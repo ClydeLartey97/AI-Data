@@ -39,7 +39,7 @@ def _counted(run: dict, state: dict) -> dict:
     if not tokens:
         return data
     return {**data, "tokens_each":
-            tokens / run["setup"]["passes"] / data["examples"]}
+            tokens / run["setup"]["passes"] / data["examples"], "spread": 0.0}
 
 
 @lru_cache(maxsize=2000)
@@ -52,7 +52,9 @@ def _read(folder: str, changed: int) -> dict | None:
             return None
         run = json.loads((Path(folder) / "run.json").read_text(encoding="utf-8"))
         rows = [state["stages"].get(stage["label"], {}) for stage in run["stages"]]
-        seconds = sum(row.get("seconds") or 0.0 for row in rows)
+        # Waiting for data to arrive says nothing about the computer.
+        seconds = (sum(row.get("seconds") or 0.0 for row in rows)
+                   - (state.get("data_seconds") or 0.0))
         joules = [row.get("joules") for row in rows if row.get("seconds")]
         if not math.isfinite(seconds) or seconds < SHORTEST:
             return None

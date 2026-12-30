@@ -173,6 +173,7 @@ class Worker:
 
     def finish_stage(self, label: str) -> None:
         self.end()
+        self.state["data_seconds"] = getattr(self.trainer, "data_seconds", 0.0)
         self.done += self.shares[label]
         self.write(progress=min(1.0, self.done))
 

@@ -212,6 +212,16 @@ def test_longer_text_than_expected_is_not_taken_for_a_slow_device():
     assert _ratio(_next())[0] == pytest.approx(1, abs=0.02)
 
 
+def test_waiting_for_data_is_not_taken_for_a_slow_device():
+    for number in range(3):
+        _finish(f"run-{number}")
+        path = learned.root() / f"run-{number}" / "state.json"
+        state = json.loads(path.read_text())
+        state["stages"]["training, pass 1"]["seconds"] += 500
+        runs._write(path, {**state, "data_seconds": 500.0})
+    assert _ratio(_next())[0] == pytest.approx(1)
+
+
 def test_a_run_with_no_energy_reading_only_corrects_the_time():
     for number in range(3):
         _finish(f"run-{number}", 1.2, None)

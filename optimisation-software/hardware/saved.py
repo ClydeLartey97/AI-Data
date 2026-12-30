@@ -179,6 +179,23 @@ class Dataset:
     #: For the examples: the licence it is published under and its web page.
     licence: str = ""
     page: str = ""
+    #: How uneven the lengths are: the standard deviation of their logarithm.
+    #: 0 takes every example to be of average length.
+    spread: float = 0.0
+
+    def cut_length(self, limit: float) -> float:
+        """The average length once examples over `limit` tokens are cut to it.
+        Lengths are taken to be lognormal, which was within 3% of real text at
+        limits from 256 to 4,096 tokens."""
+        mean, spread = self.tokens_each, self.spread
+        if not spread:
+            return min(mean, limit)
+
+        def below(z: float) -> float:
+            return 0.5 * (1 + math.erf(z / math.sqrt(2)))
+
+        edge = (math.log(limit / mean) + spread ** 2 / 2) / spread
+        return mean * below(edge - spread) + limit * (1 - below(edge))
 
     @property
     def description(self) -> str:
@@ -186,9 +203,10 @@ class Dataset:
                 "tokens each")
 
     def stored(self) -> dict:
-        return {key: getattr(self, key) for key in (
+        kept = {key: getattr(self, key) for key in (
             "id", "name", "examples", "tokens_each", "test_share", "note",
             "file", "link")}
+        return {**kept, "spread": self.spread} if self.spread else kept
 
     def public(self) -> dict:
         return {**self.stored(), "source": self.source,
@@ -213,14 +231,16 @@ EXAMPLE_SETUPS = (
 
 def _known(key: str, name: str, examples: int, tokens_each: float, licence: str,
            page: str, note: str = "", test_share: float = 0.01,
-           read: tuple[str, str, tuple[str, ...]] | None = None) -> Dataset:
+           read: tuple[str, str, tuple[str, ...]] | None = None,
+           spread: float = 0.0) -> Dataset:
     """A published dataset. Only these figures are kept, never the data. `read`
     is the config, split and columns training reads from Hugging Face."""
     link = read and {"dataset": page, "config": read[0], "split": read[1],
                      "columns": list(read[2])}
     return Dataset(f"example-{key}", name, examples, tokens_each, test_share,
                    note, link=link, source="example", licence=licence,
-                   page=f"https://huggingface.co/datasets/{page}")
+                   page=f"https://huggingface.co/datasets/{page}",
+                   spread=spread)
 
 
 #: Share of a web-sized dataset held back for testing.
@@ -238,40 +258,50 @@ EXAMPLE_DATASETS = (
     # characters for the columns read, divided by the characters in a token,
     # counted in 400 rows with SmolLM2's tokenizer: about 2.8 for maths and
     # reasoning, 3.8 to 4.7 for prose. A finished run on GSM8K counted 188.
+    # The spread is from 400 to 600 rows counted the same way.
     # Those with columns to read gave their last rows when asked, so all of
     # each can be trained on from here.
     _known("gsm8k", "GSM8K maths questions", 7_473, 188, "MIT", "openai/gsm8k",
-           test_share=0.05, read=("main", "train", ("question", "answer"))),
+           test_share=0.05, read=("main", "train", ("question", "answer")),
+           spread=0.37),
     _known("dolly", "Dolly 15k instructions", 15_011, 183, "CC BY-SA 3.0",
            "databricks/databricks-dolly-15k", test_share=0.05,
-           read=("default", "train", ("instruction", "context", "response"))),
+           read=("default", "train", ("instruction", "context", "response")),
+           spread=1.03),
     _known("alpaca", "Alpaca instructions", 52_002, 110,
            "CC BY-NC 4.0, not for commercial use", "tatsu-lab/alpaca",
-           test_share=0.05, read=("default", "train", ("text",))),
+           test_share=0.05, read=("default", "train", ("text",)),
+           spread=0.44),
     _known("ultrachat", "UltraChat 200k conversations", 207_865, 1267, "MIT",
            "HuggingFaceH4/ultrachat_200k",
-           read=("default", "train_sft", ("messages",))),
+           read=("default", "train_sft", ("messages",)),
+           spread=0.51),
     _known("cnn", "CNN and Daily Mail articles", 287_113, 988, "Apache 2.0",
            "abisee/cnn_dailymail",
-           read=("3.0.0", "train", ("article", "highlights"))),
+           read=("3.0.0", "train", ("article", "highlights")),
+           spread=0.48),
     _known("openthoughts", "OpenThoughts 114k reasoning", 113_957, 5638,
            "Apache 2.0", "open-thoughts/OpenThoughts-114k",
-           read=("default", "train", ("conversations",))),
+           read=("default", "train", ("conversations",)),
+           spread=0.75),
     _known("tinystories", "TinyStories", 2_119_719, 222, "CDLA Sharing 1.0",
-           "roneneldan/TinyStories", read=("default", "train", ("text",))),
+           "roneneldan/TinyStories", read=("default", "train", ("text",)),
+           spread=0.42),
     _known("openmath", "OpenMathInstruct-2", 13_972_791, 401, "CC BY 4.0",
            "nvidia/OpenMathInstruct-2",
-           read=("default", "train", ("problem", "generated_solution"))),
+           read=("default", "train", ("problem", "generated_solution")),
+           spread=0.55),
     _known("wikipedia", "Wikipedia in English", 6_407_814, 824,
            "CC BY-SA 3.0 and GFDL", "wikimedia/wikipedia",
            "Every article on 1 November 2023.",
-           read=("20231101.en", "train", ("text",))),
+           read=("20231101.en", "train", ("text",)),
+           spread=1.37),
     _known("openwebtext", "OpenWebText", 8_013_769, 1150, "CC0 for the collection",
-           "Skylion007/openwebtext", read=("plain_text", "train", ("text",))),
+           "Skylion007/openwebtext", read=("plain_text", "train", ("text",)), spread=0.88),
     # Length: the page gives 10 billion tokens.
     _known("fineweb-10b", "FineWeb sample, 10 billion tokens", 14_868_862, 673,
            "ODC-By 1.0", "HuggingFaceFW/fineweb",
-           read=("sample-10BT", "train", ("text",))),
+           read=("sample-10BT", "train", ("text",)), spread=0.92),
     # Too big to train on from here, so these have no columns to read. For C4
     # the rows are the size service's estimate, close to the 364 million on
     # Dolma's page, and Hugging Face only gives out the first 2.2 million.
@@ -391,7 +421,8 @@ def parse_dataset(raw: dict, dataset_id: str) -> Dataset:
         number("tokens_each", "the average length", 1, 1e7),
         number("test_share", "the share held back", 0, 0.5, 0.05),
         _text(raw, "note", "the note"), _text(raw, "file", "the file name"),
-        _link(raw.get("link")))
+        _link(raw.get("link")),
+        spread=number("spread", "how uneven the lengths are", 0, 5, 0.0))
 
 
 def parse(raw: dict, device_id: str) -> SavedDevice:
@@ -584,7 +615,7 @@ def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset,
     on the same device correct the time and power, unless `learn` is False."""
     used = _used(device, setup)
     # Longer examples are cut to the sequence length.
-    length = min(data.tokens_each, setup.sequence_length)
+    length = data.cut_length(setup.sequence_length)
     tokens = data.examples * length * setup.passes
     part = METHODS[setup.method]
     train = test = 0.0
@@ -639,8 +670,10 @@ def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset,
         summary += f", tested on {held:,} of them " + (
             "at the end" if rounds == 1 else
             "after each pass" if rounds == setup.passes else f"{rounds} times")
-    if data.tokens_each > setup.sequence_length:
+    if data.tokens_each > setup.sequence_length and not data.spread:
         summary += f", each cut to {setup.sequence_length:,} tokens"
+    elif length < 0.99 * data.tokens_each:
+        summary += f", with long ones cut to {setup.sequence_length:,} tokens"
     return {
         "device_id": device.id,
         "setup": setup.stored(),

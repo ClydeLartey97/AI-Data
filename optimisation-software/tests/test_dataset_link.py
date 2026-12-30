@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -205,3 +206,17 @@ def test_suggested_changes_fit_and_match_the_estimate():
     hours = [row["hours"] for row in found["device_id"]]
     assert "example" in [row["id"] for row in found["device_id"]]
     assert hours == sorted(hours)
+
+
+def test_time_spent_waiting_for_rows_is_counted(monkeypatch):
+    def slow(link, start, count):
+        time.sleep(0.05)
+        return ["text"] * count, 100
+    monkeypatch.setattr(stream, "fetch", slow)
+    rows = stream.Stream(LINK, 10)
+    rows.rows(0, 10, after=(10, 10))
+    first = rows.waited
+    assert first >= 0.04
+    time.sleep(0.2)  # the next block arrives while this one is used
+    rows.rows(10, 10)
+    assert rows.waited - first < 0.04

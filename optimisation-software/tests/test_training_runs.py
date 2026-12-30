@@ -116,6 +116,17 @@ def test_finished_runs_can_be_compared(tmp_path):
         worker.trainer.tokens * 0.95 / 60)
 
 
+def test_waiting_for_data_is_kept_apart_from_the_speed(tmp_path):
+    worker, _, folder = _worker(tmp_path, [{"start": 1_000_000.0, "until": 1.0}])
+    worker.trainer.data_seconds = 12.0
+    worker.work()
+    row, = runs.history()
+    assert runs.summary(folder)["data_seconds"] == 12
+    assert row["seconds"] == pytest.approx(72)  # what it really took
+    assert row["training_tokens_per_second"] == pytest.approx(
+        worker.trainer.tokens * 0.95 / 48)
+
+
 def test_a_run_without_an_energy_meter_has_no_energy(tmp_path):
     worker, _, _ = _worker(tmp_path, [{"start": 1_000_000.0, "until": 1.0}])
     worker.meter = None
