@@ -425,11 +425,13 @@ function runLine(root,run){var line=root.querySelector("[data-run-line]");line.r
   var note=document.createElement("span");note.dataset.runNote="";line.appendChild(note);markJobs()}
 document.getElementById("jobs").addEventListener("click",async function(event){var button=event.target.closest("[data-run]");if(!button)return;
   var root=button.closest("[data-job]"),note=root.querySelector("[data-run-note]"),id=value(root,"job_id"),now=button.dataset.run==="now",sections=plannedSections(id);
-  if(!now&&!sections){note.textContent="Wait for the plan first.";return}
+  /* Also said next to the main Start button, because the job's row may be closed. */
+  var say=function(text){note.textContent=text;var main=document.getElementById("saveStatus");main.textContent=text;main.hidden=!text};
+  if(!now&&!sections){say("Wait for the plan first.");return}
   var body={job_id:id,setup_id:value(root,"setup_id"),dataset_id:value(root,"dataset_id"),most_examples:Number(value(root,"most_examples"))||null,device_id:value(root,"device_id"),pue:number(root,"pue"),now:now,sections:now?[]:sections,market:"__MARKET_KEY__",location:"__LOCATION_KEY__"};
-  button.disabled=true;note.textContent="Starting…";
-  try{var response=await fetch("/api/v1/runs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}),reply=await response.json();if(!response.ok)throw new Error(reply.error);note.textContent="";showRun(reply.run);watchRun();document.getElementById("runSection").scrollIntoView({behavior:"smooth",block:"start"})}
-  catch(error){note.textContent=error.message}button.disabled=false});
+  button.disabled=true;say("Starting…");
+  try{var response=await fetch("/api/v1/runs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}),reply=await response.json();if(!response.ok)throw new Error(reply.error);say("");showRun(reply.run);watchRun();document.getElementById("runSection").scrollIntoView({behavior:"smooth",block:"start"})}
+  catch(error){say(error.message)}button.disabled=false});
 /* While a job runs its row says so, instead of offering to start another. */
 function markJobs(){var active=lastRun&&RUNNING.indexOf(lastRun.status)>=0;document.querySelectorAll("#jobs [data-run-line]").forEach(function(line){var buttons=line.querySelectorAll("[data-run]");if(!buttons.length)return;
   buttons.forEach(function(b){b.hidden=!!active});var old=line.querySelector("[data-going]");if(!active){if(old)old.remove();return}
@@ -438,12 +440,20 @@ function markJobs(){var active=lastRun&&RUNNING.indexOf(lastRun.status)>=0;docum
 /* With one job to start, the button sits under the answer. With more, each row has its own. */
 function offerStart(){var all=Array.from(document.querySelectorAll('#jobs [data-run="plan"]')),many=jobRoots().length>1,active=lastRun&&RUNNING.indexOf(lastRun.status)>=0;document.getElementById("jobs").classList.toggle("many",many);
   document.getElementById("startPlan").hidden=many||all.length!==1||!!active}
-document.getElementById("startPlan").addEventListener("click",function(){var button=document.querySelector('#jobs [data-run="plan"]'),root=button&&button.closest("[data-job]");if(!button)return;openJob(root,true);button.click()});
+document.getElementById("startPlan").addEventListener("click",function(){var button=document.querySelector('#jobs [data-run="plan"]'),root=button&&button.closest("[data-job]");if(!button)return;button.click()});
 async function watchRun(){clearTimeout(runTimer);try{var response=await fetch("/api/v1/runs",{cache:"no-store"}),reply=await response.json();if(response.ok)showRun(reply.run,reply.energy_method)}catch(error){}
   runTimer=setTimeout(watchRun,lastRun&&(lastRun.status==="running"||lastRun.status==="starting")?1500:10000)}
 watchRun();
 /* The split schedule. The server returns it next to the whole-job schedule. */
 var full=null,view="whole";
+/* Plans begin on the half-hour that is already going. A job sent now starts now, so the parts planned for the past move up to it, until a pause makes up the time. For one job only. */
+function fromNow(result,now){var jobs=result.sections&&!result.sections.error?result.sections.jobs:[],base=result.earliest_run_counterfactual,late=0;
+  /* A start more than half an hour ago means the prices are old ones. */
+  if(result.assignments.length!==1||jobs.length>1||!base||base.assignments.length!==1||now-Date.parse(base.assignments[0].start)>=18e5)return result;
+  var move=function(item,parts){if(!item)return 0;var free=now,last=Date.parse(item.finish);(parts||[item]).forEach(function(part){var start=Date.parse(part.start),end=Date.parse(part.finish),by=Math.max(0,free-start);if(by){part.start=new Date(start+by).toISOString();part.finish=new Date(end+by).toISOString()}free=end+by});
+    if(parts&&parts.length){item.start=parts[0].start;item.finish=parts[parts.length-1].finish}return Date.parse(item.finish)-last};
+  move(result.assignments[0]);late=move(base.assignments[0]);
+  jobs.forEach(function(job){var by=move(job,job.sections);(job.mode_options||[]).forEach(function(option){var mine=option.plan_mode===job.plan_mode?by:option.plan_mode==="keep_running"||option.finishes_later_hours<.02?late:0;option.finishes_later_hours+=(mine-late)/36e5})});return result}
 function finishOf(items){return Math.max.apply(null,items.map(function(item){return Date.parse(item.finish)}))}
 /* The split plan in the same form as the whole-job result, so every table and chart can show either. */
 function splitResult(result){var plan=result.sections,base=result.earliest_run_counterfactual,dispatch=plan.energy_dispatch,
@@ -575,7 +585,7 @@ function renderWays(result){var plan=result.sections,jobs=plan&&!plan.error?plan
     if(radio.value==="price_limit")fillLimit(box.lastElementChild,job,find("price_limit"))})}
 document.getElementById("ways").addEventListener("change",function(event){var radio=event.target;if(radio.type!=="radio")return;if(radio.value===radio.dataset.recommended)delete planModes[radio.dataset.planFor];else planModes[radio.dataset.planFor]=radio.value;document.getElementById("scheduleSection").classList.add("picking");saveQueue();planSoon()});
 function linkWord(node,word,href){var at=node.textContent.indexOf(word);if(at<0)return;var rest=node.firstChild.splitText(at),link=document.createElement("a");rest.splitText(word.length);link.href=href;link.textContent=word;rest.replaceWith(link)}
-function showResult(result){full=result;var verdict=splitVerdict(result);document.getElementById("viewSwitch").hidden=!!(result.sections&&!result.sections.error&&result.sections.jobs.some(function(job){return keepsRunning(job)||hasLimit(job)}));document.querySelector('[data-view="split"]').disabled=!verdict.ok;
+function showResult(result){full=fromNow(result,Date.now());var verdict=splitVerdict(result);document.getElementById("viewSwitch").hidden=!!(result.sections&&!result.sections.error&&result.sections.jobs.some(function(job){return keepsRunning(job)||hasLimit(job)}));document.querySelector('[data-view="split"]').disabled=!verdict.ok;
   var note=document.getElementById("splitNote");note.textContent=(verdict.text+(verdict.better?breakEven(result):"")).replace(/^This costs .+? less than running everything now at full power(, counting the hardware's time)?\. ?/,"").replace(/^It never pauses(?: and finishes .+? later)?\. ?/,"");linkWord(note,"Components","/components#devices");renderSections(result.sections);renderCounts(result.sections);renderWays(result);showView(verdict.better?"split":"whole")}
 document.getElementById("viewSwitch").addEventListener("click",function(event){var button=event.target.closest("[data-view]");if(button&&full)showView(button.dataset.view)});
 document.getElementById("saveSchedule").addEventListener("click",async function(){var button=this,status=document.getElementById("saveStatus");if(!latest){status.textContent="Build a schedule first.";return}try{validateJobs();var payload=collect();payload.save_to_history=true;button.disabled=true;status.className="status";status.textContent="Saving…";var response=await fetch("/api/v1/portfolio?market="+encodeURIComponent(payload.market)+"&location="+encodeURIComponent(payload.location),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)}),result=await response.json();if(!response.ok)throw new Error(result.error||"The schedule could not be saved");status.replaceChildren(document.createTextNode("Saved to History. "));var link=document.createElement("a");link.href="/decisions";link.textContent="Open History";status.appendChild(link);if(view==="split")status.appendChild(document.createTextNode(". History lists the whole-job schedule."))}catch(error){status.className="status error";status.textContent=error.message}finally{button.disabled=false}});

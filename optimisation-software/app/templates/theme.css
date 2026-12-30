@@ -227,6 +227,7 @@ svg g[class^=tl-]{shape-rendering:crispEdges}.p-mid{fill:var(--mid)}.p-cheap{fil
 @media(max-width:1080px){:root{--edge:26px}main,.wrap{padding:0 26px}.fold>summary{grid-template-columns:190px minmax(0,1fr) 16px}}
 /* Beside the links there is only room for the dot; its words stay for screen readers. */
 @media(min-width:1101px){.run-pill{position:relative;padding:11px}.run-pill b{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
+@media(min-width:1101px) and (max-width:1180px){.top-bar:has(.run-pill:not([hidden])) .product-nav a{padding:6px 7px}}
 @media(max-width:480px){.top-bar:has(.run-pill:not([hidden])) .top-bar-name{display:none}.run-pill{margin-right:auto}}
 /* When the links no longer fit, a Menu button opens them. */
 @media(max-width:1100px){

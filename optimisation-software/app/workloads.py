@@ -110,6 +110,14 @@ def _signals(context: MarketContext, current, cheapest, cleanest) -> str:
         + "</dd></div>" for name, value in rows)
 
 
+def _old_prices(context: MarketContext) -> str:
+    """Said instead of the price now when there are no prices ahead."""
+    first, last = context.series[0].timestamp, context.series[-1].timestamp
+    return (f"Prices for the hours ahead could not be fetched, so this uses "
+            f"{first.day} {first:%b} to {last.day} {last:%b}. "
+            "Reload the page to try again.")
+
+
 def render(context: MarketContext) -> str:
     common = {
         "model_version": "scenario-1", "memory_available": 8.0,
@@ -326,6 +334,7 @@ def render(context: MarketContext) -> str:
         "__RUN_HTML__": template.load("run_panel.html"),
         "__RUN_JS__": template.load("run_panel.js"),
         "__PRICE_NOW__": (
+            _old_prices(context) if context.signal_mode.startswith("Replay") else
             "No price for this half-hour." if current.price is None else
             f"Power costs {money(html.escape(context.symbol), current.price)} per MWh now."),
         "__SIGNALS__": _signals(context, current, cheapest, cleanest),
