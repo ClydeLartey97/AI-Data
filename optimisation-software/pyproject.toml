@@ -41,6 +41,7 @@ packages = ["adapters", "adapters.gb_sources", "adapters.gb_sources.elexon",
 
 [tool.setuptools.package-data]
 app = ["templates/*"]
+core = ["*.json"]
 
 [tool.setuptools.dynamic]
 version = { attr = "app.api.PRODUCT_VERSION" }

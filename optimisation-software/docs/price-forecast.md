@@ -1,0 +1,70 @@
+# Price forecast
+
+Day-ahead prices are published for the next 19 to 43 hours. For jobs that have
+longer than that, the app estimates GB prices for up to 30 days. Every estimate
+has a range and says what it is based on.
+
+## What it uses
+
+| Input | Source | Reaches |
+|---|---|---|
+| Published prices | N2EX day-ahead auction, NESO data portal | today or tomorrow |
+| Last 56 days of prices | the same | all 30 days |
+| National demand forecast | NESO, 2 to 14 days ahead | about 14 days |
+
+1. The usual pattern: how far each half-hour has been above or below the week's
+   average in the last 28 days, weekdays and weekends apart. The price level
+   moves from last week's towards the last eight weeks'.
+2. The demand forecast: where demand is expected to be higher or lower than
+   recent days, the price moves by as much as past prices did. The size of that
+   move is learned from demand forecasts as they were published at the time.
+3. The range: how far off the method was on past days it had not seen. It is
+   set so that about 80% of real prices fall inside.
+
+It does not know about wind forecasts, power station failures or changes in gas
+prices, so it misses sudden spikes.
+
+## How good it is
+
+Tested on 1,535 days, July 2022 to November 2026, each forecast with only what
+was known two days before. The share is how much of the saving from picking the
+cheapest quarter of hours it found, where 100% is knowing every price.
+
+| Days ahead | Average miss, per MWh | Share of the possible saving | Confidence shown |
+|---|---:|---:|---|
+| 1 | £18.5 | 86% | good |
+| 2 to 3 | £20.5 | 81% | good |
+| 4 to 7 | £24.2 | 71% | good |
+| 8 to 13 | £29.5 | 66% | good |
+| 14 to 31 | £34.2 | 54% | fair |
+
+Prices near £35 out on average are not good enough to predict a bill to the
+pound a month ahead. They are good enough to tell cheap hours from dear ones,
+which is what the plan needs.
+
+## What long jobs save
+
+Past jobs at 100 kW, replanned every day as that day's prices came out, against
+starting at once and not pausing. Lower power levels use the estimated slowdown
+curves in `core/power_modes.py`, and hardware time is not counted.
+
+| Job | Past jobs | Play it safe | Balanced | Biggest saving | Prices known in advance |
+|---|---:|---:|---:|---:|---:|
+| 24 h of work in 7 days | 97 | 39.8% | 41.1% | 41.2% | 46.8% |
+| 100 h in 14 days | 96 | 29.9% | 32.3% | 32.7% | 37.2% |
+| 200 h in 30 days | 71 | 33.6% | 36.2% | 36.3% | 42.2% |
+| 500 h in 30 days | 71 | 17.1% | 17.4% | 17.3% | 20.5% |
+
+No job missed its deadline. One of the 71 jobs in the third row cost more than
+starting at once: by 7% on play it safe, 19% on balanced and 25% on biggest
+saving. The risk setting raises estimated prices before planning, so a safer
+setting does more of the work while the price is known.
+
+## Run it again
+
+    python scripts/train_price_forecast.py          # measure
+    python scripts/train_price_forecast.py --write  # and update core/gb_price_model.json
+    python scripts/replay_long_jobs.py              # the savings table
+
+Contains data published by the National Energy System Operator under the NESO
+Open Data Licence.
