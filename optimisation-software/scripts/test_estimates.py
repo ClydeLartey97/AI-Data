@@ -30,6 +30,7 @@ PROJECT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT))
 
 from app import serve  # noqa: E402
+from core import models  # noqa: E402
 from hardware import saved  # noqa: E402
 from training import runs  # noqa: E402
 
@@ -57,6 +58,17 @@ JOBS = (
     ("qwen3-0.6b", "example-openmath", 1, 1, 512, 7),
     ("smollm2-360m", "example-music", 4, 16, 256, 5),
     ("qwen25-0.5b", "example-fineweb-10b", 2, 2, 512, 6),
+    # Added after the first 18 had been used to set the figures in
+    # hardware/makers.py, so these test them on runs they were not set from.
+    ("qwen25-0.5b", "example-wikipedia", 1, 4, 512, 6),
+    ("smollm2-360m", "example-dolly", 1, 16, 512, 6),
+    ("qwen3-0.6b", "example-gsm8k", 1, 8, 512, 6),
+    ("tinyllama-1.1b", "example-dolly", 1, 4, 512, 7),
+    ("smollm2-360m", "example-wikipedia", 1, 2, 1024, 7),
+    ("qwen25-0.5b", "example-ultrachat", 1, 2, 1024, 7),
+    ("smollm2-360m", "example-alpaca", 2, 8, 256, 6),
+    ("qwen3-0.6b", "example-music", 1, 4, 512, 5),
+    ("tinyllama-1.1b", "example-cnn", 1, 2, 512, 7),
 )
 
 
@@ -138,8 +150,10 @@ def results() -> None:
         joules = sum(stage["joules"] or 0 for stage in run["stages"])
         # The same estimate, had the length of the text been known.
         setup, _, _ = job(device, *row["job"])
-        data = replace(datasets[dataset], examples=row["examples"], test_share=0.05,
-                       tokens_each=run["tokens"] / passes / row["examples"], spread=0.0)
+        data = replace(datasets[dataset], examples=row["examples"], test_share=0.05)
+        data = replace(data, tokens_each=data.counted(
+            run["tokens"] / passes / row["examples"], longest)
+            / models.TEXT_TOKENS.get(model, 1.0))
         exact = saved.estimate(device, setup, data)
         exact_hours = exact["runtime_hours"]
         now = exact.get("learned") or {}
