@@ -109,7 +109,8 @@ def fetch_forecast_48h(start, *, client: CarbonIntensityClient | None = None
                        ) -> dict:
     """National half-hourly carbon forecast for the 48 hours from `start`
     (an aware datetime). Returns {period start (UTC): gCO2/kWh}."""
-    client = client or CarbonIntensityClient()
+    # A plan can go by price alone, so it does not wait long for this.
+    client = client or CarbonIntensityClient(timeout_seconds=8, max_attempts=2)
     stamp = start.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%MZ")
     rows = client.get(f"intensity/{stamp}/fw48h").get("data", [])
     forecast = {}

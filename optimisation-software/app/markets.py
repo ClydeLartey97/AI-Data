@@ -133,7 +133,8 @@ def gb_forward_series(location_key: str, start: datetime
         else:
             region_id, _ = REGIONS[location_key]
             carbon = {point.timestamp: point.carbon_forecast
-                      for point in GBRegionalAdapter().forecast(region_id, start)}
+                      for point in GBRegionalAdapter(
+                          timeout_seconds=8, max_attempts=2).forecast(region_id, start)}
     except (CarbonIntensityError, OSError, ValueError):
         carbon = {}
     series: list[GridDataPoint] = []

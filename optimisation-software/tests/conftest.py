@@ -1,5 +1,8 @@
 """Settings for every test."""
+from urllib.parse import urlsplit
+
 import pytest
+import requests
 
 
 @pytest.fixture(autouse=True)
@@ -26,3 +29,15 @@ def _own_runs(tmp_path, monkeypatch):
 def _own_controller(tmp_path, monkeypatch):
     """Nor may a controller that is running on it."""
     monkeypatch.setenv("CONTROL_STORE", str(tmp_path / "control.sqlite"))
+
+
+@pytest.fixture(autouse=True)
+def _no_internet(monkeypatch):
+    """Tests must pass when an outside service is down or slow."""
+    ask = requests.Session.request
+
+    def only_this_computer(self, method, url, *args, **kwargs):
+        if urlsplit(url).hostname not in ("127.0.0.1", "localhost"):
+            raise requests.ConnectionError(f"tests do not use the internet: {url}")
+        return ask(self, method, url, *args, **kwargs)
+    monkeypatch.setattr(requests.Session, "request", only_this_computer)

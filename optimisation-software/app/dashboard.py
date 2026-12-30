@@ -100,7 +100,8 @@ def regions_card() -> tuple[str, str]:
     emissions but not cost (see adapters/gb_regional).
     """
     try:
-        regions = GBRegionalAdapter().regions()
+        # One short try: the rest of the page does not wait for this card.
+        regions = GBRegionalAdapter(timeout_seconds=6, max_attempts=1).regions()
     except Exception as exc:
         return ("Not available just now",
                 f'<p class="note">The regional data could not be loaded. {html.escape(str(exc)[:80])}</p>')

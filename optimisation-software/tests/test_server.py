@@ -34,6 +34,7 @@ def _context() -> MarketContext:
 @pytest.fixture
 def local_server(monkeypatch, tmp_path):
     monkeypatch.setattr(serve, "load_market", lambda *args, **kwargs: _context())
+    monkeypatch.setattr(serve.dashboard, "regions_card", lambda: ("", ""))
     monkeypatch.setattr(serve.audit_store, "DB_PATH", tmp_path / "audit.sqlite")
     monkeypatch.setattr(serve.evidence_store, "DB_PATH", tmp_path / "evidence.sqlite")
     monkeypatch.setattr(serve.inventory_store, "DB_PATH", tmp_path / "inventory.sqlite")
@@ -53,7 +54,7 @@ def local_server(monkeypatch, tmp_path):
         serve._Cache(), serve._Cache(), serve._Cache(), serve._Cache(),
     )
     server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True)
     thread.start()
     try:
         yield f"http://127.0.0.1:{server.server_port}"
@@ -434,7 +435,7 @@ class _RedfishFixtureHandler(BaseHTTPRequestHandler):
 @pytest.fixture
 def redfish_fixture_server():
     server = ThreadingHTTPServer(("127.0.0.1", 0), _RedfishFixtureHandler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True)
     thread.start()
     try:
         yield server.server_port
