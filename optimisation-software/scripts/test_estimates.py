@@ -96,6 +96,13 @@ JOBS = (
     ("qwen3-1.7b", "example-dolly", 1, 2, 512, 5),
     ("smollm2-360m", "example-dolly", 1, 2, 512, 5),
     ("qwen25-0.5b", "example-dolly", 1, 2, 512, 5),
+    # Two runs in the group below took 23% and 16% longer than estimated. These
+    # repeat them, and try other models on batches as large.
+    ("smollm2-360m", "example-ultrachat", 1, 8, 1024, 4),
+    ("smollm2-1.7b", "example-gsm8k", 1, 4, 512, 4),
+    ("qwen3-0.6b", "example-cnn", 1, 8, 1024, 4),
+    ("qwen25-0.5b", "example-ultrachat", 1, 8, 1024, 4),
+    ("smollm2-360m", "example-wikipedia", 1, 16, 512, 4),
     # Added on the afternoon of 30 December: bigger batches of longer texts, a
     # larger model, and data not used before. The last three repeat a job above
     # for a different length of time, to see how much the same work varies.
@@ -118,11 +125,6 @@ JOBS = (
     ("qwen3-0.6b", "example-dolly", 1, 8, 512, 5),
     ("smollm2-360m", "example-alpaca", 1, 32, 256, 6),
     ("qwen25-0.5b", "example-gsm8k", 2, 4, 512, 5),
-    # The first of these took 23% longer than estimated, so it is run again.
-    ("smollm2-360m", "example-ultrachat", 1, 8, 1024, 4),
-    ("qwen3-0.6b", "example-cnn", 1, 8, 1024, 4),
-    ("qwen25-0.5b", "example-ultrachat", 1, 8, 1024, 4),
-    ("smollm2-360m", "example-wikipedia", 1, 16, 512, 4),
 )
 
 
