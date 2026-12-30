@@ -322,6 +322,17 @@ def estimate_architecture(params_b: float) -> Architecture:
     return Architecture(126, 16384, 128, 8, estimated=True)
 
 
+#: Words a model knows, in thousands, from its published configuration. Only the
+#: models this app trains, and the usual size today for the rest.
+VOCABULARY = {"smollm2-360m": 49.2, "smollm2-1.7b": 49.2, "tinyllama-1.1b": 32.0,
+              "qwen25-0.5b": 151.9, "qwen3-0.6b": 151.9}
+USUAL_VOCABULARY = 128.0
+
+#: Tokens a model makes of the same text against the others. TinyLlama knows fewer
+#: words, so it splits text into more: 5%, 7% and 16% more on three datasets.
+TEXT_TOKENS = {"tinyllama-1.1b": 1.09}
+
+
 def architecture_for(key: str, params_b: float) -> Architecture:
     return ARCHITECTURES.get(key) or estimate_architecture(params_b)
 

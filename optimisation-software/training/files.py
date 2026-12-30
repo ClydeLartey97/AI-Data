@@ -21,9 +21,6 @@ MODELS = {
     "qwen25-0.5b": {
         "name": "Qwen2.5 0.5B", "licence": "Apache 2.0",
         "folder": "qwen2.5-0.5b",
-        # From LoRA runs on an M5: this much, and this much more for each
-        # thousand tokens in the longest batch.
-        "memory_gb": 1.0, "memory_gb_per_thousand": 1.0,
         "url": f"{_SITE}/Qwen/Qwen2.5-0.5B/resolve/"
                "060db6499f32faf8b98477b0a26969ef7d8b9987/",
         "files": (
@@ -44,7 +41,6 @@ MODELS = {
     "smollm2-360m": {
         "name": "SmolLM2 360M", "licence": "Apache 2.0",
         "folder": "smollm2-360m",
-        "memory_gb": 1.0, "memory_gb_per_thousand": 0.6,
         "url": f"{_SITE}/HuggingFaceTB/SmolLM2-360M/resolve/"
                "f8027fd0eaeea54caa13c31d31b9fdc459c38b49/",
         "files": (
@@ -66,7 +62,6 @@ MODELS = {
     "qwen3-0.6b": {
         "name": "Qwen3 0.6B", "licence": "Apache 2.0",
         "folder": "qwen3-0.6b",
-        "memory_gb": 1.5, "memory_gb_per_thousand": 1.1,
         "url": f"{_SITE}/Qwen/Qwen3-0.6B/resolve/"
                "c1899de289a04d12100db370d81485cdf75e47ca/",
         "files": (
@@ -87,7 +82,6 @@ MODELS = {
     "tinyllama-1.1b": {
         "name": "TinyLlama 1.1B Chat", "licence": "Apache 2.0",
         "folder": "tinyllama-1.1b",
-        "memory_gb": 2.7, "memory_gb_per_thousand": 0.6,
         "url": f"{_SITE}/TinyLlama/TinyLlama-1.1B-Chat-v1.0/resolve/"
                "fe8a4ea1ffedaf415f4da2f062534de366a451e6/",
         "files": (
@@ -109,7 +103,6 @@ MODELS = {
     "smollm2-1.7b": {
         "name": "SmolLM2 1.7B", "licence": "Apache 2.0",
         "folder": "smollm2-1.7b",
-        "memory_gb": 3.9, "memory_gb_per_thousand": 0.8,
         "url": f"{_SITE}/HuggingFaceTB/SmolLM2-1.7B/resolve/"
                "effd688a12921b4cc83e3312b6feb579f70f9c71/",
         "files": (
@@ -131,7 +124,6 @@ MODELS = {
 }
 DATASETS = {
     "example-music": {
-        "longest": 288,  # tokens in its longest example, once padded, for any model here
         "name": "MusicCaps", "licence": "CC BY-SA 4.0, by Google",
         "folder": "musiccaps",
         "url": f"{_SITE}/datasets/google/MusicCaps/resolve/"

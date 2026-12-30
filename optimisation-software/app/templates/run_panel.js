@@ -2,6 +2,9 @@
 var RUNNING=["starting","waiting","running","paused"],lastRun=null,runTimer=null;
 function clock(seconds){return new Intl.DateTimeFormat("en-GB",{weekday:"short",hour:"2-digit",minute:"2-digit"}).format(new Date(seconds*1000))}
 function runTime(seconds){return seconds==null?"–":length(seconds/3600)}
+/* "43 to 56 min", or "50 min to 1.2 h" when the units differ. */
+function timeRange(low,high){var from=length(low),to=length(high),unit=/^([\d.,]+)( \S+)$/,a=unit.exec(from),b=unit.exec(to);if(a&&b&&a[2]===b[2]&&a[2]===" min"&&low*60>=10){from=String(Math.floor(low*60));to=Math.ceil(high*60)+" min"}else if(a&&b&&a[2]===b[2])from=a[1];return from===to?to:from+" to "+to}
+function guessed(run,seconds){return run.seconds_range?timeRange(run.seconds_range[0]/3600,run.seconds_range[1]/3600):runTime(seconds)}
 function watthours(joules){return joules==null?"–":short(joules/3600)+" Wh"}
 function smallMoney(value,currency){return Math.abs(value)>=.1?money(value,currency):new Intl.NumberFormat("en-GB",{style:"currency",currency:currency,maximumSignificantDigits:2,minimumSignificantDigits:2}).format(value)}
 function runStatus(run){
@@ -13,7 +16,7 @@ function runStatus(run){
   var part=/^(training|testing), pass (\d+)$/.exec(run.stage||"");
   return part?(part[1]==="training"?"Pass "+part[2]+" of "+run.passes+" through the data":"Testing after pass "+part[2]+" of "+run.passes):"Loading the model"}
 function runEnd(run){if(run.status!=="finished")return(run.message||"It did not finish.")+" It got to "+Math.floor(run.progress*100)+"%.";
-  var t=runTotals(run),m=run.money;return"It took "+runTime(t[1])+" against an estimated "+runTime(t[0])+(t[3]==null?"":", and used "+watthours(t[3])+" of electricity"+(m&&m.cost!=null?", which cost "+runCost(m.cost,m.currency):""))+"."+(m?" "+runSaving(m,true):"")}
+  var t=runTotals(run),m=run.money;return"It took "+runTime(t[1])+" against an estimated "+guessed(run,t[0])+(t[3]==null?"":", and used "+watthours(t[3])+" of electricity"+(m&&m.cost!=null?", which cost "+runCost(m.cost,m.currency):""))+"."+(m?" "+runSaving(m,true):"")}
 function runCost(value,currency){return Math.abs(value)<1e-9?"nothing":Math.abs(value)<.0001?(value<0?"minus ":"")+"under "+new Intl.NumberFormat("en-GB",{style:"currency",currency:currency,maximumSignificantDigits:1}).format(.0001):smallMoney(value,currency)}
 /* The real cost next to running straight away. The second figure is worked out, because it did not happen. */
 function runSaving(m,done){
@@ -52,7 +55,7 @@ function showRun(run,method){lastRun=run;var active=!!run&&RUNNING.indexOf(run.s
   hide("runLive",!active);hide("runDone",active);set("runDone",active?"":runEnd(run));if(!active&&ON_OVERVIEW){var more=document.createElement("a");more.href="/decisions#runHistory";more.textContent="Compare it with other runs";document.getElementById("runDone").append(" ",more)}set("runState",runStatus(run));set("runPercent",Math.floor(run.progress*100)+"%");
   var sums=runTotals(run),left=run.finishes?Math.max(0,run.finishes-Date.now()/1000):null;
   set("runLeft",left==null?"–":left<60?"Under 1 min":left<5400?Math.round(left/60)+" min":(left/3600).toFixed(1)+" h");set("runEnds",run.finishes?"Ends about "+clock(run.finishes):"");
-  set("runTaken",runTime(sums[1]));set("runTakenSub",runTime(sums[0])+" estimated in all");set("runWatts",run.watts?run.watts.toFixed(1)+" W":"–");
+  set("runTaken",runTime(sums[1]));set("runTakenSub",guessed(run,sums[0])+" estimated in all");set("runWatts",run.watts?run.watts.toFixed(1)+" W":"–");
   set("runEnergy",watthours(sums[3]));set("runCost",run.money&&run.money.cost!=null?"Costs "+runCost(run.money.cost,run.money.currency):"");
   hide("runReading",!(moving&&run.reading));set("runText",run.reading||"");document.getElementById("stopRun").hidden=!active;drawRun(run);if(ON_OVERVIEW)markJobs();
   if(!active&&!document.getElementById("runSection").hidden){try{localStorage.setItem("optimisation-seen-run",run.id)}catch(error){}}

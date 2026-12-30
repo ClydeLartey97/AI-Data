@@ -325,7 +325,8 @@ def test_the_view_adds_up(shelf):
 def trained(shelf, monkeypatch):
     """A training job on this computer, with a stand-in for its run."""
     clock, told = shelf
-    estimate = {"fits": True, "runtime_hours": 20.0, "it_power_kw": 0.01}
+    estimate = {"fits": True, "runtime_hours": 20.0, "runtime_high_hours": 22.0,
+                "it_power_kw": 0.01}
     run = {"id": "", "status": "waiting", "progress": 0.0, "next_start": 0, "message": None}
     given = {"started": [], "followed": [], "run": run, "clock": clock, "told": told}
 

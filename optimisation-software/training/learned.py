@@ -26,6 +26,10 @@ ESTIMATE_COUNTS = 2
 FURTHEST = 2.0
 #: Runs shorter than this many seconds are mostly loading, so they are left out.
 SHORTEST = 60.0
+#: The range shown around an estimate is meant to hold this share of runs. It is
+#: set from the latest runs, once there are enough, and is never tighter than
+#: the least miss, because the same job varies from one run to the next.
+RANGE_HOLDS, RANGE_RUNS, FEWEST_FOR_RANGE, LEAST_MISS = 0.8, 40, 8, 0.05
 
 
 def root() -> Path:
@@ -35,11 +39,20 @@ def root() -> Path:
 def _counted(run: dict, state: dict) -> dict:
     """The run's dataset with the length of its examples as the run counted it.
     Otherwise text that is longer than expected would look like a slow device."""
-    data, tokens = run["data"], state.get("tokens")
+    from core import models
+    from hardware import saved  # it needs this module too
+
+    setup, data, tokens = run["setup"], run["data"], state.get("tokens")
+    # Older runs did not keep how uneven their text was.
+    spread = data.get("spread") or next(
+        (item.spread for item in saved.EXAMPLE_DATASETS if item.id == data["id"]), 0.0)
     if not tokens:
-        return data
-    return {**data, "tokens_each":
-            tokens / run["setup"]["passes"] / data["examples"], "spread": 0.0}
+        return {**data, "spread": spread}
+    each = saved.Dataset(**{**data, "spread": spread}).counted(
+        tokens / setup["passes"] / data["examples"], setup["sequence_length"])
+    # The estimate counts the model's own way of splitting text again.
+    return {**data, "spread": spread,
+            "tokens_each": each / models.TEXT_TOKENS.get(setup["model"], 1.0)}
 
 
 @lru_cache(maxsize=2000)
@@ -60,6 +73,7 @@ def _read(folder: str, changed: int) -> dict | None:
             return None
         return {"finished": state["finished"], "device": run["device"],
                 "setup": run["setup"], "data": _counted(run, state),
+                "asked": run["data"],
                 "seconds": seconds,
                 "watts": sum(joules) / seconds
                 if joules and None not in joules and sum(joules) > 0 else None}
@@ -67,17 +81,42 @@ def _read(folder: str, changed: int) -> dict | None:
         return None  # one bad run must not stop an estimate
 
 
-def _finished(device: str, model: str, method: str) -> list[dict]:
+def _every(device: str) -> list[dict]:
+    """The finished runs on this device, newest first."""
     found = []
     for path in root().glob("*/state.json"):
         try:
             row = _read(str(path.parent), path.stat().st_mtime_ns)
         except OSError:
             continue
-        if row and (row["device"], row["setup"].get("model"),
-                    row["setup"].get("method")) == (device, model, method):
+        if row and row["device"] == device:
             found.append(row)
-    return sorted(found, key=lambda row: row["finished"], reverse=True)[:MOST_RUNS]
+    return sorted(found, key=lambda row: row["finished"], reverse=True)
+
+
+def _finished(device: str, model: str, method: str) -> list[dict]:
+    return [row for row in _every(device)
+            if (row["setup"].get("model"), row["setup"].get("method"))
+            == (model, method)][:MOST_RUNS]
+
+
+def usual_miss(device: str, estimate) -> tuple[float, int] | None:
+    """How far off 8 in 10 estimates are on this device, as a share, and how many
+    finished runs say so. None until there are enough. Runs of every model count.
+    `estimate` gives today's hours for a stored setup and the dataset as it was
+    asked for, so text that was longer than expected counts as a miss too."""
+    misses = []
+    for run in _every(device)[:RANGE_RUNS]:
+        try:
+            hours = estimate(run["setup"], run["asked"])
+        except (ValueError, KeyError, TypeError):
+            continue
+        misses.append(abs(math.log(run["seconds"] / 3600 / hours)))
+    if len(misses) < FEWEST_FOR_RANGE:
+        return None
+    # Counting one more run than there are allows for the next one being worse.
+    place = min(len(misses), math.ceil(RANGE_HOLDS * (len(misses) + 1)))
+    return max(LEAST_MISS, math.expm1(sorted(misses)[place - 1])), len(misses)
 
 
 def _middle(ratios: list[float]) -> float:

@@ -14,7 +14,7 @@ Apple's figures are never used for them.
 
 | Part | What it is | Apple's |
 |---|---|---|
-| `training` | How real training differs from the published figures | From five models on one M5 |
+| `training` | How real training differs from the published figures | From 25 runs of five models on one M5 |
 | `trainer` | The program that trains a model on the chip | `training/mlx_trainer.py` |
 | `scan` | A one-minute test of a computer's own chip | `hardware/quick_scan.py` |
 | `meter` | Reads the energy used | `hardware/mac_power.py` |
@@ -32,8 +32,9 @@ filled in, even if nothing can be trained from the app yet.
    `tests/practice_trainer.py` is the shortest example of what is needed.
 3. Write a meter whose `read()` gives the joules used so far by the CPU and the GPU,
    and whose `close()` ends it.
-4. Train at least five models of different sizes with nothing else running, and set
-   the figures in `Training` from the time, power and memory each one took.
+4. Train at least five models of different sizes, with small and large batches and
+   short and long text, and nothing else running. Set the figures in `Training` from
+   the time, power and memory each run took.
 5. Run `scripts/test_estimates.py`, which writes down each estimate before its run.
    Its jobs are chosen for a Mac, so change `JOBS` to suit the GPU first.
 

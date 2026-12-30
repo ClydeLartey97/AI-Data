@@ -239,7 +239,7 @@ def view(job: rules.LongJob, month) -> dict:
     now_cost = rules.at_once(job)
     waited = (job.finish - job.start) / timedelta(hours=1) - job.work_hours
     return {
-        "id": job.id, "name": job.name, "status": job.status, "risk": job.risk,
+        "miss": job.miss, "id": job.id, "name": job.name, "status": job.status, "risk": job.risk,
         "work_hours": job.work_hours, "power_kw": job.power_kw,
         "asked": {"days": job.slots / 48,
                   "hourly_cost": (job.hourly_cost if job.hourly_known or job.hourly_cost
@@ -305,6 +305,8 @@ def post(path: str, given: object, picked=None) -> dict:
         if isinstance(given, dict):
             given = {key: value for key, value in given.items() if key != "training"}
         job = replace(rules.read_request(given, _now()), training=training)
+        if training:
+            job.miss = estimate["runtime_high_hours"] / estimate["runtime_hours"] - 1
         month, _, note = MONTH.get()
         rules.make(job, month, _now())
         if action == "save":

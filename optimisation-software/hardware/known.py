@@ -252,9 +252,12 @@ def decide(scans: list[dict], hardware: Hardware, computer: str,
 #: The scan's training burst: the model's parameters and layers, and the part of
 #: full training that LoRA does (hardware/saved.py, METHODS).
 SCAN_PARAMS, SCAN_LAYERS, SCAN_PART = 0.49e9, 24, 4 / 6
-#: A real job's speed against the scan's. Real text has uneven lengths, so some
-#: of each batch is padding. From five models trained on one M5 on 29 Dec 2026.
-REAL_SHARE = 0.91
+#: A real job's speed against the scan's, once padding, batch size and the length
+#: of the text are counted (`batch_work`). From 25 runs of five models on one M5
+#: on 29 and 30 Dec 2026.
+REAL_SHARE = 1.12
+#: The scan's batches: this many examples of this many tokens, with no padding.
+SCAN_BATCH, SCAN_LENGTH = 8, 128
 #: The width of the scan's model.
 SCAN_HIDDEN = 896
 
@@ -262,6 +265,19 @@ SCAN_HIDDEN = 896
 def layer_work(maker: makers.Training, params: float, layers: int) -> float:
     """How much longer a model takes than its parameters alone suggest."""
     return 1 + maker.layer_params * layers / params
+
+
+def batch_work(maker: makers.Training, tokens: float, padded: float,
+               squared: float, batch: int) -> float:
+    """How much longer a token takes in these batches than in the scan's. The
+    figures are for one example: its tokens, the tokens in its row once the
+    batch is padded, and the square of those."""
+    def work(tokens: float, padded: float, squared: float, batch: int) -> float:
+        return (padded + maker.batch_tokens / batch
+                + maker.length_work * squared) / tokens
+
+    scan = work(SCAN_LENGTH, SCAN_LENGTH, SCAN_LENGTH ** 2, SCAN_BATCH)
+    return work(tokens, padded, squared, batch) / scan
 
 
 def width_power(maker: makers.Training, hidden: int) -> float:

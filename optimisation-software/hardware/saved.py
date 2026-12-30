@@ -19,6 +19,7 @@ import threading
 import uuid
 from dataclasses import dataclass, replace
 from pathlib import Path
+from statistics import NormalDist
 
 from core import models
 from core.estimator import WorkloadSpec, estimate_device
@@ -157,6 +158,11 @@ class ModelSetup:
                 "description": self.description}
 
 
+#: How the trainer makes batches (training/mlx_trainer.py and stream.py): this many
+#: examples from a link are sorted at once, and rows are padded to a multiple of 32.
+SORTED_AT_ONCE, ROW_STEP = 100, 32
+
+
 @dataclass(frozen=True)
 class Dataset:
     id: str
@@ -192,6 +198,42 @@ class Dataset:
 
         edge = (math.log(limit / mean) + spread ** 2 / 2) / spread
         return mean * below(edge - spread) + limit * (1 - below(edge))
+
+    def rows(self, limit: float, batch: int) -> tuple[float, float]:
+        """The tokens in each example's row once its batch is padded, and their
+        square, on average. The trainer sorts by length, all of a local file and
+        about 100 examples at a time from a link, so rows in a batch are alike."""
+        if not self.spread:
+            row = min(limit, self.tokens_each)
+            return row, row * row
+        count = max(1, SORTED_AT_ONCE // batch) * batch
+        if not self.link:
+            count *= max(1, 1000 // count)
+        lengths = [min(limit, self.tokens_each * math.exp(
+            self.spread * NormalDist().inv_cdf((at + 0.5) / count)
+            - self.spread ** 2 / 2)) for at in range(count)]
+        rows = [min(limit, ROW_STEP * math.ceil(lengths[end - 1] / ROW_STEP))
+                for end in range(batch, count + 1, batch)]
+        return sum(rows) / len(rows), sum(row * row for row in rows) / len(rows)
+
+    def counted(self, average: float, limit: float) -> float:
+        """The average length before cutting, if it is `average` after examples
+        over `limit` tokens are cut. Found by halving."""
+        if not self.spread or average >= limit:
+            return average
+        low, high = average, 50 * average
+        for _ in range(40):
+            middle = (low + high) / 2
+            if replace(self, tokens_each=middle).cut_length(limit) < average:
+                low = middle
+            else:
+                high = middle
+        return low
+
+    def longest(self, limit: float) -> float:
+        """About the longest example: 3 in 1,000 are longer."""
+        times = math.exp(3 * self.spread - self.spread ** 2 / 2) if self.spread else 2
+        return min(limit, times * self.tokens_each)
 
     @property
     def description(self) -> str:
@@ -244,10 +286,11 @@ WEB_TEST = 0.0001
 EXAMPLE_DATASETS = (
     Dataset("example", "Example text collection", 15_000_000, 1000, 0.01,
             "Made up for the example job.", source="example"),
-    # 5,521 is from the dataset's own page. The length has not been counted.
+    # 5,521 is from the dataset's own page. The length was counted with Qwen2.5's
+    # tokenizer. Finished runs of the five models counted 99 to 116.
     Dataset("example-music", "MusicCaps", 5521, 100, 0.05,
-            "Music described in words, published by Google under CC BY-SA 4.0. "
-            "The length is an estimate.", source="example"),
+            "Music described in words, published by Google under CC BY-SA 4.0.",
+            source="example", spread=0.33),
     # Checked on 30 December 2026. Unless a line says otherwise, the examples
     # are the row count in Hugging Face's size service and the licence is the
     # one on the dataset's page. The length is that service's average number of
@@ -569,7 +612,10 @@ def _memory_gb(setup: ModelSetup, length: float, longest: float,
     shape = models.architecture_for(model, params)
     each = shape.layers * shape.hidden * 2
     if maker:
-        return held + setup.batch_size * longest * (each + maker.token_bytes) / 1e9
+        tokens = setup.batch_size * longest
+        words = models.VOCABULARY.get(model, models.USUAL_VOCABULARY)
+        return (held + tokens * each / 1e9 + math.sqrt(tokens / 1000)
+                * (maker.batch_memory + maker.vocabulary_memory * words))
     batch = setup.batch_size * length * each / 1e9
     return held + max(SPARE * held, batch)
 
@@ -593,6 +639,29 @@ def _stages(rounds: int, passes: int, train: float, test: float,
     return stages
 
 
+#: How far off an estimate is taken to be until enough runs have finished on the
+#: device, by where its speed comes from: a scan, a similar chip, or the maker's
+#: published figures. These are judgements, not measurements.
+UNTESTED_MISS = {"scan": 0.25, "similar": 0.4, None: 0.6}
+
+
+def _miss(device: SavedDevice, basis: str | None) -> tuple[float, int]:
+    """How far off the estimated time usually is, as a share, and how many
+    finished runs that is from."""
+    from training import learned
+
+    def hours(setup: dict, data: dict) -> float:
+        now = next((item for item in EXAMPLE_DATASETS if item.id == data.get("id")),
+                   None)
+        if now:  # what is known about the dataset today
+            data = {**data, "tokens_each": now.tokens_each, "spread": now.spread}
+        return estimate(device, ModelSetup(**setup), Dataset(**data),
+                        learn=False)["runtime_hours"]
+
+    return (learned.usual_miss(device.description, hours)
+            or (UNTESTED_MISS[basis], 0))
+
+
 def _learned(device: SavedDevice, setup: ModelSetup) -> dict | None:
     """What finished runs of this model on this device say about its estimates."""
     from training import learned  # it needs nothing from here until now
@@ -611,6 +680,8 @@ def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset,
     their share of the CPU, are not counted. Finished runs of the same model
     on the same device correct the time and power, unless `learn` is False."""
     used = _used(device, setup)
+    data = replace(data, tokens_each=data.tokens_each
+                   * models.TEXT_TOKENS.get(setup.model, 1.0))
     # Longer examples are cut to the sequence length.
     length = data.cut_length(setup.sequence_length)
     tokens = data.examples * length * setup.passes
@@ -630,6 +701,9 @@ def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset,
         params = models.CATALOGUE[setup.model].compute_params_b
         shape = models.architecture_for(setup.model, params)
         work *= known.layer_work(maker, params * 1e9, shape.layers)
+        work *= known.batch_work(maker, length, *data.rows(
+            setup.sequence_length, setup.batch_size), setup.batch_size)
+        work *= maker.model_time.get(setup.model, 1.0)
         # Never more than the chip draws flat out.
         chip = replace(chip, tdp_watts=min(
             device.chip.tdp_watts, chip.tdp_watts * known.width_power(maker, shape.hidden)))
@@ -646,6 +720,8 @@ def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset,
         # Never more than the chips draw flat out.
         power = min(power * learned["power"],
                     max(power, device.chip.tdp_watts * used / 1000))
+    miss, range_runs = (_miss(device, basis) if learn and setup.trains
+                        else (0.0, 0))
     if setup.trains:
         loading = LOADING_SHARE
         if maker:
@@ -653,9 +729,8 @@ def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset,
             loading = min(loading, (maker.load_start + maker.load_per_gb * weights)
                           / (hours * 3600))
         stages = _stages(rounds, setup.passes, train, test, loading)
-    # The longest example is taken as twice the average, up to the limit.
-    needed = (_memory_gb(setup, length, min(2 * data.tokens_each, setup.sequence_length),
-                         maker) if setup.trains
+    needed = (_memory_gb(setup, length, data.longest(setup.sequence_length), maker)
+              if setup.trains
               else result.memory_required_gb)
     cpu_power = device.cpu_power_kw * used / device.count
     held = round(data.examples * data.test_share)
@@ -687,6 +762,9 @@ def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset,
             "" if used == device.count else f", using {used:,}"),
         "compute_unit": "cpu" if device.chip.kind == "CPU" else "gpu",
         "runtime_hours": hours,
+        "runtime_low_hours": hours / (1 + miss),
+        "runtime_high_hours": hours * (1 + miss),
+        "range_runs": range_runs,
         "it_power_kw": power + cpu_power,
         "cpu_power_kw": cpu_power,
         "memory_required_gb": needed,

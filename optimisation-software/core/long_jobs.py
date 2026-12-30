@@ -44,6 +44,8 @@ class LongJob:
     hourly_cost: float = 0.0
     #: False if nobody said what an hour costs, so it is not counted.
     hourly_known: bool = False
+    #: How much longer than `work_hours` the job could well take, as a share.
+    miss: float = 0.0
     id: str = ""
     created: str = ""
     checked: str = ""
@@ -132,17 +134,18 @@ def read_request(given: object, now: datetime) -> LongJob:
         hourly_known=given.get("hourly_cost") is not None)
 
 
-def spare_slots(work: float, slots: int) -> int:
-    """Half-hours to keep free before a deadline `slots` away."""
+def spare_slots(work: float, slots: int, miss: float = 0.0) -> int:
+    """Half-hours to keep free before a deadline `slots` away, for a job that could
+    well take `miss` longer than `work`."""
     slack = slots * 0.5 - work
-    return max(0, int(2 * min(max(0.5, SPARE_WORK * work), SPARE_SLACK * slack)))
+    return max(0, int(2 * min(max(0.5, max(SPARE_WORK, miss) * work), SPARE_SLACK * slack)))
 
 
 def cheapest(prices: np.ndarray, work: float, job: LongJob, state: str
              ) -> long_plan.LongPlan | None:
     """The cheapest plan for the rest of a job, electricity and hardware time
     together. Running straight away is always one of the options."""
-    prices = prices[:len(prices) - spare_slots(work, len(prices))]
+    prices = prices[:len(prices) - spare_slots(work, len(prices), job.miss)]
     options = [len(prices)]
     if job.hourly_cost:
         first = int(np.ceil(work / 0.5))

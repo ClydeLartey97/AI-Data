@@ -139,12 +139,8 @@ def start(job_id: str, device: SavedDevice, setup: ModelSetup, data: Dataset,
     if reason:
         raise RunError(reason)
     if not _practice():
-        model = files.MODELS[setup.model]
-        longest = setup.sequence_length
-        if not data.link:
-            longest = min(longest, files.DATASETS[data.id]["longest"])
-        needed = 1.15 * (model["memory_gb"] + model["memory_gb_per_thousand"]
-                         * setup.batch_size * longest / 1000)
+        # In 25 runs the estimate was at most 7% under what was used.
+        needed = 1.15 * estimate["memory_required_gb"]
         free = psutil.virtual_memory().available / 1e9
         if free < needed:
             raise RunError(f"This needs about {needed:.1f} GB of free memory and "
@@ -163,6 +159,8 @@ def start(job_id: str, device: SavedDevice, setup: ModelSetup, data: Dataset,
             "setup": setup.stored(), "data": data.stored(),
             "device": device.description, "sections": planned,
             "stages": _stages(estimate), "tokens": estimate["tokens"],
+            "seconds_range": [3600 * estimate["runtime_low_hours"],
+                              3600 * estimate["runtime_high_hours"]],
             "memory_gb": estimate["memory_required_gb"],
             "prices": prices, "currency": currency, "pue": pue,
             "market": market,
@@ -289,6 +287,7 @@ def summary(folder: Path) -> dict:
         "test_losses": state.get("test_losses", []),
         "data_seconds": state.get("data_seconds") or 0.0,
         "restart_seconds": used.get("restarting", {}).get("seconds", 0.0),
+        "seconds_range": run.get("seconds_range"),
         "estimated_tokens": run["tokens"], "tokens": state.get("tokens"),
         "samples": state.get("samples", {}),
         "estimated_memory_gb": run.get("memory_gb"),
@@ -329,6 +328,7 @@ def history() -> list[dict]:
                 "id", "job_id", "finished", "model", "model_name", "data_name",
                 "examples", "passes", "batch_size", "method", "device", "tokens",
                 "memory_gb", "estimated_memory_gb", "test_losses", "money",
+                "seconds_range",
                 "currency", "pauses", "learned_runs")},
             "seconds": sum(stage["seconds"] or 0 for stage in run["stages"]),
             "estimated_seconds": sum(stage["estimated_seconds"]
