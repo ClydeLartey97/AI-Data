@@ -75,17 +75,25 @@ def _hugging_face(name: str, config: str | None, split: str | None) -> dict:
                    if key not in media})
     result = count.result()
     # The first rows give the columns and a rough length. Text columns also
-    # have an average over the whole dataset, which is better.
+    # have an average and a spread over the whole dataset, which is better.
     averages = {}
     try:
         for column in _hub("statistics", **where)["statistics"]:
             if column["column_type"] == "string_text":
-                averages[column["column_name"]] = column["column_statistics"]["mean"]
+                known = column["column_statistics"]
+                averages[column["column_name"]] = (known["mean"], known.get("std"))
     except DatasetFileError:
         pass  # not worked out for every dataset
     for column in result["columns"]:
-        each = (averages.get(column["name"]) or 0) / dataset_file.BYTES_PER_TOKEN
-        column["tokens"] = rows * (each or column["tokens"] / result["examples"])
+        first_each = column["tokens"] / result["examples"]
+        uneven = (column["squares"] / result["examples"] / first_each ** 2
+                  if first_each else 1.0)
+        mean, deviation = averages.get(column["name"]) or (0, None)
+        each = (mean or 0) / dataset_file.BYTES_PER_TOKEN or first_each
+        if mean and deviation is not None:
+            uneven = 1 + (deviation / mean) ** 2
+        column["tokens"] = rows * each
+        column["squares"] = rows * each ** 2 * uneven
     place = f"huggingface.co/datasets/{name}"
     return {"name": name.split("/")[-1][:80], "examples": rows,
             "columns": result["columns"], "link": where,

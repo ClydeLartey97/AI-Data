@@ -65,7 +65,7 @@ def _hub(web, splits):
                           "chat": [{"role": "user", "content": "x " * 40}]}}]})
     web.pages["statistics"] = Reply({"statistics": [
         {"column_name": "question", "column_type": "string_text",
-         "column_statistics": {"mean": 400.0}}]})
+         "column_statistics": {"mean": 400.0, "std": 200.0}}]})
 
 
 def test_a_hugging_face_dataset_is_sized_from_its_published_figures(web):
@@ -75,6 +75,10 @@ def test_a_hugging_face_dataset_is_sized_from_its_published_figures(web):
     columns = {row["name"]: row for row in found["columns"]}
     assert set(columns) == {"question", "chat"}
     assert columns["question"]["tokens"] == 200 * 100
+    # Half as much deviation as the average, over the whole dataset.
+    assert columns["question"]["squares"] == pytest.approx(200 * 100 ** 2 * 1.25)
+    # One row was seen, so nothing is known about how the chats differ.
+    assert columns["chat"]["squares"] == pytest.approx(columns["chat"]["tokens"] ** 2 / 200)
     assert columns["chat"]["tokens"] == pytest.approx(200 * 85 / 4, rel=0.05)
     assert found["link"] == {"dataset": "me/chat", "config": "default", "split": "train"}
 

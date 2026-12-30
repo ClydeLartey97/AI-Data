@@ -30,27 +30,31 @@ class DatasetFileError(ValueError):
 
 
 class _Count:
-    """Running totals for each column."""
+    """Running totals for each column: bytes of text, how many rows have any, how
+    many have spaces, and the squared bytes of each row. The squares show how
+    uneven the lengths are."""
 
     def __init__(self) -> None:
         self.examples = 0
         self.columns: dict[str, list[int]] = {}
 
-    def add(self, name: str, size: int, filled: int, spaced: int) -> None:
+    def add(self, name: str, size: int, filled: int, spaced: int,
+            squares: int) -> None:
         if name not in self.columns:
             if len(self.columns) >= MOST_COLUMNS:
                 raise DatasetFileError(
                     f"this file has more than {MOST_COLUMNS} columns")
-            self.columns[name] = [0, 0, 0]
+            self.columns[name] = [0, 0, 0, 0]
         total = self.columns[name]
         total[0] += size
         total[1] += filled
         total[2] += spaced
+        total[3] += squares
 
     def text(self, name: str, value) -> None:
         text = words(value)
-        self.add(name, len(text.encode("utf-8", "replace")), bool(text),
-                 " " in text.strip())
+        size = len(text.encode("utf-8", "replace"))
+        self.add(name, size, bool(text), " " in text.strip(), size * size)
 
     def row(self, row) -> None:
         self.examples += 1
@@ -62,16 +66,17 @@ class _Count:
     def result(self) -> dict:
         if not self.examples:
             raise DatasetFileError("there are no examples in this file")
-        if not any(size for size, _, _ in self.columns.values()):
+        if not any(total[0] for total in self.columns.values()):
             raise DatasetFileError("no text was found in this file. Audio and "
                                    "images cannot be measured yet")
-        used = {name for name, (size, filled, spaced) in self.columns.items()
+        used = {name for name, (size, filled, spaced, _) in self.columns.items()
                 if filled and size / filled >= SHORT and spaced * 2 >= filled}
         if not used:
             used = {max(self.columns, key=lambda name: self.columns[name][0])}
         return {"examples": self.examples, "columns": [
-            {"name": name, "tokens": size / BYTES_PER_TOKEN, "use": name in used}
-            for name, (size, _, _) in self.columns.items()]}
+            {"name": name, "tokens": size / BYTES_PER_TOKEN,
+             "squares": squares / BYTES_PER_TOKEN ** 2, "use": name in used}
+            for name, (size, _, _, squares) in self.columns.items()]}
 
 
 def words(value) -> str:
@@ -138,10 +143,11 @@ def _parquet(file, count: _Count) -> None:
             count.examples += batch.num_rows
             for name, column in zip(batch.schema.names, batch.columns):
                 if pa.types.is_string(column.type) or pa.types.is_large_string(column.type):
-                    sizes = pc.binary_length(column)
+                    sizes = pc.cast(pc.binary_length(column), pa.int64())
                     count.add(name, pc.sum(sizes).as_py() or 0,
                               pc.sum(pc.greater(sizes, 0)).as_py() or 0,
-                              pc.sum(pc.match_substring(column, " ")).as_py() or 0)
+                              pc.sum(pc.match_substring(column, " ")).as_py() or 0,
+                              pc.sum(pc.multiply(sizes, sizes)).as_py() or 0)
                 elif not (pa.types.is_binary(column.type)
                           or pa.types.is_large_binary(column.type)):
                     for value in column.to_pylist():

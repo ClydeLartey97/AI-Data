@@ -12,6 +12,7 @@ ROWS = [{"id": 7, "caption": "A slow piano tune, quiet and sad"},
         {"id": 8, "caption": "Fast drums with a loud guitar part"},
         {"id": 9, "caption": "Line one of text\nand a second line"}]
 CAPTION_TOKENS = sum(len(row["caption"]) for row in ROWS) / 4
+CAPTION_SQUARES = sum(len(row["caption"]) ** 2 for row in ROWS) / 16
 
 
 def measure(data, name):
@@ -40,6 +41,7 @@ def test_each_format_gives_the_same_count(name, data):
     assert (number["name"], number["use"]) == ("id", False)
     assert (caption["name"], caption["use"]) == ("caption", True)
     assert caption["tokens"] == pytest.approx(CAPTION_TOKENS)
+    assert caption["squares"] == pytest.approx(CAPTION_SQUARES)
 
 
 def test_parquet_matches_the_other_formats():
@@ -53,7 +55,8 @@ def test_parquet_matches_the_other_formats():
     columns = {column["name"]: column for column in found["columns"]}
     assert found["examples"] == 3 and "audio" not in columns
     assert columns["caption"] == {"name": "caption", "use": True,
-                                  "tokens": pytest.approx(CAPTION_TOKENS)}
+                                  "tokens": pytest.approx(CAPTION_TOKENS),
+                                  "squares": pytest.approx(CAPTION_SQUARES)}
     with pytest.raises(dataset_file.DatasetFileError, match="could not be read"):
         measure(b"not parquet at all", "a.parquet")
 
@@ -61,7 +64,8 @@ def test_parquet_matches_the_other_formats():
 def test_text_files_have_one_example_on_each_line():
     found = measure("one line here\n\nanother line here\n", "a.txt")
     assert found["examples"] == 2
-    assert found["columns"] == [{"name": "text", "use": True, "tokens": 30 / 4}]
+    assert found["columns"] == [{"name": "text", "use": True, "tokens": 30 / 4,
+                                 "squares": (13 ** 2 + 17 ** 2) / 16}]
 
 
 def test_chat_messages_are_counted_as_text():

@@ -170,7 +170,7 @@ function shelf(o){
       sequence_length:Number(el("mLength").value),precision:el("mPrec").value,accelerators:el("mUsed").value===""?null:Number(el("mUsed").value),goal:el("mGoal").value}}});
 })();
 (function(){
-  var file=el("sFile"),save=el("dataForm").querySelector("[type=submit]"),found=null,used="",linked=null,turn=0,sending=null;
+  var file=el("sFile"),save=el("dataForm").querySelector("[type=submit]"),found=null,used="",linked=null,spread=0,turn=0,sending=null;
   function amount(tokens){return tokens>=1e9?nf(tokens/1e9)+" billion":tokens>=1e6?nf(tokens/1e6)+" million":nf(tokens)}
   function total(){var examples=Number(el("sExamples").value),tokens=examples*Number(el("sTokens").value);
     el("dataTotal").textContent=tokens>0?"One pass is about "+amount(tokens)+" tokens.":""}
@@ -178,7 +178,10 @@ function shelf(o){
   function clear(){stop();found=linked=null;file.value="";el("sLink").value="";el("sColumns").replaceChildren();el("sColumnBox").classList.add("hide")}
   function choose(){ // the ticked columns are what the model reads
     var tokens=found.columns.reduce(function(sum,c){return sum+(c.use?c.tokens:0)},0);el("sExamples").value=found.examples;
-    el("sTokens").value=tokens?Math.max(1,Number((tokens/found.examples).toFixed(1))):"";total()}
+    el("sTokens").value=tokens?Math.max(1,Number((tokens/found.examples).toFixed(1))):"";spread=uneven();total()}
+  /* How uneven the lengths are, as the spread of their logarithm. The columns are taken to vary separately. */
+  function uneven(){var n=found.examples,mean=0,varies=0;found.columns.forEach(function(c){if(!c.use)return;var each=c.tokens/n;mean+=each;varies+=Math.max(0,c.squares/n-each*each)});
+    return mean?Number(Math.min(5,Math.sqrt(Math.log(1+varies/(mean*mean)))).toFixed(3)):0}
   function show(){el("sColumns").replaceChildren.apply(el("sColumns"),found.columns.map(function(c){
       var label=document.createElement("label"),box=document.createElement("input");box.type="checkbox";box.checked=c.use;
       box.addEventListener("change",function(){c.use=box.checked;choose()});label.append(box,c.name+", about "+nf(c.tokens/found.examples)+" tokens");return label}));
@@ -194,7 +197,7 @@ function shelf(o){
     function say(loaded){if(mine===turn)el("fileStatus").textContent="Counting… "+Math.floor(100*Math.min(1,(done+loaded)/(size||1)))+"%"}
     try{for(var i=0;i<files.length;i++){say(0);var part=await send(files[i],say);if(mine!==turn)return;done+=files[i].size;sum.examples+=part.examples;
         part.columns.forEach(function(c){var same=sum.columns.filter(function(x){return x.name===c.name})[0];
-          if(same){same.tokens+=c.tokens;same.use=same.use||c.use}else sum.columns.push(c)})}
+          if(same){same.tokens+=c.tokens;same.squares+=c.squares;same.use=same.use||c.use}else sum.columns.push(c)})}
       found=sum;used=files.length===1?files[0].name:files.length+" files, from "+files[0].name;used=used.slice(0,200);
       el("fileStatus").textContent="Counted "+nf(sum.examples)+" examples in "+used+".";
       if(!el("sName").value)el("sName").value=files[0].name.replace(/\.[^.]+$/,"").slice(0,80);show()}
@@ -210,10 +213,10 @@ function shelf(o){
   ["sExamples","sTokens"].forEach(function(id){el(id).addEventListener("input",total)});
   el("cancelData").addEventListener("click",stop);
   shelf({form:"dataForm",status:"dataStatus",list:"dataList",title:"dataFormTitle",add:"newData",cancel:"cancelData",path:"/api/v1/datasets",many:"datasets",one:"dataset",noun:"dataset",
-    fill:function(d,saved){clear();used=saved?d.file:"";linked=d&&d.link||null;el("fileStatus").textContent=used?"Counted from "+used+". Add a link or file to count again.":"";
+    fill:function(d,saved){clear();used=saved?d.file:"";linked=d&&d.link||null;spread=d&&d.spread||0;el("fileStatus").textContent=used?"Counted from "+used+". Add a link or file to count again.":"";
       el("sName").value=saved?d.name:"";el("sExamples").value=d?d.examples:"";el("sTokens").value=d?d.tokens_each:"";
       el("sTest").value=d?Number((d.test_share*100).toPrecision(6)):5;el("sNote").value=saved?d.note:"";total()},
-    read:function(){return{name:el("sName").value,examples:Number(el("sExamples").value),tokens_each:Number(el("sTokens").value),test_share:Number(el("sTest").value)/100,note:el("sNote").value,file:used,link:linked&&{dataset:linked.dataset,config:linked.config,split:linked.split,columns:found?found.columns.filter(function(c){return c.use}).map(function(c){return c.name}):linked.columns}}}});
+    read:function(){return{name:el("sName").value,examples:Number(el("sExamples").value),tokens_each:Number(el("sTokens").value),test_share:Number(el("sTest").value)/100,note:el("sNote").value,spread:spread,file:used,link:linked&&{dataset:linked.dataset,config:linked.config,split:linked.split,columns:found?found.columns.filter(function(c){return c.use}).map(function(c){return c.name}):linked.columns}}}});
 })();
 (function(){ // scans of this computer
   var timer=null,NAMES={fp16_gflops:"matrix speed",bandwidth_gbs:"memory speed",training_tokens_per_second:"training speed",training_watts:"power in training"};

@@ -468,6 +468,11 @@ number depends on the model's tokenizer. The file is counted by the program on
 this computer and is not kept. Parquet needs `pyarrow`
 (`pip install -e ".[parquet]"`).
 
+Each column has `tokens`, its total, and `squares`, the sum of each example's
+tokens squared. Together they show how uneven the lengths are. The Components page
+turns them into the `spread` of a saved dataset, which decides how much text is
+lost when long examples are cut.
+
 `datasets/link` gives the same figures without a file. For a public Hugging Face
 dataset they come from the size and text lengths it publishes, so nothing is
 downloaded. A single GitHub file is read as it arrives and not kept. No other
