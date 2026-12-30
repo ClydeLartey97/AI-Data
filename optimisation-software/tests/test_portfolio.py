@@ -131,11 +131,11 @@ def test_portfolio_requires_capacity_for_every_candidate_site():
         optimise_portfolio([job], _policy())
 
 
-def test_portfolio_fails_closed_above_exact_search_bound():
+def test_portfolio_refuses_rather_than_giving_an_unfinished_answer():
     signal = _candidate("device", [10, 10], [50, 50])
     jobs = [_job(f"job-{index}", signal, mandatory=False) for index in range(3)]
-    with pytest.raises(ValueError, match="upper bound exceeds"):
-        optimise_portfolio(jobs, _policy(max_search_combinations=20))
+    with pytest.raises(ValueError, match="more than max_search_combinations"):
+        optimise_portfolio(jobs, _policy(max_search_combinations=3))
 
 
 def test_workflow_stages_preserve_dependencies_while_using_grid_windows():

@@ -44,6 +44,7 @@ from hardware.providers import LocalDetector, RedfishFleetProvider
 from hardware.calibration import load_profiles
 from hardware import apple_benchmark, inventory_store, scan as hardware_scan, telemetry
 from hardware.reference_language import catalogue_entry
+from training import results
 from training import runs as training_runs
 
 #: Market signals move on a half-hour boundary, so anything fresher than this
@@ -100,7 +101,7 @@ def _start_run(payload: dict, context) -> dict:
         payload.get("job_id") or "job", device, setup, data,
         saved_devices.estimate(device, setup, data),
         None if payload.get("now") else payload.get("sections"),
-        prices, context.currency, pue)
+        prices, context.currency, pue, context.market_key)
 
 
 def _change_saved(path: str, payload) -> tuple[dict, int]:
@@ -524,9 +525,11 @@ def make_handler(days: int, job: Job, cache: _Cache, sim_cache: _Cache,
                     self._send_json({"error": str(exc)}, 400)
                 return
             if path == "/api/v1/runs":
+                history = training_runs.history()
                 self._send_json({"api_version": api.API_VERSION,
                                  "run": training_runs.latest(),
-                                 "history": training_runs.history(),
+                                 "history": history,
+                                 "totals": results.totals(history),
                                  "energy_method": training_runs.power_method()})
                 return
             if path == "/api/v1/hardware-scan":
