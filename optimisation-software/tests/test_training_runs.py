@@ -185,6 +185,52 @@ def test_sections_that_follow_on_do_not_cause_a_pause(tmp_path):
     assert runs.summary(folder)["pauses"] == 0
 
 
+def _at(seconds, share):
+    when = datetime.fromtimestamp(1_000_000 + seconds, timezone.utc)
+    return {"start": when.isoformat(), "hours": share}
+
+
+def test_a_new_plan_is_followed_while_it_waits_and_while_it_trains(tmp_path, monkeypatch):
+    monkeypatch.setattr(runs.time, "time", lambda: 1_000_000.0)
+    worker, clock, folder = _worker(tmp_path, [{"start": 1_050_000.0, "until": 1.0}])
+    waited, step = clock.sleep, worker.trainer.train
+
+    def sleep(seconds):  # the start is brought forward while it waits
+        if clock.now > 1_000_300 and not (folder / "plan.json").exists():
+            runs.follow("one", [_at(1000, 1)], [[1_000_000.0, 70.0, True]])
+        waited(seconds)
+
+    def train(number, index):  # then the second half is put off
+        if number == 1 and index == 3:
+            runs.follow("one", [_at(1000, 0.5), _at(9000, 0.5)], [])
+        return step(number, index)
+    worker.sleep, worker.trainer.train = sleep, train
+    worker.work()
+    done = runs.summary(folder)
+    assert done["status"] == "finished" and done["pauses"] == 1
+    begun = done["money"] and json.loads((folder / "state.json").read_text())["segments"]
+    assert begun[0][0] == pytest.approx(1_001_000, abs=2)
+    assert 1_009_000 < clock.now < 1_010_000
+    # Prices it was started with are kept, and new ones are added.
+    assert runs._read(folder)["prices"] == [[999_000, 100.0], [1_000_000.0, 70.0, True]]
+    assert worker.trainer.events.count("unload") == 1
+
+
+def test_a_new_plan_can_carry_on_a_paused_run_sooner(tmp_path, monkeypatch):
+    monkeypatch.setattr(runs.time, "time", lambda: 1_000_000.0)
+    worker, clock, folder = _worker(tmp_path, [
+        {"start": 1_000_000.0, "until": 0.5}, {"start": 1_900_000.0, "until": 1.0}])
+    waited = clock.sleep
+
+    def sleep(seconds):
+        if clock.now > 1_002_000 and not (folder / "plan.json").exists():
+            runs.follow("one", [_at(0, 0.5), _at(3000, 0.5)], [])
+        waited(seconds)
+    worker.sleep = sleep
+    worker.work()
+    assert clock.now < 1_004_000 and runs.summary(folder)["pauses"] == 1
+
+
 def test_stop_is_noticed_while_waiting(tmp_path):
     worker, _, folder = _worker(tmp_path, [{"start": 1_000_600.0, "until": 1.0}])
     runs.stop("one")

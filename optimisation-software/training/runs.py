@@ -1,6 +1,7 @@
 """Starts training runs and says how they are going.
 
-Each run has a folder. `run.json` holds the plan and never changes. The worker
+Each run has a folder. `run.json` holds what was started and never changes. If
+the times change later, `plan.json` has the new ones. The worker
 (`training/worker.py`) is a separate program, so it carries on if the server is
 restarted. It writes `state.json`, and stops when a file called `stop` appears.
 """
@@ -91,7 +92,7 @@ def _write(path: Path, body: dict) -> None:
     os.replace(draft, path)
 
 
-def _sections(rows, now: float) -> list[dict]:
+def _sections(rows, now: float, days: float = 8) -> list[dict]:
     """The planned sections, each with the share of the job done by its end."""
     if not isinstance(rows, list) or not 1 <= len(rows) <= 2000:
         raise RunError("the plan has no sections to run")
@@ -107,7 +108,7 @@ def _sections(rows, now: float) -> list[dict]:
         begins = start.timestamp()
         if found and begins < found[-1]["start"]:
             raise RunError("the plan's sections are out of order")
-        if begins > now + 8 * 86400:
+        if begins > now + days * 86400:
             raise RunError("the plan starts too far ahead")
         total += hours
         found.append({"start": begins, "until": total})
@@ -131,8 +132,9 @@ def _stages(estimate: dict) -> list[dict]:
 
 def start(job_id: str, device: SavedDevice, setup: ModelSetup, data: Dataset,
           estimate: dict, sections, prices: list, currency: str,
-          pue: float = 1.0, market: str | None = None) -> dict:
-    """Start a run and return its summary. `sections` is None to start now.
+          pue: float = 1.0, market: str | None = None, days: float = 8) -> dict:
+    """Start a run and return its summary. `sections` is None to start now, and
+    otherwise all of them have to start within this many days.
     Each price is when it starts and the price, with True added if it is a
     forecast and not a published price."""
     reason = problem(device, setup, data, estimate["fits"])
@@ -150,7 +152,7 @@ def start(job_id: str, device: SavedDevice, setup: ModelSetup, data: Dataset,
             raise RunError(f"This needs about {needed:.1f} GB of free memory and "
                            f"this Mac has {free:.1f} GB. Close some apps first.")
     now = time.time()
-    planned = (_sections(sections, now) if sections is not None
+    planned = (_sections(sections, now, days) if sections is not None
                else [{"start": now, "until": 1.0}])
     with _LOCK:
         if any(run["status"] in ACTIVE for run in _all()):
@@ -185,6 +187,32 @@ def stop(run_id) -> dict:
         raise RunError("that run was not found")
     (folder / "stop").touch()
     return summary(folder)
+
+
+def _read(folder: Path) -> dict:
+    """What was started, with the latest times and prices."""
+    run = json.loads((folder / "run.json").read_text(encoding="utf-8"))
+    try:
+        run.update(json.loads((folder / "plan.json").read_text(encoding="utf-8")))
+    except FileNotFoundError:
+        pass
+    return run
+
+
+def follow(run_id: str, sections, prices: list, days: float = 31) -> None:
+    """Give a run new times. `sections` covers the whole job, the part that is
+    done included. The new prices are added to the ones the run has."""
+    folder = root() / run_id
+    known = {row[0]: row for row in _read(folder)["prices"]}
+    known.update((row[0], row) for row in prices)
+    _write(folder / "plan.json", {
+        "sections": _sections(sections, time.time(), days),
+        "prices": [known[when] for when in sorted(known)]})
+
+
+def find(run_id: str) -> dict | None:
+    folder = root() / run_id
+    return summary(folder) if run_id and (folder / "run.json").is_file() else None
 
 
 def _alive(folder: Path) -> bool:
@@ -223,7 +251,7 @@ def _finishes(run: dict, state: dict, now: float) -> float | None:
 
 
 def summary(folder: Path) -> dict:
-    run = json.loads((folder / "run.json").read_text(encoding="utf-8"))
+    run = _read(folder)
     path = folder / "state.json"
     state = (json.loads(path.read_text(encoding="utf-8")) if path.is_file()
              else {"status": "starting"})

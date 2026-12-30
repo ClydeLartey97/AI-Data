@@ -824,7 +824,7 @@ def make_handler(days: int, job: Job, cache: _Cache, sim_cache: _Cache,
                 if is_long:
                     try:
                         self._send_json({"api_version": api.API_VERSION,
-                                         **long_jobs.post(path, payload)}, 201)
+                                         **long_jobs.post(path, payload, _picked)}, 201)
                     except long_jobs.PricesUnavailable as exc:
                         self._send_json({"error": str(exc)}, 503)
                     return

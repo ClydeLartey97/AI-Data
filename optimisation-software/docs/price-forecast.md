@@ -71,8 +71,24 @@ the job would cost started at once. The deadline never moves. Each change is
 kept with its reason, shown in the menu on every page, and sent as a
 notification on a Mac.
 
-The app does not start or pause the job, and assumes it followed its plan. If it
-did not, enter the hours really done under "How much is done" and the rest is
+## Training on this Mac
+
+A training job that can run on this computer has a "Plan over days" button on
+Overview. It opens the job on the Long jobs page with its hours and power filled
+in from the app's own estimate. "Start on this plan" saves the plan and starts
+the training, which waits and pauses as the plan says. The Mac has to stay
+plugged in with its lid open. Only one training can be started at a time, and one
+that is waiting counts.
+
+At each 20 minute check the plan takes in how much the training has really done.
+If it is more than about half an hour from the plan, the rest is planned again.
+The training picks up a new plan by itself, also while it waits or is paused. If
+the app is closed the training carries on with the last plan it was given.
+
+## Other jobs
+
+For any other job the app does not start or pause it, and assumes it followed
+its plan. If it did not, enter the hours really done under "How much is done" and the rest is
 planned again. A cluster controller that is following the plan does this by
 itself. If the rest no longer fits before the deadline, it runs without pauses
 and the page says how much will be left.

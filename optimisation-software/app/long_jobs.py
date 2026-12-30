@@ -1,4 +1,8 @@
-"""Long jobs page: plan up to 30 days ahead, and keep saved plans up to date."""
+"""Long jobs page: plan up to 30 days ahead, and keep saved plans up to date.
+
+A plan can be for a training job saved on this computer. Then the app can start
+it, and the run follows the plan, later changes included.
+"""
 from __future__ import annotations
 
 import json
@@ -9,6 +13,7 @@ import sys
 import threading
 import time
 import uuid
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -18,11 +23,13 @@ from app import control, gb_month, template
 from app.theme import THEME_BOOTSTRAP, THEME_CONTROL, THEME_CSS, product_nav
 from core import long_jobs as rules
 from core import price_forecast as pf
+from hardware import saved
+from training import runs as training_runs
 
 _PAGE = template.load("long.html")
 DEFAULT_PATH = Path(__file__).resolve().parents[1] / "data" / "long-jobs.sqlite"
 ROUTES = {f"/api/v1/long-jobs/{name}" for name in ("plan", "save", "seen", "stop", "remove",
-                                               "report")}
+                                               "report", "start")}
 #: Prices come out once a day and demand forecasts a few times.
 MONTH_LASTS = 20 * 60
 CHECK_EVERY = 20 * 60
@@ -31,6 +38,9 @@ CHECK_EVERY = 20 * 60
 OFF_PLAN = 0.5
 #: The controller's count is used only while it is this fresh.
 COUNT_LASTS = timedelta(minutes=10)
+#: What a training job names, and how long it takes to carry on after a pause.
+TRAINING = {"device_id", "setup_id", "dataset_id", "most_examples", "pue"}
+RELOAD_MINUTES = 1
 #: A day more than the longest job, so a month fetched a little earlier still
 #: reaches its deadline.
 MONTH_DAYS = rules.MOST_DAYS + 1
@@ -126,6 +136,67 @@ def _runs(job: rules.LongJob) -> list[dict]:
     return found
 
 
+def _run(job: rules.LongJob) -> dict | None:
+    """How the training run that follows this plan is going."""
+    run = training_runs.find(job.run_id)
+    return run and {key: run[key] for key in (
+        "id", "status", "progress", "next_start", "message")}
+
+
+def _trained(given: object, picked) -> tuple[dict, tuple, dict]:
+    """The training job a request names: what to keep, the saved device, setup
+    and data, and the estimate for them."""
+    if picked is None or not isinstance(given, dict) or set(given) - TRAINING:
+        raise ValueError("the training job could not be read")
+    pue = given.get("pue", 1.0)
+    if isinstance(pue, bool) or not isinstance(pue, (int, float)) or not 1 <= pue <= 5:
+        raise ValueError("pue must be from 1 to 5")
+    device, setup, data = found = picked(given)
+    estimate = saved.estimate(device, setup, data)
+    reason = training_runs.problem(device, setup, data, estimate["fits"])
+    return ({**given, "pue": pue, "what": f"{setup.name} on {data.name}",
+             "problem": reason}, found, estimate)
+
+
+def sections(job: rules.LongJob) -> list[dict]:
+    """The whole plan as a training run reads it, what is done included."""
+    rows, last = [], None
+    for slot in np.flatnonzero(np.array(job.work) > 0):
+        if last is not None and slot == last + 1:
+            rows[-1]["hours"] += job.work[slot]
+        else:
+            rows.append({"start": job.stamp(slot).isoformat(), "hours": job.work[slot]})
+        last = slot
+    rows[-1]["hours"] += job.short
+    return rows
+
+
+def _prices(job: rules.LongJob, month) -> list[list]:
+    """When each half-hour starts, its price, and whether that is an estimate."""
+    rows = {month.start + rules.SLOT * i: (float(month.price[i]), bool(month.estimated[i]))
+            for i in range(len(month))}
+    rows.update((job.stamp(i), (job.price[i], job.estimated[i]))
+                for i in range(job.slots))
+    return [[when.timestamp(), *rows[when]] for when in sorted(rows)]
+
+
+def _start(job: rules.LongJob, month, published: dict, picked) -> None:
+    """Start the training job on this computer, following its plan."""
+    if not job.training:
+        raise ValueError("this plan is not for a training job on this computer")
+    going = _run(job)
+    if going and going["status"] in training_runs.ACTIVE:
+        raise ValueError("This training has already started.")
+    kept, found, estimate = _trained(
+        {key: job.training[key] for key in TRAINING & set(job.training)}, picked)
+    job.status, now = "planned", _now()
+    if rules.due(job, now) > 0:  # part of the plan has gone by
+        rules.report(job, 0.0, month, published, now)
+    run = training_runs.start(job.name, *found, estimate, sections(job),
+                              _prices(job, month), "GBP", kept["pue"], "GB", days=31)
+    job.training, job.run_id = kept, run["id"]
+
+
 def view(job: rules.LongJob, month) -> dict:
     """What the page shows for one job."""
     cost = rules.electricity(job.kw, job.price)
@@ -146,6 +217,7 @@ def view(job: rules.LongJob, month) -> dict:
         "running_hours": float(sum(job.running)) / 2,
         "basis": _basis(job, month), "runs": _runs(job),
         "changes": job.changes[::-1], "unseen": job.unseen,
+        "training": job.training, "run": _run(job),
         "price": np.round(job.price, 2).tolist(), "low": np.round(job.low, 2).tolist(),
         "high": np.round(job.high, 2).tolist(), "kw": np.round(job.kw, 3).tolist(),
         "estimated_from": next((slot for slot in range(job.slots)
@@ -179,10 +251,21 @@ def unseen() -> dict:
     return {"unseen": sum(job.unseen for job in jobs), "id": job.id, "name": job.name}
 
 
-def post(path: str, given: object) -> dict:
+def post(path: str, given: object, picked=None) -> dict:
+    """Answer one request. `picked` finds the saved device, model setup and
+    dataset that a training job names."""
     action = path.rsplit("/", 1)[1]
     if action in ("plan", "save"):
-        job = rules.read_request(given, _now())
+        training = None
+        if isinstance(given, dict) and given.get("training") is not None:
+            training, _, estimate = _trained(given["training"], picked)
+            # This Mac cannot run at a lower power, and reloads in seconds.
+            given = {**given, "power_levels": [], "restart_minutes": RELOAD_MINUTES,
+                     "work_hours": max(0.5, estimate["runtime_hours"]),
+                     "power_kw": estimate["it_power_kw"] * training["pue"]}
+        if isinstance(given, dict):
+            given = {key: value for key, value in given.items() if key != "training"}
+        job = replace(rules.read_request(given, _now()), training=training)
         month, _, note = MONTH.get()
         rules.make(job, month, _now())
         if action == "save":
@@ -196,6 +279,7 @@ def post(path: str, given: object) -> dict:
         done = given.get("done_hours")
         if isinstance(done, bool) or not isinstance(done, (int, float)):
             raise ValueError("done_hours must be a number")
+    if action in ("report", "start"):
         month, published, _ = MONTH.get()
     with _LOCK, _open() as kept:
         found = _read(kept, given["id"])
@@ -211,6 +295,8 @@ def post(path: str, given: object) -> dict:
                 job.status = "stopped"
             elif action == "report":
                 rules.report(job, float(done), month, published, _now())
+            elif action == "start":
+                _start(job, month, published, picked)
             _write(kept, job)
     return {"ok": True}
 
@@ -246,6 +332,18 @@ def counted(now: datetime) -> dict[str, float]:
         store.close()
 
 
+def _follow_run(job: rules.LongJob, left: dict[str, float]) -> bool:
+    """Note how far this job's training run is. Returns whether to plan again."""
+    run = _run(job)
+    if run is None:
+        return True
+    if run["status"] in training_runs.ACTIVE:
+        left[job.id] = job.work_hours * (1 - run["progress"])
+        return True
+    job.status = "finished" if run["status"] == "finished" else "stopped"
+    return False
+
+
 def check() -> int:
     """Bring every saved job up to date. Returns how many plans changed."""
     with _LOCK, _open() as kept:
@@ -260,14 +358,20 @@ def check() -> int:
             if not found or found[0].status != "planned":
                 continue
             job, change = found[0], None
+            if not _follow_run(job, left):
+                _write(kept, job)
+                continue
             if job_id in left:
                 done = min(job.work_hours, max(0.0, job.work_hours - left[job_id]))
                 if (abs(done - rules.due(job, _now())) > OFF_PLAN + job.restart_hours
                         and _now() < job.deadline):
                     change = rules.report(job, done, month, published, _now())
                     job.unseen += change is not None
-            if change is None:
+            # A run that is a little late is left to finish.
+            if change is None and not (job.run_id and _now() >= job.finish):
                 change = rules.update(job, month, published, _now())
+            if job.run_id:
+                training_runs.follow(job.run_id, sections(job), _prices(job, month))
             _write(kept, job)
         if change:
             changed.append((job, change))

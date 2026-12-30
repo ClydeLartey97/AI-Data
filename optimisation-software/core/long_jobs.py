@@ -58,6 +58,10 @@ class LongJob:
     unseen: int = 0
     #: Hours of work that will not be done by the deadline, if it is too late.
     short: float = 0.0
+    #: The saved device, model setup and dataset, if this trains one here.
+    training: dict | None = None
+    #: The training run that follows this plan.
+    run_id: str = ""
 
     @property
     def start(self) -> datetime:

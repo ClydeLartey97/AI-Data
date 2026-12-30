@@ -1,7 +1,8 @@
 """The program that does one training run. Started by `training/runs.py`.
 
 It waits for each planned section, trains until that section's share of the job
-is done, saves, and waits for the next one.
+is done, saves, and waits for the next one. If `plan.json` appears or changes,
+the sections in it are used from then on.
 """
 from __future__ import annotations
 
@@ -43,7 +44,7 @@ class Worker:
         self.run = json.loads((folder / "run.json").read_text(encoding="utf-8"))
         self.shares = {row["label"]: row["share"] for row in self.run["stages"]}
         self.done = 0.0  # share of the job in finished stages
-        self.section = 0
+        self.planned = None  # when the plan in use was written
         self.stage = self.since = self.energy = self.began = None
         self.written = -1e9
         self.state = {"status": "waiting", "progress": 0.0, "stages": {},
@@ -124,11 +125,34 @@ class Worker:
         if (self.folder / "stop").exists():
             raise Stopped
 
-    def wait_until(self, when: float, status: str) -> None:
-        self.write(status=status, next_start=when)
-        while self.clock() < when:
+    def next_start(self, progress: float) -> float:
+        """When the section that follows this much progress starts."""
+        try:
+            written = (self.folder / "plan.json").stat().st_mtime_ns
+        except FileNotFoundError:
+            written = None
+        if written != self.planned:
+            self.planned = written
+            self.run["sections"] = json.loads(
+                (self.folder / "plan.json").read_text(encoding="utf-8"))["sections"]
+        sections = self.run["sections"]
+        return next((row["start"] for row in sections
+                     if progress < row["until"] - 1e-9), sections[-1]["start"])
+
+    def wait(self, status: str, progress: float = 0.0) -> bool:
+        """Wait for the next section. The plan can change meanwhile. Returns
+        whether the model was dropped from memory."""
+        shown, unloaded = None, False
+        while (when := self.next_start(progress)) > self.clock():
             self.check_stop()
+            if status == "paused" and not unloaded and when - self.clock() > LONG_GAP:
+                self.trainer.unload()
+                unloaded = True
+            if when != shown:
+                self.write(status=status, next_start=when)
+                shown = when
             self.sleep(min(1.0, max(0.05, when - self.clock())))
+        return unloaded
 
     def progress(self, share: float) -> None:
         """Note how much is done, and pause if this section is finished."""
@@ -138,25 +162,16 @@ class Worker:
             self.write(status="running", progress=progress, stage=self.stage,
                        reading=self.trainer.reading())
         self.check_stop()
-        sections = self.run["sections"]
-        while (self.section < len(sections) - 1
-               and progress >= sections[self.section]["until"] - 1e-9):
-            self.section += 1
-            upcoming = sections[self.section]["start"]
-            gap = upcoming - self.clock()
-            if gap > SHORT_GAP:
-                self.pause(upcoming, gap > LONG_GAP, progress)
+        if self.next_start(progress) - self.clock() > SHORT_GAP:
+            self.pause(progress)
 
-    def pause(self, until: float, unload: bool, progress: float) -> None:
+    def pause(self, progress: float) -> None:
         label = self.stage
         self.trainer.save()
         self.end()
-        if unload:
-            self.trainer.unload()
         self.state["pauses"] += 1
         self.write(progress=progress, reading=None, watts=None)
-        self.wait_until(until, "paused")
-        if unload:
+        if self.wait("paused", progress):
             self.begin("restarting")
             self.trainer.resume()
             self.end()
@@ -179,7 +194,7 @@ class Worker:
 
     def work(self) -> None:
         self.check_stop()
-        self.wait_until(self.run["sections"][0]["start"], "waiting")
+        self.wait("waiting")
         self.begin("loading")
         self.write(status="running", stage="loading")
         self.trainer.load()

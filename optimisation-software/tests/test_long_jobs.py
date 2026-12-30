@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -311,6 +312,102 @@ def test_the_view_adds_up(shelf):
     assert job["basis"][0]["confidence"] == "published"
     assert {row["confidence"] for row in job["basis"][1:]} <= {"good", "fair", "low"}
     assert len(job["price"]) == len(job["kw"]) == 336
+
+
+@pytest.fixture()
+def trained(shelf, monkeypatch):
+    """A training job on this computer, with a stand-in for its run."""
+    clock, told = shelf
+    estimate = {"fits": True, "runtime_hours": 20.0, "it_power_kw": 0.01}
+    run = {"id": "", "status": "waiting", "progress": 0.0, "next_start": 0, "message": None}
+    given = {"started": [], "followed": [], "run": run, "clock": clock, "told": told}
+
+    def start(name, device, setup, data, estimate, sections, prices, *rest, **more):
+        given["started"].append((name, sections, prices, rest, more))
+        run.update(id=f"run-{len(given['started'])}", status="waiting", progress=0.0)
+        return dict(run)
+    monkeypatch.setattr(page.saved, "estimate", lambda *job: estimate)
+    monkeypatch.setattr(page.training_runs, "problem", lambda *job: None)
+    monkeypatch.setattr(page.training_runs, "start", start)
+    monkeypatch.setattr(page.training_runs, "find",
+                        lambda run_id: dict(run) if run_id and run_id == run["id"] else None)
+    monkeypatch.setattr(page.training_runs, "follow",
+                        lambda run_id, sections, prices: given["followed"].append(sections))
+    named = SimpleNamespace(name="A model"), SimpleNamespace(name="A model"), \
+        SimpleNamespace(name="some data")
+    given["send"] = lambda action, body: page.post(
+        f"/api/v1/long-jobs/{action}", body, lambda training: named)
+    return given
+
+
+TRAIN = {"name": "Mine", "work_hours": 1, "power_kw": 999, "days": 7, "power_levels": [0.7],
+         "training": {"device_id": "a", "setup_id": "b", "dataset_id": "c", "pue": 1.5}}
+
+
+def test_a_training_job_uses_the_estimate_and_starts_on_its_plan(trained):
+    job = trained["send"]("save", TRAIN)["job"]
+    assert job["work_hours"] == 20 and job["power_kw"] == pytest.approx(0.015)
+    assert job["asked"]["power_levels"] == [] and job["run"] is None
+    assert job["training"]["what"] == "A model on some data"
+    trained["send"]("start", {"id": job["id"]})
+    name, sections, prices, rest, more = trained["started"][0]
+    assert name == "Mine" and rest == ("GBP", 1.5, "GB") and more == {"days": 31}
+    assert sum(row["hours"] for row in sections) == pytest.approx(20)
+    assert [row["start"] for row in sections] == [part["start"] for part in job["runs"]]
+    assert len({row[0] for row in prices}) == len(prices) and prices[-1][2] is True
+    assert page.listing()["jobs"][0]["run"]["status"] == "waiting"
+    with pytest.raises(ValueError, match="already started"):
+        trained["send"]("start", {"id": job["id"]})
+
+
+def test_a_run_that_falls_behind_gets_a_new_plan(trained):
+    job = trained["send"]("save", TRAIN)["job"]
+    trained["send"]("start", {"id": job["id"]})
+    saved = lambda: page.listing()["jobs"][0]  # noqa: E731
+    trained["clock"]["now"] = datetime.fromisoformat(job["runs"][0]["end"])
+    trained["run"].update(status="running", progress=saved()["work_done"] / 20)
+    assert page.check() == 0 and trained["followed"][-1] == trained["started"][0][1]
+    trained["run"]["progress"] = 0.05
+    assert page.check() == 1 and trained["told"] == ["Mine"]
+    new = trained["followed"][-1]
+    assert new != trained["started"][0][1]
+    assert sum(row["hours"] for row in new) == pytest.approx(20)
+    assert saved()["changes"][0]["reported"] == 1.0
+
+
+def test_a_late_run_is_left_to_finish_and_then_the_plan_is_done(trained):
+    job = trained["send"]("save", TRAIN)["job"]
+    trained["send"]("start", {"id": job["id"]})
+    trained["clock"]["now"] = datetime.fromisoformat(job["finish"]) + timedelta(minutes=5)
+    trained["run"].update(status="running", progress=0.99)
+    assert page.check() == 0 and page.listing()["jobs"][0]["status"] == "planned"
+    trained["run"].update(status="finished", progress=1.0)
+    page.check()
+    assert page.listing()["jobs"][0]["status"] == "finished"
+
+
+def test_a_stopped_run_can_be_started_again_from_the_beginning(trained):
+    job = trained["send"]("save", TRAIN)["job"]
+    trained["send"]("start", {"id": job["id"]})
+    trained["clock"]["now"] = datetime.fromisoformat(job["runs"][0]["end"])
+    trained["run"].update(status="stopped", progress=0.4)
+    page.check()
+    assert page.listing()["jobs"][0]["status"] == "stopped"
+    trained["send"]("start", {"id": job["id"]})
+    shown = page.listing()["jobs"][0]
+    assert shown["status"] == "planned" and shown["run"]["id"] == "run-2"
+    again = trained["started"][1][1]
+    assert sum(row["hours"] for row in again) == pytest.approx(20)
+    assert datetime.fromisoformat(again[0]["start"]) > trained["clock"]["now"]
+
+
+def test_only_training_jobs_can_be_started(trained):
+    job = trained["send"]("save", GIVEN)["job"]
+    with pytest.raises(ValueError, match="not for a training job"):
+        trained["send"]("start", {"id": job["id"]})
+    for wrong in ({"setup_id": "b", "extra": 1}, "b", {"pue": 9}):
+        with pytest.raises(ValueError):
+            trained["send"]("plan", {**TRAIN, "training": wrong})
 
 
 def test_page_has_every_id_its_script_uses():
