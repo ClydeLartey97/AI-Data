@@ -14,6 +14,9 @@ import statistics
 from functools import lru_cache
 from pathlib import Path
 
+#: The trainer's speed, counted up when a change to it makes the same job quicker
+#: or slower. Runs from before that say nothing about the next one.
+TRAINER = 2
 DATA = Path(__file__).resolve().parents[1] / "data"
 #: Finished runs used, newest first.
 MOST_RUNS = 20
@@ -61,6 +64,8 @@ def _read(folder: str, changed: int) -> dict | None:
         if state["status"] != "finished":
             return None
         run = json.loads((Path(folder) / "run.json").read_text(encoding="utf-8"))
+        if run.get("trainer", 1) != TRAINER:
+            return None
         rows = [state["stages"].get(stage["label"], {}) for stage in run["stages"]]
         # Waiting for data to arrive says nothing about the computer.
         seconds = (sum(row.get("seconds") or 0.0 for row in rows)

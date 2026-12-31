@@ -29,7 +29,8 @@ def finish(monkeypatch, tmp_path):
             folder.mkdir()
             (folder / "run.json").write_text(json.dumps({
                 "device": device.description, "setup": SETUP.stored(),
-                "data": data.stored(), "stages": [{"label": "training"}]}))
+                "data": data.stored(), "stages": [{"label": "training"}],
+                "trainer": learned.TRAINER}))
             (folder / "state.json").write_text(json.dumps({
                 "status": "finished", "finished": 1.0, "stages": {
                     "training": {"seconds": hours * 3600 * ratio}}}))

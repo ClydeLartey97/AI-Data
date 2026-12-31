@@ -32,12 +32,30 @@ sys.path.insert(0, str(PROJECT))
 from app import serve  # noqa: E402
 from core import models  # noqa: E402
 from hardware import saved  # noqa: E402
-from training import runs  # noqa: E402
+from training import learned, runs  # noqa: E402
 
 RESULTS = PROJECT / "data" / "runs" / "estimate-tests.jsonl"
 #: Model, dataset, passes, batch size, longest example in tokens, and the
 #: minutes to aim for. The method follows if it is not LoRA.
 JOBS = (
+    # Run on 31 December, after the trainer became quicker and its figures were set
+    # again from short tests on made-up text. None of these was used to set them.
+    ("smollm2-360m", "example-gsm8k", 1, 8, 512, 4),
+    ("qwen25-0.5b", "example-dolly", 1, 4, 512, 4),
+    ("smollm2-135m", "example-gsm8k", 1, 8, 512, 4, "fine_tuning"),
+    ("qwen3-0.6b", "example-cnn", 1, 2, 1024, 4),
+    ("tinyllama-1.1b", "example-wikipedia", 1, 4, 512, 4),
+    ("smollm2-360m", "example-alpaca", 1, 4, 256, 4, "fine_tuning"),
+    ("smollm2-1.7b", "example-gsm8k", 1, 2, 512, 4),
+    ("qwen25-0.5b", "example-music", 1, 8, 512, 4),
+    ("qwen25-1.5b", "example-dolly", 1, 2, 512, 4),
+    ("smollm2-360m", "example-openmath", 1, 16, 512, 4),
+    ("qwen25-0.5b", "example-ultrachat", 1, 1, 512, 4, "fine_tuning"),
+    ("qwen3-0.6b", "example-gsm8k", 2, 4, 512, 4),
+    ("tinyllama-1.1b", "example-alpaca", 1, 8, 256, 4),
+    ("smollm2-135m", "example-wikipedia", 1, 2, 1024, 4),
+    ("smollm2-360m", "example-tinystories", 1, 2, 256, 4, "fine_tuning"),
+    ("qwen3-1.7b", "example-gsm8k", 1, 2, 512, 4),
     ("qwen25-0.5b", "example-gsm8k", 2, 4, 512, 6),
     ("smollm2-360m", "example-tinystories", 1, 8, 512, 5),
     ("qwen3-0.6b", "example-dolly", 1, 2, 512, 7),
@@ -154,9 +172,11 @@ def job(device, model: str, dataset: str, passes: int, batch: int, longest: int,
 
 
 def read() -> list[dict]:
+    """The runs so far, without those by a slower trainer."""
     if not RESULTS.is_file():
         return []
-    return [json.loads(line) for line in RESULTS.read_text().splitlines() if line]
+    rows = [json.loads(line) for line in RESULTS.read_text().splitlines() if line]
+    return [row for row in rows if row.get("trainer", 1) == learned.TRAINER]
 
 
 def busy() -> bool:
@@ -177,19 +197,19 @@ def run_all(until: datetime) -> None:
             return
         time.sleep(15)  # let the chip and the memory settle
         setup, data, estimate = job(device, *asked)
-        learned = estimate.get("learned") or {}
-        applied = learned.get("applied")
+        found = estimate.get("learned") or {}
+        applied = found.get("applied")
         try:
             run = runs.start("estimate-test", device, setup, data, estimate, None, [], "GBP")
         except runs.RunError as error:
             print(f"{asked[0]} on {asked[1]}: not run. {error}", flush=True)
             continue
-        row = {"job": asked, "run": run["id"], "examples": data.examples,
+        row = {"job": asked, "run": run["id"], "trainer": learned.TRAINER, "examples": data.examples,
                "seconds": estimate["runtime_hours"] * 3600,
                "watts": estimate["it_power_kw"] * 1000, "tokens": estimate["tokens"],
                "memory_gb": estimate["memory_required_gb"],
-               "learned_time": learned["time"] if applied else 1.0,
-               "learned_power": learned["power"] if applied else 1.0}
+               "learned_time": found["time"] if applied else 1.0,
+               "learned_power": found["power"] if applied else 1.0}
         with RESULTS.open("a") as kept:
             kept.write(json.dumps(row) + "\n")
         print(f"{datetime.now():%H:%M} {asked[0]} on {asked[1]}, "

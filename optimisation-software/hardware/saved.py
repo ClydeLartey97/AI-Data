@@ -753,6 +753,8 @@ def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset,
             full, full_power = known.full_work(maker, *size, length, *rows,
                                                setup.batch_size)
             train *= full
+            test *= maker.full_test_part
+            testing_power *= maker.full_test_power
             testing_power *= power / full_power
             power = ((train * full_power + test * testing_power * full_power)
                      / (train + test))

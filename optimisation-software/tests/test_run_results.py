@@ -115,7 +115,7 @@ def test_totals_leave_out_what_is_not_known():
 # ---- learning from them
 
 def _finish(name, time=1.0, power=1.0, setup=SETUP, device=MAC, status="finished",
-            when=0.0):
+            when=0.0, trainer=learned.TRAINER):
     """A finished run that took this many times its estimate."""
     plain = saved.estimate(device, setup, DATA, learn=False)
     stages = runs._stages(plain)
@@ -123,7 +123,7 @@ def _finish(name, time=1.0, power=1.0, setup=SETUP, device=MAC, status="finished
     folder.mkdir(parents=True)
     runs._write(folder / "run.json", {
         "device": device.description, "setup": setup.stored(),
-        "data": DATA.stored(), "stages": stages})
+        "data": DATA.stored(), "stages": stages, "trainer": trainer})
     runs._write(folder / "state.json", {
         "status": status, "finished": START + when, "stages": {
             row["label"]: {"seconds": row["seconds"] * time, "joules":
@@ -157,6 +157,12 @@ def test_finished_runs_correct_the_next_estimate():
     # Another dataset with the same model learns from them too.
     other = replace(DATA, id="other", examples=50_000)
     assert saved.estimate(MAC, SETUP, other)["learned"]["runs"] == 3
+
+
+def test_runs_by_a_slower_trainer_teach_nothing():
+    for number in range(4):
+        _finish(f"run-{number}", time=1.5, trainer=learned.TRAINER - 1)
+    assert _next()["learned"] is None
 
 
 def test_what_is_learned_does_not_build_on_itself():

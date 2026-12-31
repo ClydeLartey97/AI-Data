@@ -27,7 +27,7 @@ import psutil
 from core import models
 from hardware import makers
 from hardware.saved import MOST_ROUNDS, Dataset, ModelSetup, SavedDevice
-from training import files, own, results, stream
+from training import files, learned, own, results, stream
 
 PROJECT = Path(__file__).resolve().parents[1]
 ACTIVE = ("starting", "waiting", "running", "paused")
@@ -178,7 +178,8 @@ def start(job_id: str, device: SavedDevice, setup: ModelSetup, data: Dataset,
         _write(folder / "run.json", {
             "id": run_id, "job_id": str(job_id)[:120], "created": now,
             "setup": setup.stored(), "data": data.stored(),
-            "device": device.description, "sections": planned,
+            "device": device.description, "trainer": learned.TRAINER,
+            "sections": planned,
             "stages": _stages(estimate), "tokens": estimate["tokens"],
             "seconds_range": [3600 * estimate["runtime_low_hours"],
                               3600 * estimate["runtime_high_hours"]],

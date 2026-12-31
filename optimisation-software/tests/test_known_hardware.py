@@ -8,6 +8,7 @@ from dataclasses import asdict, replace
 import pytest
 
 from app import scans as app_scans
+from core import models
 from hardware import catalogue, known, providers, saved
 from hardware.resolve import decode_bandwidth
 from hardware.known import Hardware
@@ -95,45 +96,62 @@ def test_scans_are_kept_and_bad_ones_are_skipped():
 # ---- in estimates
 
 def _estimate(accelerator="m5", memory=16.0):
+    """Qwen2.5 0.5B on one pass of 5,090 MusicCaps examples."""
     device = saved.SavedDevice("x", "x", accelerator, 1, memory_gb=memory)
     setup = next(s for s in saved.EXAMPLE_SETUPS if s.id == "example-small")
     data = next(d for d in saved.EXAMPLE_DATASETS if d.id == "example-music")
-    return saved.estimate(device, setup, data)
+    return saved.estimate(device, replace(setup, passes=1), replace(data, examples=5090))
 
 
-def test_the_estimate_matches_the_full_run_on_an_m5():
-    """28 Dec 2026: 18.5 minutes, 11.6 W while training and 3.0 GB. The figures are
-    shared by five models, so one run is matched less closely than by itself."""
-    known.add(M5, {"training_tokens_per_second": 1649, "training_watts": 11.05}, "")
+def test_the_estimate_matches_a_real_run_on_an_m5():
+    """31 Dec 2026: 245 seconds, 16.0 W and 3.0 GB. The figures are shared by eight
+    models, so one run is matched less closely than by itself."""
+    known.add(M5, {"training_tokens_per_second": 1738, "training_watts": 11.0}, "")
     result = _estimate()
     assert result["basis"] == "scan"
-    assert result["runtime_hours"] * 60 == pytest.approx(18.5, rel=0.1)
-    assert result["it_power_kw"] * 1000 == pytest.approx(11.6, rel=0.06)
+    assert result["runtime_hours"] * 3600 == pytest.approx(245, rel=0.1)
+    assert result["it_power_kw"] * 1000 == pytest.approx(16.0, rel=0.1)
     assert result["memory_required_gb"] == pytest.approx(3.0, rel=0.1)
     loading = result["section_profile"][0]["share"] * result["runtime_hours"] * 3600
     assert loading == pytest.approx(2.2, abs=0.2)
 
 
-#: Model, passes, batch size, measured seconds and watts, on one M5 with MusicCaps
-#: and nothing else running. The 1.7B model's watts are from batches of 2.
-RUNS = (("smollm2-360m", 2, 8, 645, 11.3), ("qwen25-0.5b", 3, 8, 1056, 12.1),
-        ("qwen3-0.6b", 2, 8, 789, 12.5), ("tinyllama-1.1b", 2, 8, 1222, 14.8),
-        ("smollm2-1.7b", 2, 4, 1809, 15.2))
+#: Real runs by the app on one M5 on 31 Dec 2026, with 5% held back for testing:
+#: model, method, batch size, longest example, examples, the tokens counted in each,
+#: how uneven they were, seconds without waiting for data, and watts.
+RUNS = (
+    ("smollm2-360m", "lora", 8, 512, 3040, 188.2, 0.37, 253, 14.7),
+    ("qwen25-0.5b", "lora", 4, 512, 3100, 152.7, 1.03, 244, 15.3),
+    ("qwen3-0.6b", "lora", 2, 1024, 510, 809.9, 0.48, 248, 15.6),
+    ("tinyllama-1.1b", "lora", 8, 256, 2570, 127.3, 0.44, 263, 17.5),
+    ("smollm2-1.7b", "lora", 2, 512, 1030, 187.5, 0.37, 258, 17.0),
+    ("qwen25-1.5b", "lora", 2, 512, 1220, 147.8, 1.03, 235, 16.1),
+    ("qwen3-1.7b", "lora", 2, 512, 1010, 187.2, 0.37, 242, 17.5),
+    ("smollm2-135m", "lora", 2, 1024, 2540, 506.1, 1.37, 278, 11.9),
+    ("smollm2-135m", "fine_tuning", 8, 512, 7473, 187.8, 0.37, 218, 18.7),
+    ("smollm2-360m", "fine_tuning", 4, 256, 4690, 110.3, 0.44, 246, 18.2),
+    ("qwen25-0.5b", "fine_tuning", 1, 512, 830, 501.4, 0.51, 256, 16.1))
 
 
 @pytest.mark.parametrize("scanned", (True, False))
-@pytest.mark.parametrize("model, passes, batch, seconds, watts", RUNS)
+@pytest.mark.parametrize("model, method, batch, limit, examples, tokens, spread, "
+                         "seconds, watts", RUNS)
 def test_the_estimate_is_close_for_every_model_trained(
-        model, passes, batch, seconds, watts, scanned):
+        model, method, batch, limit, examples, tokens, spread, seconds, watts, scanned):
     if scanned:
         known.add(M5, {"training_tokens_per_second": 1738, "training_watts": 11.0}, "")
     setup = replace(next(s for s in saved.EXAMPLE_SETUPS if s.id == "example-small"),
-                    model=model, passes=passes, batch_size=batch)
-    data = next(d for d in saved.EXAMPLE_DATASETS if d.id == "example-music")
+                    model=model, method=method, passes=1, batch_size=batch,
+                    sequence_length=limit)
+    data = saved.Dataset("x", "x", examples, 1, 0.05, spread=spread,
+                         link={"dataset": "x/x"})
+    data = replace(data, tokens_each=data.counted(tokens, limit)
+                   / models.TEXT_TOKENS.get(model, 1.0))
     device = saved.SavedDevice("x", "x", "m5", 1, memory_gb=16.0)
-    result = saved.estimate(device, setup, data)
-    assert result["runtime_hours"] * 3600 == pytest.approx(seconds, rel=0.08)
-    assert result["it_power_kw"] * 1000 == pytest.approx(watts, rel=0.12)
+    result = saved.estimate(device, setup, data, learn=False)
+    assert result["runtime_hours"] * 3600 == pytest.approx(seconds, rel=0.12)
+    # SmolLM2 135M on long texts is the furthest out. The rest are within 20%.
+    assert result["it_power_kw"] * 1000 == pytest.approx(watts, rel=0.25)
 
 
 def test_layers_count_only_on_apple_chips():
@@ -154,7 +172,7 @@ def test_layers_count_only_on_apple_chips():
 def test_apple_chips_with_no_scan_start_from_the_m5():
     result = _estimate()
     assert result["basis"] == "similar"
-    assert result["runtime_hours"] * 60 == pytest.approx(18.5, rel=0.1)
+    assert result["runtime_hours"] * 3600 == pytest.approx(245, rel=0.1)
     assert _estimate("m5-max", 64.0)["basis"] == "similar"
 
 

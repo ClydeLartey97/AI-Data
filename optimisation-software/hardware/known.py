@@ -254,12 +254,11 @@ def decide(scans: list[dict], hardware: Hardware, computer: str,
 #: full training that LoRA does (hardware/saved.py, METHODS).
 SCAN_PARAMS, SCAN_LAYERS, SCAN_PART = 0.49e9, 24, 4 / 6
 #: A real job's speed against the scan's, once padding, batch size and the length
-#: of the text are counted (`batch_work`). From 79 runs of eight models on one M5
-#: on 29 and 30 Dec 2026.
-REAL_SHARE = 1.24
-#: The same for power, once the model's width and the batch are counted. From 46
-#: runs on the same M5.
-REAL_POWER = 1.055
+#: of the text are counted (`batch_work`). The scan works every step out afresh and
+#: the trainer does not. From 225 short tests of eight models on one M5 on 31 Dec 2026.
+REAL_SHARE = 1.709
+#: The same for power, once the model's width and the batch are counted.
+REAL_POWER = 1.428
 #: The scan's batches: this many examples of this many tokens, with no padding.
 SCAN_BATCH, SCAN_LENGTH = 8, 128
 #: The width of the scan's model.

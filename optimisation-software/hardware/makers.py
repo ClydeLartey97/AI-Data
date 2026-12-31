@@ -73,6 +73,9 @@ class Training:
     #: training with LoRA.
     test_part: float
     test_power: float
+    #: The same after full training, against testing with LoRA's extra weights.
+    full_test_part: float
+    full_test_power: float
     #: How long each model tested took against the rest of the rule. A model that
     #: is not here is taken as 1.
     model_time: dict[str, float] = field(default_factory=dict)
@@ -135,30 +138,31 @@ class Maker:
 MAKERS = {maker.name: maker for maker in (
     Maker(
         "Apple",
-        # From 79 runs of eight models of 0.135 to 1.7 billion parameters on one M5
-        # on 29 and 30 Dec 2026, so it is a starting point for other Apple chips.
-        # With each model left out in turn, the time was 12% out on average and 20%
-        # at worst. The three with one or two runs are the least certain.
-        # Power was 11.7 W at 900 to 1,000 wide and 15 W at 2,048.
-        training=Training(layer_params=24000, speed=2.46, power=0.45,
-                          width_power=0.19, batch_power=0.085,
+        # From 225 short tests of eight models of 0.135 to 1.7 billion parameters on
+        # one M5 on 31 Dec 2026, so it is a starting point for other Apple chips.
+        # With each model left out in turn, the time was 10% out on average and 25%
+        # at worst.
+        training=Training(layer_params=16000, speed=2.80, power=0.585,
+                          width_power=0.2, batch_power=-0.02,
                           load_start=1.5, load_per_gb=0.7,
-                          batch_tokens=64, length_work=0.0002,
+                          batch_tokens=87, length_work=0.0004,
                           batch_memory=0.507, vocabulary_memory=0.0048,
-                          # From 141 short tests of three models of 0.135 to 0.5
+                          # From 81 short tests of three models of 0.135 to 0.5
                           # billion parameters on 31 Dec 2026. With each left out
-                          # in turn, time was 3% out and power 7%.
+                          # in turn, time was 4% out.
                           update_copies=4.85, step_copies=3.5,
-                          full_work=0.912, full_layer_params=2500,
-                          full_length_work=0.0004, update_tokens=792,
-                          full_power=1.8, update_power=0.26,
+                          full_work=0.928, full_layer_params=2500,
+                          full_length_work=0.0005, update_tokens=355,
+                          full_power=1.45, update_power=0.37,
                           # From the testing in 90 of the runs.
                           test_part=0.2, test_power=1.19,
+                          # From the testing in four real runs on 31 Dec 2026.
+                          full_test_part=0.65, full_test_power=1.3,
                           model_time={
-                              "qwen25-0.5b": 1.23, "qwen25-1.5b": 1.08,
-                              "qwen3-0.6b": 1.08, "qwen3-1.7b": 0.93,
-                              "smollm2-135m": 0.98, "smollm2-360m": 1.00,
-                              "smollm2-1.7b": 0.99, "tinyllama-1.1b": 0.86},
+                              "qwen25-0.5b": 1.18, "qwen25-1.5b": 1.02,
+                              "qwen3-0.6b": 1.09, "qwen3-1.7b": 0.91,
+                              "smollm2-135m": 0.96, "smollm2-360m": 1.03,
+                              "smollm2-1.7b": 0.98, "tinyllama-1.1b": 0.86},
                           # The M5 and M6 have AI hardware in their GPU cores. It speeds up
                           # the main arithmetic and not the rest of training, so
                           # older chips are less far behind in training than in

@@ -53,10 +53,10 @@ def test_batches_like_the_scans_take_the_scans_time():
     assert known.batch_work(APPLE, length, length, length ** 2, size) == pytest.approx(1)
 
 
-def test_small_batches_draw_more_power_but_never_more_than_the_chip_can():
+def test_batch_size_hardly_changes_power_and_it_is_never_more_than_the_chip_can_draw():
     assert known.batch_power(APPLE, known.SCAN_LENGTH * known.SCAN_BATCH) == 1
     small, large = (_estimate(replace(SETUP, batch_size=size)) for size in (2, 32))
-    assert large["it_power_kw"] < small["it_power_kw"] < 1.5 * large["it_power_kw"]
+    assert small["it_power_kw"] == pytest.approx(large["it_power_kw"], rel=0.1)
     tiny = _estimate(replace(SETUP, model="smollm2-1.7b", batch_size=1),
                      replace(DATA, tokens_each=1, spread=0.0))
     assert tiny["it_power_kw"] - tiny["cpu_power_kw"] <= catalogue.get("m5").tdp_watts / 1000
@@ -109,9 +109,10 @@ def test_tinyllama_makes_more_tokens_of_the_same_text():
 
 # One M5 on 31 Dec 2026: seconds and watts for one step of full training.
 @pytest.mark.parametrize("model, batch, length, seconds, watts", [
-    ("smollm2-360m", 2, 64, 0.218, 5.5), ("smollm2-360m", 4, 256, 0.503, 15.1),
-    ("qwen25-0.5b", 2, 64, 0.303, 5.5), ("qwen25-0.5b", 4, 256, 0.656, 14.3),
-    ("smollm2-135m", 8, 128, 0.189, 14.9), ("smollm2-135m", 6, 512, 0.540, 15.3)])
+    ("smollm2-360m", 1, 128, 0.102, 10.0), ("smollm2-360m", 4, 128, 0.209, 19.4),
+    ("smollm2-360m", 4, 512, 0.724, 20.6), ("qwen25-0.5b", 1, 128, 0.147, 9.7),
+    ("qwen25-0.5b", 2, 256, 0.272, 19.0), ("smollm2-135m", 8, 128, 0.132, 20.0),
+    ("smollm2-135m", 6, 512, 0.450, 18.3)])
 def test_full_training_is_close_to_what_was_measured(model, batch, length, seconds, watts):
     setup = replace(SETUP, model=model, method="fine_tuning", batch_size=batch,
                     sequence_length=length)
@@ -128,7 +129,7 @@ def test_updating_every_weight_makes_small_batches_costly_in_full_training():
                      for size in (1, 16))
         return one["runtime_hours"] / many["runtime_hours"]
 
-    assert slower("fine_tuning") > 2 * slower("lora")
+    assert slower("fine_tuning") > 1.4 * slower("lora")
 
 
 def test_testing_counts_as_measured_on_apple_chips():
@@ -138,6 +139,16 @@ def test_testing_counts_as_measured_on_apple_chips():
     assert tested["runtime_hours"] == pytest.approx(0.65 * untested["runtime_hours"])
     stages = {stage["label"].split(",")[0]: stage for stage in tested["section_profile"]}
     assert stages["testing"]["coefficient"] == APPLE.test_power
+
+
+def test_testing_is_quicker_after_full_training_than_with_lora():
+    def testing(method):
+        found = _estimate(replace(SETUP, method=method), replace(DATA, test_share=0.2))
+        return sum(stage["share"] for stage in found["section_profile"]
+                   if stage["label"].startswith("testing")) * found["runtime_hours"]
+
+    assert testing("fine_tuning") == pytest.approx(
+        APPLE.full_test_part * testing("lora"), rel=0.01)
 
 
 @pytest.mark.parametrize("chip, passes, warned", [

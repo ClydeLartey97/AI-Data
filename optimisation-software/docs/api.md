@@ -613,7 +613,8 @@ nothing if chance could explain what they show. One run changes nothing, and no
 run counts as more than twice or less than half its estimate. Runs of under a
 minute are left out. `every_model` is true where runs of every model count, which
 is on chips where the differences between models have been measured. On other
-chips only runs of the same model do.
+chips only runs of the same model do. Runs made before a change that made the
+trainer quicker are left out.
 
 ## The cost of hardware time
 
