@@ -129,9 +129,27 @@ A transformer's prefill speed is limited by compute and its decode speed by memo
 
 ### Training on an Apple M5
 
+On 31 December 2026 the trainer became quicker. Each step of training is now worked out once and repeated, instead of being worked out every time. In six side-by-side tests this took 17% to 29% less time for about the same electricity, and the models learned the same. The estimates were then set again from 306 short tests on eight models, on made-up text.
+
+Seventeen real runs of about four minutes tested the new figures, each guessed beforehand and none used to set them. They cover all eight models, nine datasets, batches of 1 to 16, LoRA and full training:
+
+| | Usually out by | At worst |
+|---|---|---|
+| Time | 3.1% | 16.7% |
+| Time, once the length of the text is known | 3.0% | 10.1% |
+| Power | 5.6% | 17.3% |
+| Memory | 4.1% | 12.8% |
+
+Other jobs are estimated from their own tests on the same M5:
+
+- **Running a model**: 405 tests of eight models in three number formats. The time to write text was 6% out on average, and to read it 11%.
+- **Models that read images or sound**: 118 tests of transformers on made-up data. Time was 4% to 6% out on average and at worst 16%. They can be planned with but not trained on from the app. Networks built from convolutions and models for tables behave differently and are not covered.
+
+Whether the quicker trainer helps other Apple chips as much has not been tested. The rest of this section, and the batch size table below it, are from the trainer before this change, so the same jobs now take less time.
+
 Five open models were fine-tuned with LoRA on the 16 GB M5 on 29 December 2026, using the MusicCaps text (5,521 examples), with nothing else running:
 
-| Model | Passes, batch size | Time | Estimated now | Speed | Electricity | For a million tokens | Average power |
+| Model | Passes, batch size | Time | Estimated | Speed | Electricity | For a million tokens | Average power |
 |---|---|---|---|---|---|---|---|
 | SmolLM2 360M | 2, 8 | 10.7 min | 10.9 min | 1,675 tokens/s | 2.02 Wh | 1.80 Wh | 11.3 W |
 | Qwen2.5 0.5B | 3, 8 | 17.6 min | 18.5 min | 1,502 tokens/s | 3.54 Wh | 2.16 Wh | 12.1 W |
@@ -144,7 +162,7 @@ For other Apple chips, the time is the M5's, scaled by how fast each chip read t
 
 The app shows a range around each time. Once 8 runs have finished on a computer, the range is how close 8 in 10 of its latest estimates were. Until then it is a wider judgement.
 
-`scripts/test_estimates.py` tests the estimates on 40 short runs with other mixes of model, dataset and settings, and writes each estimate down before its run. The last 22 were not used to set the figures they were tested with. In the first 11 of those, times were usually within 6% of the estimate and at worst 12% out. Memory was within 11% on ten and 20% too low on one, Qwen3 0.6B in batches of 8.
+`scripts/test_estimates.py` tests the estimates on short runs with other mixes of model, dataset and settings, and writes each estimate down before its run. There were 40 with the earlier trainer. The last 22 were not used to set the figures they were tested with. In the first 11 of those, times were usually within 6% of the estimate and at worst 12% out. Memory was within 11% on ten and 20% too low on one, Qwen3 0.6B in batches of 8.
 
 The figures for long texts and for memory were then corrected, and eight more runs tested the new ones. Five were within 6% on time, and two were 8% and 11% out. The last took 19% less time than estimated, because the part of OpenWebText it used had shorter texts than usual. Once the length of the text is known, all eight were within 7%. One, Qwen2.5 0.5B in batches of 8, needed 18% more memory than estimated, so the memory rule was corrected once more. Three more runs in batches of 8 then used 10% to 11% more than the new rule said. The app keeps 15% spare before it starts a run.
 
@@ -183,7 +201,7 @@ Eight local pages and a versioned JSON API. The links are along the top, in thre
 - **Plan work** (`/planner`): the best device and start time for one job, out of every feasible hardware and half-hour, compared on cost, carbon and delay. When nothing fits, it says why and offers changes that would. The chosen plan can be saved.
 - **Hardware** (`/simulator`): runtime, memory, energy, cost and carbon for a model on one device, and the same model on every other device. If the model does not fit in memory, it shows the smallest number of devices that does.
 - **Energy** (`/grid`): price and carbon charts for any market and location.
-- **Components** (`/components`): save the three parts of a job: data, model setups and devices. Add a dataset by pasting a Hugging Face or GitHub link, or choose a file, and its size is counted for you. A copy of the text in a file can be kept on this computer, up to 1 GB, so a model can train on it. It is deleted with the dataset. The examples include known datasets from GSM8K to FineWeb, by size and link only. Pick one of each for a job on Overview. Eight small open models can be fine-tuned on a Mac from there, with time and energy measured against the estimate.
+- **Components** (`/components`): save the three parts of a job: data, model setups and devices. Add a dataset by pasting a Hugging Face or GitHub link, or choose a file, and its size is counted for you. A copy of the text in a file can be kept on this computer, up to 1 GB, so a model can train on it. It is deleted with the dataset. The examples include known datasets from GSM8K to FineWeb, by size and link only. Images and sound clips can be planned with too, from their number. Pick one of each for a job on Overview. Eight small open models can be fine-tuned on a Mac from there, with time and energy measured against the estimate.
 - **Site setup** (`/site`): location, market, facility, on-site generation and hardware. Once saved, every page uses this site. Until then the app uses an example site and says so.
 
 Everything runs locally and the server only listens on localhost.

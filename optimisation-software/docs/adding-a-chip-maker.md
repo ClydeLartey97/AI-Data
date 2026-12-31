@@ -14,7 +14,7 @@ Apple's figures are never used for them.
 
 | Part | What it is | Apple's |
 |---|---|---|
-| `training` | How real training differs from the published figures | From 79 runs of eight models on one M5 |
+| `training` | How real training differs from the published figures | From 306 short tests of eight models on one M5 |
 | `inference` | How long a trained model takes to read and write text | From 405 short tests of eight models on one M5 |
 | `examples` | The same for models that read images or sound | From 118 short tests of made-up models on one M5 |
 | `trainer` | The program that trains a model on the chip | `training/mlx_trainer.py` |
