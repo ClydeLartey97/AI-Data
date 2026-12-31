@@ -1,8 +1,8 @@
-"""Runs several trainings on this computer, one after another.
+"""Runs several jobs on this computer, one after another.
 
-Each batch has a folder. `batch.json` holds the trainings and never changes.
+Each batch has a folder. `batch.json` holds the jobs and never changes.
 `plan.json` has their order and times, which can change while the batch waits.
-This file is also the program that starts each training when its time comes. It
+This file is also the program that starts each job when its time comes. It
 is separate from the server, so the batch carries on if the server is closed.
 It writes `state.json`, and stops when a file called `stop` appears.
 """
@@ -54,7 +54,8 @@ def busy(but: str | None = None) -> bool:
 def start(name: str, items: list[dict], order: list[int], sections: list[list],
           prices: list, currency: str, market: str | None = None) -> str:
     """Start a batch and return its id. Each item has the `device`, `setup`,
-    `data` and `estimate` of one training, what to call it, and its `pue`.
+    `data` and `estimate` of one job, what to call it, and its `pue`. `after` is
+    the number of the one whose trained model it uses, if any.
     `sections` has the times of each, in the order the items were given."""
     for item in items:
         reason = runs.problem(item["device"], item["setup"], item["data"],
@@ -75,7 +76,8 @@ def start(name: str, items: list[dict], order: list[int], sections: list[list],
         "currency": currency, "market": market,
         "items": [{"what": item["what"], "pue": item["pue"],
                    "device": item["device"].stored(), "setup": item["setup"].stored(),
-                   "data": item["data"].stored(), "estimate": item["estimate"]}
+                   "data": item["data"].stored(), "estimate": item["estimate"],
+                   "after": item.get("after")}
                   for item in items]})
     with (folder / "log.txt").open("wb") as log:
         process = subprocess.Popen(
@@ -172,6 +174,12 @@ class Runner:
         item = self.batch["items"][number]
         before = sum(bool(kept) for at, kept in enumerate(self.items) if at != number)
         name = f"{self.batch['name']}, {before + 1} of {len(self.items)}"
+        source = item.get("after")
+        if source is not None and self.items[source].get("status") != "finished":
+            self.items[number] = {"status": "failed", "message": (
+                "It needs the model from a training that did not finish.")}
+            return False
+        uses = self.items[source]["run_id"] if source is not None else None
         for tried in range(TRIES):
             if tried:
                 until = self.clock() + TRY_EVERY
@@ -185,7 +193,7 @@ class Runner:
                     ModelSetup(**item["setup"]), Dataset(**item["data"]),
                     item["estimate"], plan["sections"][number], plan["prices"],
                     self.batch["currency"], item["pue"], self.batch["market"],
-                    days=31, batch=self.batch["id"])
+                    days=31, batch=self.batch["id"], uses=uses)
             except RunError as error:
                 self.items[number] = {"status": "failed", "message": str(error)}
             else:
@@ -222,8 +230,8 @@ class Runner:
         left = sum(not item for item in self.items)
         if self.stopped():
             self.write("stopped", "You stopped it." + (
-                f" {left} of the trainings had not started." if left > 1 else
-                " One training had not started." if left else ""))
+                f" {left} of the jobs had not started." if left > 1 else
+                " One job had not started." if left else ""))
         elif failed:
             self.write("failed", "These did not finish: " + ", ".join(failed) + ".")
         else:

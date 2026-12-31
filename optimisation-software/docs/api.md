@@ -449,18 +449,26 @@ Apple chips also take `memory_gb`.
 A model setup has a `name`, a `model`, a `method` (`training`, `fine_tuning`,
 `lora`, `inference` or `evaluation`) and a `precision`. It can also have
 `passes`, `batch_size`, `sequence_length`, `accelerators` (how many of the
-device's accelerators to use, all of them if left out) and `goal`, a note that
-does not change the figures.
+device's accelerators to use, all of them if left out) and `goal`, a note of what
+a model should learn.
 
-`inference` counts every token in the dataset as written by the model, and
-`batch_size` is how many answers it writes at once. `evaluation` counts them as read,
+`inference` runs the model over the dataset. With `answer_tokens`, the longest answer
+allowed, it writes one answer to each example. `goal` is then what it is asked to do
+with each, up to 2,000 characters, and `sequence_length` cuts long examples. Without
+`answer_tokens` every token in the dataset is counted as written by the model, which
+is for planning only. `batch_size` is how many answers it writes at once. `evaluation` counts them as read,
 which is far quicker. On Apple chips both come from tests on an M5: writing was 6%
-out on average and reading 11%. Other makers' chips use their published memory speed.
+out on average and reading 11%. Jobs that answer a dataset were tested on their own,
+as the README says. Other makers' chips use their published memory speed.
+
+The first time, the estimate takes every answer to be as long as `answer_tokens`
+allows, so most jobs end sooner. After a job has finished, the same model with the same
+`goal` and data is estimated from how long its answers were.
 
 A dataset has a `name`, the number of `examples`, the average `tokens_each`,
 and optionally `test_share` (0 to 0.5, held back for testing), a `note` and the
 name of the `file` it was counted from. A Hugging Face dataset also has a `link`,
-with its `dataset`, `config`, `split` and the `columns` to train on. One with a
+with its `dataset`, `config`, `split` and the `columns` to use. One with a
 copy of its text on this computer has `own` instead.
 
 `kind` is `text` (the default), `images` or `sound`. Images and sound need only
@@ -553,11 +561,12 @@ use only part of a dataset. Its rows are then taken from all through the dataset
 `fits` lists the setups that fit this device and the devices that fit this
 setup. If the job cannot run, `estimate` is null and `problem` says why.
 
-## Training runs
+## Runs on this computer
 
-A fine-tuning job on this Mac can be started from Overview, on its schedule or
+A job that fine-tunes, runs or tests a model on this Mac can be started from Overview, on its schedule or
 straight away. It works on the MusicCaps example, the known datasets that have a
-`link`, and any text dataset added from a Hugging Face link, with these models:
+`link`, any text dataset added from a Hugging Face link, and files with a kept copy,
+with these models:
 
 | Name to download | Model | Files | Licence |
 |---|---|---|---|
@@ -569,6 +578,16 @@ straight away. It works on the MusicCaps example, the known datasets that have a
 | `qwen25-1.5b` | Qwen2.5 1.5B | 3.1 GB | Apache 2.0 |
 | `smollm2-1.7b` | SmolLM2 1.7B | 3.4 GB | Apache 2.0 |
 | `qwen3-1.7b` | Qwen3 1.7B | 4.1 GB | Apache 2.0 |
+
+- `lora` and `fine_tuning` train the model, with a test after each pass.
+- `inference` writes an answer to every example. New examples start as others end, so
+  the chip is not kept waiting by the longest answer. Each finished answer is written
+  to disk. A long pause drops the model from memory, and the answers it was part way
+  through are written again from the start. A model with a chat format gets the
+  instruction and the example as a message. The others get them as plain text, and
+  their answers end at the first empty line, because they do not say when they are done.
+- `evaluation` reads every example and gives the average error for each token. Nothing
+  is written or learned.
 
 Linked data is held in memory and never saved. A dataset of up to 40 MB is read whole
 before training starts, from the Parquet copy Hugging Face keeps of it. This needs
@@ -593,8 +612,12 @@ python -m training.files smollm2-360m tinyllama-1.1b
 | `GET /api/v1/runs` | The latest run: what is training on what, its status and progress, power now, when it should finish (`finishes`), an example it is learning from, the error so far, and time and energy for each stage. `history` lists every finished one, each with its time, energy, speed, memory and `money` next to the estimate. `totals` adds up `money` over all of them, by currency |
 | `POST /api/v1/runs` | Starts one, from `device_id`, `setup_id`, `dataset_id`, `job_id`, `pue` and the plan's `sections` (`start` and `hours`), or `now` |
 | `POST /api/v1/runs/stop` | Stops the run with this `id` |
+| `GET /api/v1/runs/<id>/answers` | The answers a run wrote, as a CSV file with the `row`, its `text` and the `answer`. It also works while the run is going |
 
-A separate program does the training, so it carries on if the page or the
+`results` in a run has how many `examples` are done, the tokens `read` and `written`,
+how many answers were `cut` at the longest allowed, and the `error` of a test.
+
+A separate program does the work, so it carries on if the page or the
 server is closed. It saves and pauses when a section is done, and drops the
 model from memory if the gap is over five minutes. It trains at the same speed
 after a pause as before it. It keeps the Mac awake, but a
@@ -726,7 +749,7 @@ Only `work_hours`, `power_kw` and `days` are needed. `risk` is `safe`, `balanced
 job on this computer, send `training` with `device_id`, `setup_id` and `dataset_id`
 in place of the hours and the power.
 
-For several training jobs that run one after another, send them as `jobs`:
+For several jobs that run one after another, send them as `jobs`:
 
 ```json
 {"name": "Tonight", "days": 1, "training": {"keep_order": false, "jobs": [
@@ -735,9 +758,14 @@ For several training jobs that run one after another, send them as `jobs`:
    "most_examples": 2000}]}}
 ```
 
+A job that runs or tests a model can use what an earlier one in the list learned: give
+it `after`, the earlier job's place, counting from 0. Both need the same `model`. It
+always runs after that job, and is left out if that job does not finish. If its setup
+has no `goal`, the model is shown each example with nothing added, as in training.
+
 It takes from 2 to 12. All the work is planned as one job, which picks the half-hours.
 The jobs are then put in the order that costs least in those half-hours, unless
-`keep_order` is true. No other order costs less there. The half-hours themselves are
+`keep_order` is true. No other order allowed costs less there. The half-hours themselves are
 picked from the average power of all the jobs, which is close to the best but not
 always it: on 6,142 made-up batches at real past prices, the plans cost 25.4% less than
 starting at once, and the best possible 25.6% (`scripts/check_batch_plans.py`).

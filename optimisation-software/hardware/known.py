@@ -313,10 +313,11 @@ def full_work(rule: makers.Work, params: float, layers: int, hidden: int,
 
 def inference(maker: makers.Inference, chip: catalogue.Device, model: str,
               precision: str, batch: int, row: float, squared: float,
-              writes: bool) -> tuple[float, float, float]:
+              writes: bool, scores: bool = True) -> tuple[float, float, float]:
     """The seconds and watts of one batch on one chip, and the GB it needs, to
     write answers of `row` tokens or to read that many. `squared` is the average
-    of the length times itself."""
+    of the length times itself. Without `scores`, only the last word of what is read
+    is scored, as it is before an answer."""
     known_model = models.CATALOGUE[model]
     params = known_model.compute_params_b * 1e9
     shape = models.architecture_for(model, known_model.compute_params_b)
@@ -338,14 +339,58 @@ def inference(maker: makers.Inference, chip: catalogue.Device, model: str,
                  batch * history * squared / 2 / (memory * maker.history_speed))
         powers = maker.writing_power
     else:
-        needed += maker.word_memory * words * batch * row / 1e9
+        scored = min(batch * row, maker.scored_at_once or math.inf)
+        needed += maker.word_memory * words * scored / 1e9
         parts = (batch * row * params / arithmetic,
                  shape.layers * maker.layer_batch,
-                 batch * row * words * maker.word_params / arithmetic)
+                 (batch * row if scores else batch)
+                 * words * maker.word_params / arithmetic)
         powers = maker.reading_power
     seconds = sum(parts)
     share = sum(part * power for part, power in zip(parts, powers)) / seconds
     return seconds, chip.tdp_watts * min(1.0, share), needed
+
+
+def answering(maker: makers.Inference, chip: catalogue.Device, model: str,
+              precision: str, batch: int, prompt: float, longest: int,
+              answer: float | None = None, examples: float = math.inf
+              ) -> tuple[float, float, float]:
+    """The seconds each example takes on one chip, the watts, and the GB needed, to
+    read a prompt and write an answer to it of at most `longest` tokens. Up to `batch`
+    answers are written at once. `answer` is how long they are, if that is known.
+    Otherwise every answer is taken to be as long as allowed."""
+    same = answer is None or answer >= 0.97 * longest
+    answer = longest if answer is None else answer
+    # The text so far is the prompt and, on average, half the answer.
+    writing, watts, _ = inference(
+        maker, chip, model, precision, batch, answer,
+        answer * (2 * prompt + answer), True)
+    # New examples start in groups, when half the places are free. So some are empty
+    # on average, unless all the answers are as long as each other. The last few answers
+    # are written with more and more places empty.
+    group = min(8, max(1, batch // 2))
+    used, last = float(batch), 0.0
+    if not same:
+        if batch >= 4:
+            used = (2 * batch - batch // 2 + 1) / 2
+        used *= answer / (answer + maker.answers_starting)
+        slowest = min(longest, answer * sum(1 / count for count in range(1, batch + 1)))
+        last = max(0.0, slowest - batch * answer / used) / examples
+    reading, reading_watts, _ = inference(
+        maker, chip, model, precision, group, prompt, prompt ** 2, False, scores=False)
+    shape = models.architecture_for(model, models.CATALOGUE[model].compute_params_b)
+    history = shape.kv_bytes_per_token("bf16")
+    copying = (0.0 if batch == 1 else batch * history * (prompt + answer)
+               / (catalogue.CATALOGUE[chip.key].memory_bandwidth_gbs * 1e9))
+    parts = (writing / answer * (answer / used + last) * maker.answers_writing,
+             reading / group * maker.answers_reading,
+             copying * maker.answers_copying + shape.layers * maker.answers_layer)
+    weights = models.CATALOGUE[model].weight_bytes(precision) / 1e9
+    needed = (weights + maker.answers_memory
+              + maker.answers_history * batch * history * (prompt + longest) / 1e9)
+    drawn = sum(share * part * power for share, part, power in zip(
+        maker.answers_power, parts, (watts, reading_watts, chip.tdp_watts)))
+    return sum(parts), min(chip.tdp_watts, drawn / sum(parts)), needed
 
 
 def for_training(chip: catalogue.Device) -> tuple[catalogue.Device, str | None]:

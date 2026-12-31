@@ -4,6 +4,7 @@ from __future__ import annotations
 import gc
 import os
 import random
+import time
 from pathlib import Path
 
 from training import files, own
@@ -66,7 +67,9 @@ class Trainer:
         """Rows come from Hugging Face, in blocks of a few batches spread over the
         whole dataset. The last of them are held back for testing."""
         link, size = self.data["link"], self.setup["batch_size"]
+        began = time.monotonic()
         every = whole(link)
+        waited = time.monotonic() - began
 
         def one(at: int) -> tuple[list[str], int]:
             return (every[at:at + 1], len(every)) if every else fetch(link, at, 1)
@@ -76,7 +79,7 @@ class Trainer:
         self._spread = (readable, total)
         held = round(total * self.data["test_share"])
         self._block = MOST_ROWS // size * size
-        self._stream = Stream(link, self._block, every)
+        self._stream = Stream(link, self._block, every, waited)
         self._parts = {"train": (0, total - held), "test": (total - held, held)}
         self.train_steps, self.test_steps = (
             -(-count // size) for _, count in self._parts.values())

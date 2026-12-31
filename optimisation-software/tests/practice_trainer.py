@@ -31,6 +31,24 @@ class Trainer:
         self.events.append(("test", number, index))
         return 3.0 / number, 10
 
+    # Running a model over data, instead of training it.
+    done, count = 0, 20
+    data_seconds = 0.0
+
+    def step(self) -> float:
+        assert self.loaded
+        time.sleep(self.pace)
+        self.done += 1
+        self.events.append(("answer", self.done))
+        return self.done / self.count
+
+    def results(self):
+        return {"examples": self.done, "read": 50 * self.done,
+                "written": 10 * self.done, "cut": 1}
+
+    def finish(self) -> None:
+        self.events.append("finish")
+
     def reading(self):
         return "Music: piano Description: A calm piano tune."
 

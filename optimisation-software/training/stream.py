@@ -111,12 +111,13 @@ class Stream:
     """Blocks of rows, with the next few fetched while this one is used. With the
     text of `every` row already here, nothing is fetched."""
 
-    def __init__(self, link: dict, block: int, every: list[str] | None = None) -> None:
+    def __init__(self, link: dict, block: int, every: list[str] | None = None,
+                 waited: float = 0.0) -> None:
         self.link, self.block, self._every = link, block, every
         self._held: dict[tuple[int, int], Future] = {}
         self._read: dict[tuple[int, int], list[str]] = {}
         self._room = KEPT
-        self.waited = 0.0  # seconds the training stood still for data
+        self.waited = waited  # seconds the job stood still for data
         self._pool = ThreadPoolExecutor(AHEAD)
 
     def _ask(self, start: int, count: int) -> Future:

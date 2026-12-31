@@ -18,6 +18,7 @@ Apple's figures are never used for them.
 | `inference` | How long a trained model takes to read and write text | From 405 short tests of eight models on one M5 |
 | `examples` | The same for models that read images or sound | From 118 short tests of made-up models on one M5 |
 | `trainer` | The program that trains a model on the chip | `training/mlx_trainer.py` |
+| `runner` | The program that runs or tests a trained model | `training/mlx_answers.py` |
 | `scan` | A one-minute test of a computer's own chip | `hardware/quick_scan.py` |
 | `meter` | Reads the energy used | `hardware/mac_power.py` |
 | `packages`, `install` | What the trainer and the scan need | MLX |
@@ -45,6 +46,7 @@ learns from.
    `core/power_modes.py`.
 2. Write a trainer with the same methods as the one in `training/mlx_trainer.py`.
    `tests/practice_trainer.py` is the shortest example of what is needed.
+   A `runner` has `load`, `step`, `results`, `finish` and the methods for pausing.
 3. Write a meter whose `read()` gives the joules used so far by the CPU and the GPU,
    and whose `close()` ends it.
 4. Train at least five models of different sizes, with small and large batches and

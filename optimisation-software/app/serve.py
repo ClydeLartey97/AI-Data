@@ -21,6 +21,7 @@ import html
 import io
 import json
 import os
+import re
 import threading
 import time
 import webbrowser
@@ -119,7 +120,7 @@ def _change_saved(path: str, payload) -> tuple[dict, int]:
         run = None
         if result and device.source == "detected":
             reason = training_runs.problem(device, setup, data, result["fits"])
-            run = {"ok": reason is None, "reason": reason}
+            run = {"ok": reason is None, "reason": reason, "trial": result["trial"]}
         return {
             "api_version": api.API_VERSION,
             "fits": saved_devices.pairings(device, devices, setup, setups,
@@ -363,11 +364,13 @@ def make_handler(days: int, job: Job, cache: _Cache, sim_cache: _Cache,
 
     class Handler(BaseHTTPRequestHandler):
         def _send(self, body: bytes, status: int, content_type: str,
-                  cache: str = "no-store") -> None:
+                  cache: str = "no-store", name: str | None = None) -> None:
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", cache)
+            if name:  # saved as a file, not shown
+                self.send_header("Content-Disposition", f'attachment; filename="{name}"')
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "DENY")
             self.send_header("Referrer-Policy", "no-referrer")
@@ -541,6 +544,14 @@ def make_handler(days: int, job: Job, cache: _Cache, sim_cache: _Cache,
                                  "history": history,
                                  "totals": results.totals(history),
                                  "energy_method": training_runs.power_method()})
+                return
+            if found := re.fullmatch(r"/api/v1/runs/([\w-]+)/answers", path):
+                sheet = training_runs.answers(found[1])
+                if sheet is None:
+                    self._send_json({"error": "that run wrote no answers"}, 404)
+                else:  # the mark at the start tells Excel which letters these are
+                    self._send(sheet.encode("utf-8-sig"), 200, "text/csv; charset=utf-8",
+                               name=f"answers-{found[1]}.csv")
                 return
             if path == "/api/v1/hardware-scan":
                 self._send_json({"api_version": api.API_VERSION, **scans.status()})

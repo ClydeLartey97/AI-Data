@@ -1,4 +1,4 @@
-"""The program that does one training run. Started by `training/runs.py`.
+"""The program that does one run. Started by `training/runs.py`.
 
 It waits for each planned section, trains until that section's share of the job
 is done, saves, and waits for the next one. If `plan.json` appears or changes,
@@ -17,7 +17,7 @@ from collections import deque
 from pathlib import Path
 
 from hardware import makers
-from training.runs import _write
+from training.runs import RUNNING, _write
 
 #: A gap shorter than this is not worth stopping for.
 SHORT_GAP = 60
@@ -200,6 +200,9 @@ class Worker:
         self.state["tokens"] = self.trainer.tokens
         self.finish_stage("loading")
         self.check_stop()
+        if self.run["setup"]["method"] in RUNNING:
+            self.use(RUNNING[self.run["setup"]["method"]])
+            return
         self.sample("before")
         for number in range(1, self.run["setup"]["passes"] + 1):
             for kind, steps, step in (
@@ -234,8 +237,25 @@ class Worker:
         (self.folder / "optimiser.safetensors").unlink(missing_ok=True)
 
 
+    def use(self, label: str) -> None:
+        """Run the model over the data, or test it, a little at a time."""
+        self.begin(label)
+        while (share := self.trainer.step()) < 1:
+            if self.timer() - self.written >= WRITE_EVERY:
+                self.state["results"] = self.trainer.results()
+            self.progress(self.shares[label] * share)
+        self.trainer.finish()
+        self.finish_stage(label)
+        self.write(status="finished", progress=1.0, stage=None, watts=None,
+                   finished=self.clock(), tokens=self.trainer.tokens,
+                   results=self.trainer.results(),
+                   memory_gb=self.trainer.peak_memory_gb())
+
+
 def _trainer(run: dict, folder: Path):
-    place = os.environ.get("TRAINING_TRAINER") or makers.here().trainer
+    running = run["setup"]["method"] in RUNNING
+    place = os.environ.get("TRAINING_TRAINER") or (
+        makers.here().runner if running else makers.here().trainer)
     return makers.load(place)(run, folder)
 
 
@@ -251,6 +271,9 @@ def main(folder: Path) -> int:
         worker.work()
     except Stopped:
         worker.end()
+        if run["setup"]["method"] in RUNNING:
+            worker.trainer.finish()  # what it has done so far is kept
+            worker.state["results"] = worker.trainer.results()
         worker.write(status="stopped", message="You stopped it.", watts=None,
                      reading=None)
     except Exception as exc:

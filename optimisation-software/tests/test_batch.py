@@ -63,3 +63,17 @@ def test_the_pieces_of_every_job_make_up_the_plan():
 def test_too_many_jobs_are_refused():
     with pytest.raises(ValueError, match="up to 12"):
         batch.cheapest_order([Part(1, 1)] * 13, Timeline([0.5] * 26, [1] * 26))
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_a_job_comes_after_the_one_it_needs_at_the_least_cost(seed):
+    parts, line = _case(seed)
+    after = {number: number // 2 for number in range(1, len(parts), 2)}
+    found = batch.cheapest_order(parts, line, reload_hours=1 / 60, after=after)
+
+    def allowed(order):
+        return all(order.index(first) < order.index(then) for then, first in after.items())
+    assert sorted(found) == list(range(len(parts))) and allowed(found)
+    least = min(batch.order_cost(parts, order, line, reload_hours=1 / 60)
+                for order in permutations(range(len(parts))) if allowed(order))
+    assert batch.order_cost(parts, found, line, reload_hours=1 / 60) == pytest.approx(least)

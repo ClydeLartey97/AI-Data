@@ -11,6 +11,8 @@ try:
     import fcntl
 except ImportError:  # Windows, where runs cannot be started
     fcntl = None
+import csv
+import io
 import json
 import math
 import os
@@ -31,6 +33,8 @@ from training import files, learned, own, results, stream
 
 PROJECT = Path(__file__).resolve().parents[1]
 ACTIVE = ("starting", "waiting", "running", "paused")
+#: Methods that use a model as it is, and what the page calls the main stage.
+RUNNING = {"inference": "answering", "evaluation": "scoring"}
 _LOCK = threading.Lock()
 
 
@@ -54,16 +58,21 @@ def problem(device: SavedDevice, setup: ModelSetup, data: Dataset,
         return "Only jobs on this computer can be started from here."
     if not fits:
         return "This setup does not fit this computer."
-    if setup.method not in ("lora", "fine_tuning"):
-        return "Only fine-tuning can be started from here so far."
+    running = setup.method in RUNNING
+    if not running and setup.method not in ("lora", "fine_tuning"):
+        return "Training from scratch cannot be started from here so far."
+    if setup.method == "inference" and not setup.answer_tokens:
+        return "Set how long an answer can be first, in the model setup."
+    if running and setup.passes > 1:
+        return "A model that is only run or tested needs one pass over the data."
     if setup.passes > MOST_ROUNDS:
         return f"Up to {MOST_ROUNDS} passes can be run from here."
     if setup.model not in files.MODELS:
         names = ", ".join(source["name"] for source in files.MODELS.values())
-        return (f"{models.CATALOGUE[setup.model].name} cannot be trained from "
-                f"here yet. Available: {names}.")
+        return (f"{models.CATALOGUE[setup.model].name} cannot be "
+                f"{'run' if running else 'trained'} from here yet. Available: {names}.")
     if data.id not in files.DATASETS and not data.link and not data.own:
-        return ("This data can be planned with but not trained on from here. Add "
+        return ("This data can be planned with but not used from here. Add "
                 "a file and keep a copy of it, use a Hugging Face link, or pick "
                 "an example such as MusicCaps or GSM8K.")
     if data.own and not own.here(data.own):
@@ -74,8 +83,8 @@ def problem(device: SavedDevice, setup: ModelSetup, data: Dataset,
     if _practice():
         return None
     maker = makers.here()
-    if maker is None or not maker.trainer:
-        return "Training from here needs a Mac with an Apple chip."
+    if maker is None or not (maker.runner if running else maker.trainer):
+        return "Starting a job from here needs a Mac with an Apple chip."
     if missing := makers.not_installed(maker):
         return missing
     todo = files.missing(files.MODELS[setup.model],
@@ -151,10 +160,10 @@ def _stages(estimate: dict) -> list[dict]:
 def start(job_id: str, device: SavedDevice, setup: ModelSetup, data: Dataset,
           estimate: dict, sections, prices: list, currency: str,
           pue: float = 1.0, market: str | None = None, days: float = 8,
-          batch: str | None = None) -> dict:
+          batch: str | None = None, uses: str | None = None) -> dict:
     """Start a run and return its summary. `sections` is None to start now, and
     otherwise all of them have to start within this many days. `batch` is the
-    batch it belongs to.
+    batch it belongs to, and `uses` the finished training whose model it takes.
     Each price is when it starts and the price, with True added if it is a
     forecast and not a published price."""
     reason = problem(device, setup, data, estimate["fits"])
@@ -162,10 +171,12 @@ def start(job_id: str, device: SavedDevice, setup: ModelSetup, data: Dataset,
         raise RunError(reason)
     if short := short_of_memory(estimate):
         raise RunError(short)
+    if uses and (reason := _cannot_use(uses, setup)):
+        raise RunError(reason)
     from training import batches  # it needs this file first
 
     if batches.busy(but=batch):
-        raise RunError("Several trainings are lined up. Stop them on Long jobs first.")
+        raise RunError("Several jobs are lined up. Stop them on Long jobs first.")
     now = time.time()
     planned = (_sections(sections, now, days) if sections is not None
                else [{"start": now, "until": 1.0}])
@@ -185,7 +196,7 @@ def start(job_id: str, device: SavedDevice, setup: ModelSetup, data: Dataset,
                               3600 * estimate["runtime_high_hours"]],
             "memory_gb": estimate["memory_required_gb"],
             "prices": prices, "currency": currency, "pue": pue,
-            "market": market,
+            "market": market, "uses": uses,
             "learned_runs": (estimate["learned"]["runs"] if estimate.get("learned")
                              and estimate["learned"]["applied"] else 0),
         })
@@ -197,6 +208,18 @@ def start(job_id: str, device: SavedDevice, setup: ModelSetup, data: Dataset,
         # Collects the finished worker, so it does not linger.
         threading.Thread(target=process.wait, daemon=True).start()
     return summary(folder)
+
+
+def _cannot_use(run_id: str, setup: ModelSetup) -> str | None:
+    """Why the model from this run cannot be run with this setup, if it cannot."""
+    source = root() / run_id
+    if source.parent != root() or not (source / "run.json").is_file():
+        return "The training this needs was not found."
+    if not (source / "weights.safetensors").is_file() and not _practice():
+        return "The model from that training is no longer on this computer."
+    if _read(source)["setup"]["model"] != setup.model or setup.trains:
+        return "That training was of another model."
+    return None
 
 
 def stop(run_id) -> dict:
@@ -228,6 +251,25 @@ def follow(run_id: str, sections, prices: list, days: float = 31) -> None:
         "prices": [known[when] for when in sorted(known)]})
 
 
+def answers(run_id: str) -> str | None:
+    """What the model wrote, as a CSV file, or None if that run has none."""
+    folder = root() / run_id
+    path = folder / "answers.jsonl"
+    if folder.parent != root() or not path.is_file():
+        return None
+    out = io.StringIO()
+    sheet = csv.writer(out)
+    sheet.writerow(["row", "text", "answer"])
+    with path.open(encoding="utf-8") as lines:
+        for line in lines:
+            try:
+                found = json.loads(line)
+            except ValueError:
+                continue  # the last line of a run that is still going
+            sheet.writerow([found["row"] + 1, found["text"], found["answer"]])
+    return out.getvalue()
+
+
 def find(run_id: str) -> dict | None:
     folder = root() / run_id
     return summary(folder) if run_id and (folder / "run.json").is_file() else None
@@ -254,6 +296,11 @@ def _alive(folder: Path) -> bool:
         return True
 
 
+def _main(label: str) -> bool:
+    """Whether a stage is the job itself, and not loading or testing."""
+    return label.startswith(("training", *RUNNING.values()))
+
+
 def _finishes(run: dict, state: dict, now: float) -> float | None:
     """When the run should end, from its own pace so far and its planned
     sections. Before there is a pace, the estimate is used."""
@@ -263,7 +310,7 @@ def _finishes(run: dict, state: dict, now: float) -> float | None:
         part = min(1.0, max(0.0, (progress - done) / stage["share"]))
         done += stage["share"]
         left += (1 - part) * stage["seconds"]
-        if stage["label"].startswith("training"):
+        if _main(stage["label"]):
             expected += part * stage["seconds"]
             taken += used.get(stage["label"], {}).get("seconds", 0.0)
     if progress >= 1:
@@ -325,6 +372,8 @@ def summary(folder: Path) -> dict:
         "seconds_range": run.get("seconds_range"),
         "estimated_tokens": run["tokens"], "tokens": state.get("tokens"),
         "samples": state.get("samples", {}),
+        "results": state.get("results"), "uses": run.get("uses"),
+        "answer_tokens": run["setup"].get("answer_tokens"),
         "estimated_memory_gb": run.get("memory_gb"),
         "memory_gb": state.get("memory_gb"),
         "money": results.money(run, state.get("segments", []),
@@ -373,7 +422,7 @@ def history() -> list[dict]:
         if run["status"] != "finished":
             continue
         training = [stage for stage in run["stages"]
-                    if stage["label"].startswith("training")]
+                    if _main(stage["label"])]
         seconds = (sum(stage["seconds"] or 0 for stage in training)
                    - run["data_seconds"])
         # Each pass trains on what is not held back for testing.
@@ -389,7 +438,7 @@ def history() -> list[dict]:
                 "examples", "passes", "batch_size", "method", "device", "tokens",
                 "memory_gb", "estimated_memory_gb", "test_losses", "money",
                 "seconds_range",
-                "currency", "pauses", "learned_runs")},
+                "currency", "pauses", "learned_runs", "results")},
             "seconds": sum(stage["seconds"] or 0 for stage in run["stages"]),
             "estimated_seconds": sum(stage["estimated_seconds"]
                                      for stage in run["stages"]),

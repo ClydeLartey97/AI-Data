@@ -68,7 +68,7 @@ def test_nothing_else_can_start_while_a_batch_is_going():
     assert batches.find(batch_id)["next_start"] > time.time() + 30
     batches.stop(batch_id)
     found = _until(batch_id, _over)
-    assert found["status"] == "stopped" and "3 of the trainings" in found["message"]
+    assert found["status"] == "stopped" and "3 of the jobs" in found["message"]
 
 
 def test_the_order_can_change_while_it_waits():
@@ -86,7 +86,7 @@ def test_stopping_one_training_stops_the_batch(monkeypatch):
                    and found["items"][2]["run_id"])
     runs.stop(found["items"][2]["run_id"])
     found = _until(batch_id, _over)
-    assert found["status"] == "stopped" and "2 of the trainings" in found["message"]
+    assert found["status"] == "stopped" and "2 of the jobs" in found["message"]
     assert [item["status"] for item in found["items"]] == ["waiting", "waiting", "stopped"]
 
 
@@ -124,3 +124,30 @@ def test_a_training_with_too_little_memory_is_tried_again_then_left(tmp_path, mo
     state = batches._load(folder / "state.json")
     assert state["status"] == "failed"
     assert state["items"][0]["message"] == "too little memory"
+
+
+def _joined():
+    items = _items("train", "use")
+    items[1].update(setup=saved.ModelSetup(
+        "use", "Use", SETUP.model, "inference", answer_tokens=20), after=0)
+    items[1]["estimate"] = {**ESTIMATE, "section_profile": [
+        {"label": "loading", "share": 0.1, "coefficient": 0.5},
+        {"label": "answering", "share": 0.9, "coefficient": 1.0}]}
+    return batches.start("Both", items, [0, 1],
+                         [[{"start": _at(0), "hours": 1.0}]] * 2, [], "GBP", "GB")
+
+
+def test_a_job_uses_the_model_that_the_one_before_it_trained():
+    found = _until(_joined(), _over)
+    assert found["status"] == "finished"
+    first, second = (runs.find(item["run_id"]) for item in found["items"])
+    assert second["uses"] == first["id"] and first["uses"] is None
+    assert second["results"]["examples"] == 20
+
+
+def test_a_job_is_left_out_when_the_training_it_needs_fails(monkeypatch):
+    monkeypatch.setenv("PRACTICE_FAIL", "no good")
+    found = _until(_joined(), _over)
+    assert found["message"].endswith("train, use.")
+    assert found["items"][1]["run_id"] is None
+    assert "did not finish" in found["items"][1]["message"]

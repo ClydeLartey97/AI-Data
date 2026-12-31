@@ -102,7 +102,7 @@ METHODS = {"training": 1.0, "fine_tuning": 1.0, "lora": 4 / 6,
            "inference": None, "evaluation": None}
 METHOD_NAMES = {"training": "training from scratch",
                 "fine_tuning": "full fine-tuning", "lora": "LoRA fine-tuning",
-                "inference": "inference", "evaluation": "evaluation"}
+                "inference": "running it", "evaluation": "testing it"}
 TEST_PART = 2 / 6
 #: What datasets hold and models read, and what one example of each is called.
 READS = {"text": "example", "images": "image", "sound": "clip"}
@@ -118,6 +118,12 @@ MOST_ROUNDS = 20
 #: stage uses against training. ESTIMATED, as in core/sections.py.
 LOADING_SHARE = 0.05
 LOADING_POWER, TESTING_POWER = 0.35, 0.6
+#: Seconds to fetch a small linked dataset before a job that runs a model starts. It
+#: took 1 to 5 for 2 to 8 MB on 31 Dec 2026, and 15 when the connection was slow.
+LINK_SECONDS = 3.0
+#: Examples in a short trial that shows how long a model's answers are. It is offered
+#: before a job of at least so many times as many.
+TRIAL, TRIAL_WORTH = 64, 5
 
 
 @dataclass(frozen=True)
@@ -132,8 +138,12 @@ class ModelSetup:
     precision: str = "bf16"
     #: Accelerators the job uses. None uses every one the device has.
     accelerators: int | None = None
-    #: What the model should learn, in the user's words. Not used in the sums.
+    #: What the model should learn, in the user's words, or for a job that runs the
+    #: model, what it is asked to do with each example.
     goal: str = ""
+    #: The longest answer to each example, for a job that runs the model. None
+    #: counts the examples themselves as what it writes.
+    answer_tokens: int | None = None
     #: "saved" or "example".
     source: str = "saved"
 
@@ -143,22 +153,35 @@ class ModelSetup:
 
     @property
     def description(self) -> str:
-        parts = [models.CATALOGUE[self.model].name, METHOD_NAMES[self.method],
-                 f"{self.passes:,} pass" + ("" if self.passes == 1 else "es")]
+        parts = [models.CATALOGUE[self.model].name, METHOD_NAMES[self.method]]
+        if self.answer_tokens:
+            parts.append(f"answers of up to {self.answer_tokens:,} tokens")
+        if self.trains or self.passes > 1:
+            parts.append(f"{self.passes:,} pass" + ("" if self.passes == 1 else "es"))
         if self.accelerators is not None:
             parts.append(f"{self.accelerators:,} accelerator"
                          + ("" if self.accelerators == 1 else "s"))
         return ", ".join(parts)
 
     def stored(self) -> dict:
-        return {key: getattr(self, key) for key in (
+        kept = {key: getattr(self, key) for key in (
             "id", "name", "model", "method", "passes", "batch_size",
             "sequence_length", "precision", "accelerators", "goal")}
+        return {**kept, **({"answer_tokens": self.answer_tokens}
+                           if self.answer_tokens else {})}
+
+    @property
+    def asked_tokens(self) -> float:
+        """About how long what it is asked to do is, and the marks around a chat."""
+        return CHAT_TOKENS + len(self.goal) / 4.5
 
     def public(self) -> dict:
         return {**self.stored(), "source": self.source,
                 "description": self.description}
 
+
+#: Tokens a chat model's own marks add to each example. Counted on Qwen and TinyLlama.
+CHAT_TOKENS = 12
 
 #: How the trainer makes batches (training/mlx_trainer.py and stream.py): this many
 #: examples from a link are sorted at once, and rows are padded to a multiple of 32.
@@ -268,6 +291,9 @@ EXAMPLE_SETUPS = (
     ModelSetup("example-small", "Music fine-tune", "qwen25-0.5b", "lora",
                passes=3, sequence_length=512,
                goal="Describe a piece of music in words", source="example"),
+    ModelSetup("example-answer", "Answer in one sentence", "qwen25-0.5b", "inference",
+               batch_size=16, sequence_length=1024, goal="Answer this in one sentence.",
+               answer_tokens=64, source="example"),
     ModelSetup("example-1b", "1B model from scratch", "llama32-1b", "training",
                passes=1, batch_size=64, source="example"),
     ModelSetup("example-8b-lora", "8B fine-tune", "llama31-8b", "lora",
@@ -321,6 +347,15 @@ EXAMPLE_DATASETS = (
            "databricks/databricks-dolly-15k", test_share=0.05,
            read=("default", "train", ("instruction", "context", "response")),
            spread=1.03),
+    # Without the answers they come with, for a model to answer itself.
+    _known("gsm8k-asks", "GSM8K, questions only", 7_473, 60, "MIT", "openai/gsm8k",
+           test_share=0.05, read=("main", "train", ("question",)), spread=0.33),
+    _known("dolly-asks", "Dolly 15k, instructions only", 15_011, 124, "CC BY-SA 3.0",
+           "databricks/databricks-dolly-15k", test_share=0.05,
+           read=("default", "train", ("instruction", "context")), spread=1.54),
+    _known("cnn-asks", "CNN and Daily Mail, articles only", 287_113, 874,
+           "Apache 2.0", "abisee/cnn_dailymail",
+           read=("3.0.0", "train", ("article",)), spread=0.52),
     _known("alpaca", "Alpaca instructions", 52_002, 110,
            "CC BY-NC 4.0, not for commercial use", "tatsu-lab/alpaca",
            test_share=0.05, read=("default", "train", ("text",)),
@@ -414,11 +449,11 @@ def _whole(raw: dict, key: str, label: str, default: int,
     return value
 
 
-def _text(raw: dict, key: str, label: str) -> str:
+def _text(raw: dict, key: str, label: str, most: int = 200) -> str:
     value = raw.get(key)
     value = "" if value is None else value
-    if not isinstance(value, str) or len(value) > 200:
-        raise DeviceError(f"{label} must be up to 200 characters")
+    if not isinstance(value, str) or len(value) > most:
+        raise DeviceError(f"{label} must be up to {most:,} characters")
     return value.strip()
 
 
@@ -447,12 +482,18 @@ def parse_setup(raw: dict, setup_id: str) -> ModelSetup:
     used = raw.get("accelerators")
     if used is not None:
         used = _whole(raw, "accelerators", "the number of accelerators", 1)
+    runs = method == "inference"
+    longest = None
+    if runs and raw.get("answer_tokens") is not None:
+        longest = _whole(raw, "answer_tokens", "the longest answer", 1, 100_000)
     return ModelSetup(
         setup_id, name, model, method,
         _whole(raw, "passes", "the number of passes", 1, 10_000),
         _whole(raw, "batch_size", "the batch size", 8, 1_000_000),
         _whole(raw, "sequence_length", "the longest example", 2048, 10_000_000),
-        precision, used, _text(raw, "goal", "what it should learn"))
+        precision, used, _text(raw, "goal", "what it should do" if runs else
+                               "what it should learn", 2000 if runs else 200),
+        longest)
 
 
 def _columns(raw: dict) -> list[str]:
@@ -712,20 +753,21 @@ HOT_AFTER_MINUTES = 10
 UNTESTED_MISS = {"scan": 0.25, "similar": 0.4, None: 0.6}
 
 
-def _miss(device: SavedDevice, basis: str | None, corrected: float) -> tuple[float, int]:
+def _miss(device: SavedDevice, basis: str | None, corrected: float,
+          trains: bool = True) -> tuple[float, int]:
     """How far off the estimated time usually is, as a share, and how many
     finished runs that is from."""
     from training import learned
 
-    def hours(setup: dict, data: dict) -> float:
+    def hours(setup: dict, data: dict, answer: float | None) -> float:
         now = next((item for item in EXAMPLE_DATASETS if item.id == data.get("id")),
                    None)
         if now:  # what is known about the dataset today
             data = {**data, "tokens_each": now.tokens_each, "spread": now.spread}
         return estimate(device, ModelSetup(**setup), Dataset(**data),
-                        learn=False)["runtime_hours"]
+                        learn=False, answer=answer)["runtime_hours"]
 
-    return (learned.usual_miss(device.description, hours, corrected)
+    return (learned.usual_miss(device.description, hours, corrected, trains)
             or (UNTESTED_MISS[basis], 0))
 
 
@@ -735,8 +777,9 @@ def _learned(device: SavedDevice, setup: ModelSetup) -> dict | None:
     Elsewhere only those of the same model do."""
     from training import learned  # it needs nothing from here until now
 
-    def plain(setup: dict, data: dict) -> tuple[float, float]:
-        found = estimate(device, ModelSetup(**setup), Dataset(**data), learn=False)
+    def plain(setup: dict, data: dict, answer: float | None) -> tuple[float, float]:
+        found = estimate(device, ModelSetup(**setup), Dataset(**data), learn=False,
+                         answer=answer)
         return found["runtime_hours"], found["it_power_kw"]
 
     return learned.correction(
@@ -745,11 +788,12 @@ def _learned(device: SavedDevice, setup: ModelSetup) -> dict | None:
 
 
 def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset,
-             learn: bool = True) -> dict:
+             learn: bool = True, answer: float | None = None) -> dict:
     """How long this setup takes on this data and device, the power it draws
     and the stages it goes through. Accelerators the setup leaves free, and
     their share of the CPU, are not counted. Finished runs on the same device
-    correct the time and power, unless `learn` is False."""
+    correct the time and power, unless `learn` is False. `answer` is how long the
+    answers are, in tokens, if that is known."""
     used = _used(device, setup)
     model = models.CATALOGUE[setup.model]
     if model.reads != data.kind:
@@ -777,8 +821,9 @@ def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset,
     maker = makers.training_for(device.chip)
     testing_power = TESTING_POWER
     rule = makers.of(device.chip).examples if pieces else None
-    chip, basis = (known.for_training(device.chip) if setup.trains or rule
-                   else (device.chip, None))
+    chip, basis = known.for_training(device.chip)
+    if not (setup.trains or rule):
+        chip = device.chip
     if pieces and not setup.trains:
         test = tokens * TEST_PART
         work = test
@@ -829,6 +874,8 @@ def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset,
                      context_length=setup.sequence_length), chip)
     hours, power = result.runtime_hours, result.it_power_kw
     runs = None if setup.trains or pieces else makers.of(device.chip).inference
+    # Runs of text say nothing about images or sound.
+    told = setup.trains or setup.method == "evaluation" or setup.answer_tokens
     if runs:
         # Running a model is mostly reading memory, and testing one is arithmetic.
         writes = setup.method == "inference"
@@ -836,19 +883,36 @@ def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset,
             runs, device.chip, setup.model, setup.precision, setup.batch_size,
             *data.rows(setup.sequence_length, setup.batch_size), writes)
         batches = max(1.0, data.examples / setup.batch_size) * setup.passes
+        if setup.answer_tokens:
+            prompt = length + setup.asked_tokens
+            if learn and answer is None:
+                from training import learned  # it needs nothing from here until now
+
+                answer = learned.answer_length(setup, data.id)
+            batches = data.examples * setup.passes
+            seconds, watts, needed = known.answering(
+                runs, device.chip, setup.model, setup.precision, setup.batch_size,
+                prompt, setup.answer_tokens, answer, batches)
+            tokens = batches * (prompt + (answer or setup.answer_tokens))
         hours, power = seconds * batches / used / 3600, watts * used / 1000
-    # Runs of text say nothing about images or sound.
-    learned = _learned(device, setup) if learn and setup.trains and not pieces else None
-    if learned:
-        hours *= learned["time"]
+        if maker and told:  # the model has to be read first, and linked data fetched
+            starting = (maker.load_start + maker.load_per_gb
+                        * models.CATALOGUE[setup.model].weight_gb("bf16")
+                        + (LINK_SECONDS if data.link else 0.0)) / 3600
+            power = (power * (hours + LOADING_POWER * starting)) / (hours + starting)
+            hours += starting
+    corrected = _learned(device, setup) if learn and told and not pieces else None
+    if corrected:
+        hours *= corrected["time"]
         # Never more than the chips draw flat out.
-        power = min(power * learned["power"],
+        power = min(power * corrected["power"],
                     max(power, device.chip.tdp_watts * used / 1000))
     miss, range_runs = 0.0, 0
     if learn and pieces:
         miss = UNTESTED_MISS[basis]
-    elif learn and setup.trains:
-        miss, range_runs = _miss(device, basis, learned["time"] if learned else 1.0)
+    elif learn and (setup.trains or runs and told):
+        miss, range_runs = _miss(device, basis,
+                                 corrected["time"] if corrected else 1.0, setup.trains)
     if setup.trains:
         loading = LOADING_SHARE
         if maker:
@@ -856,6 +920,12 @@ def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset,
             loading = min(loading, (maker.load_start + maker.load_per_gb * weights)
                           / (hours * 3600))
         stages = _stages(rounds, setup.passes, train, test, loading, testing_power)
+    elif runs and told and maker:
+        loading = min(1.0, starting / hours)
+        stages = [{"label": "loading", "share": loading, "coefficient": LOADING_POWER,
+                   "power_profile": "mixed"},
+                  {"label": "answering" if writes else "scoring",
+                   "share": 1 - loading, "coefficient": 1.0}]
     if rule:
         copies, values, spare = (rule.training_memory if setup.trains
                                  else rule.running_memory)
@@ -867,6 +937,11 @@ def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset,
         needed = model.weight_gb(setup.precision) * (1 + SPARE)
     elif setup.trains:
         needed = _memory_gb(setup, length, data.longest(setup.sequence_length), maker)
+    elif runs and setup.answer_tokens:
+        needed = used * known.answering(
+            runs, device.chip, setup.model, setup.precision, setup.batch_size,
+            data.longest(setup.sequence_length) + setup.asked_tokens,
+            setup.answer_tokens)[2]
     elif runs:
         # Each chip holds its own copy of the model and its own batch.
         longest = data.longest(setup.sequence_length)
@@ -892,7 +967,11 @@ def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset,
         summary += f", each cut to {setup.sequence_length:,} tokens"
     elif length < 0.99 * data.tokens_each:
         summary += f", with long ones cut to {setup.sequence_length:,} tokens"
-    if runs:
+    if runs and setup.answer_tokens:
+        summary += (f". Its answers were {answer:,.0f} tokens long last time"
+                    if answer else f". Each answer is taken to be as long as it can, "
+                    f"{setup.answer_tokens:,} tokens")
+    elif runs:
         summary += (", all counted as written by the model" if writes else
                     ", all read by the model")
     return {
@@ -923,7 +1002,9 @@ def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset,
         "basis": basis,
         "may_have_no_fan": bool(_NO_FAN.fullmatch(device.accelerator)
                                 and hours * 60 > HOT_AFTER_MINUTES),
-        "learned": learned,
+        "learned": corrected,
+        "trial": TRIAL if runs and setup.answer_tokens and not answer
+        and data.examples >= TRIAL_WORTH * TRIAL else None,
     }
 
 
@@ -945,7 +1026,8 @@ def changes(device: SavedDevice, devices: list[SavedDevice],
             setup: ModelSetup, setups: list[ModelSetup],
             data: Dataset, datasets: list[Dataset]) -> dict:
     """What the job would take with one part swapped for another that fits,
-    quickest first. Used to suggest a way out when a job cannot run."""
+    quickest first. Used to suggest a way out when a job cannot run, so a job that
+    trains a model is never swapped for one that runs it."""
     def hours(items, current, job) -> list[dict]:
         found = []
         for item in items:
@@ -960,6 +1042,10 @@ def changes(device: SavedDevice, devices: list[SavedDevice],
                               "hours": result["runtime_hours"]})
         return sorted(found, key=lambda row: row["hours"])
 
+    def work(item: ModelSetup) -> str:
+        return "training" if item.trains else item.method
+
+    setups = [item for item in setups if work(item) == work(setup)]
     return {
         "device_id": hours(devices, device, lambda item: (item, setup, data)),
         "setup_id": hours(setups, setup, lambda item: (device, item, data)),

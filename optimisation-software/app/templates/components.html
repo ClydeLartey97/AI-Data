@@ -64,14 +64,16 @@ fieldset{border:0;margin:0 0 16px;padding:0;min-width:0}legend{padding:0;margin-
       <div class="ctl"><label for="mName">Name</label><input id="mName" maxlength="80" autocomplete="off"></div>
       <div class="ctl"><label for="mModel">Model</label><select id="mModel">__MODEL_OPTIONS__</select></div>
       <div class="ctl"><label for="mMethod">Method</label><select id="mMethod"><option value="training">Train from scratch</option><option value="fine_tuning">Full fine-tune</option><option value="lora">LoRA fine-tune</option><option value="inference">Run the model</option><option value="evaluation">Test the model</option></select></div>
-      <div class="ctl"><label for="mPasses">Passes over the data</label><input id="mPasses" type="number" min="1" max="10000" step="1"></div>
+      <div class="ctl" id="mPassesBox"><label for="mPasses">Passes over the data</label><input id="mPasses" type="number" min="1" max="10000" step="1"></div>
       <div class="ctl"><label for="mBatch">Batch size</label><input id="mBatch" type="number" min="1" max="1000000" step="1"></div>
       <div class="ctl" id="mLengthBox"><label for="mLength">Sequence length, tokens</label><input id="mLength" type="number" min="1" max="10000000" step="1"></div>
+      <div class="ctl hide" id="mAnswerBox"><label for="mAnswer">Longest answer, tokens</label><input id="mAnswer" type="number" min="1" max="100000" step="1"></div>
       <div class="ctl"><label for="mPrec">Precision</label><select id="mPrec">__PRECISION_OPTIONS__</select></div>
       <div class="ctl"><label for="mUsed">Accelerators to use</label><input id="mUsed" type="number" min="1" max="100000" step="1" placeholder="All"></div>
-      <div class="ctl"><label for="mGoal">What it should learn</label><input id="mGoal" maxlength="200" autocomplete="off"></div>
+      <div class="ctl" id="mGoalBox"><label for="mGoal" id="mGoalLabel">What it should learn</label><input id="mGoal" maxlength="200" autocomplete="off"></div>
     </div>
-    <p class="note">LoRA trains a small add-on and leaves the model itself alone, so it needs much less memory. Examples longer than the sequence length are cut. What it should learn is for your reference and does not change the figures.</p>
+    <p class="note hide" id="mRunNote"></p>
+    <p class="note" id="mTrainNote">LoRA trains a small add-on and leaves the model itself alone, so it needs much less memory. Examples longer than the sequence length are cut. What it should learn is for your reference and does not change the figures.</p>
     <div class="device-buttons"><button type="submit" class="primary">Save model setup</button><button type="button" id="cancelSetup">Cancel</button></div>
   </form>
   <p class="note" id="setupStatus" role="status"></p>
@@ -169,13 +171,15 @@ function shelf(o){
 (function(){
   /* Models of images and sound set the length themselves, and LoRA is only for text. */
   function reads(){var group=el("mModel").selectedOptions[0].parentNode.label,text=group!=="Images"&&group!=="Sound",method=el("mMethod");
-    el("mLengthBox").classList.toggle("hide",!text);method.querySelector("[value=lora]").disabled=!text;if(!text&&method.value==="lora")method.value="fine_tuning"}
-  el("mModel").addEventListener("change",reads);
+    el("mLengthBox").classList.toggle("hide",!text);method.querySelector("[value=lora]").disabled=!text;if(!text&&method.value==="lora")method.value="fine_tuning";
+    var runs=method.value==="inference",uses=runs||method.value==="evaluation";el("mPassesBox").classList.toggle("hide",uses);el("mAnswerBox").classList.toggle("hide",!runs||!text);el("mGoalLabel").textContent=runs?"What to do with each example":"What it should learn";el("mGoal").maxLength=runs?2000:200;el("mGoalBox").style.gridColumn=runs?"1/-1":"";
+    el("mTrainNote").classList.toggle("hide",uses);el("mRunNote").classList.toggle("hide",!uses);el("mRunNote").textContent=runs?"The model writes one answer to each example, and you can download them all when it ends. What to do is put in front of each example, such as “Summarise this in one sentence.” A token is about three quarters of a word. The batch size is how many answers it writes at once: more is quicker and needs more memory. 4-bit and 8-bit precision are quicker, and the answers can be a little worse.":"The model reads every example and is scored on how well it predicts each next word. Nothing is written or learned."}
+  el("mModel").addEventListener("change",reads);el("mMethod").addEventListener("change",reads);
   shelf({form:"setupForm",status:"setupStatus",list:"setupList",title:"setupFormTitle",add:"newSetup",cancel:"cancelSetup",path:"/api/v1/model-setups",many:"setups",one:"setup",noun:"model setup",
     fill:function(m){el("mName").value=m&&m.source!=="example"?m.name:"";el("mModel").value=m?m.model:"llama31-8b";el("mMethod").value=m?m.method:"lora";
       el("mPasses").value=m?m.passes:1;el("mBatch").value=m?m.batch_size:8;el("mLength").value=m?m.sequence_length:2048;el("mPrec").value=m?m.precision:"bf16";
-      el("mUsed").value=m&&m.accelerators||"";el("mGoal").value=m?m.goal:"";reads()},
-    read:function(){return{name:el("mName").value,model:el("mModel").value,method:el("mMethod").value,passes:Number(el("mPasses").value),batch_size:Number(el("mBatch").value),
+      el("mUsed").value=m&&m.accelerators||"";el("mGoal").value=m?m.goal:"";el("mAnswer").value=m&&m.answer_tokens||128;reads()},
+    read:function(){return{name:el("mName").value,model:el("mModel").value,method:el("mMethod").value,answer_tokens:el("mAnswerBox").classList.contains("hide")?null:Number(el("mAnswer").value),passes:el("mPassesBox").classList.contains("hide")?1:Number(el("mPasses").value),batch_size:Number(el("mBatch").value),
       sequence_length:Number(el("mLength").value),precision:el("mPrec").value,accelerators:el("mUsed").value===""?null:Number(el("mUsed").value),goal:el("mGoal").value}}});
 })();
 (function(){

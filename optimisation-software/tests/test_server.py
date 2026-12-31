@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 import urllib.error
@@ -219,6 +220,21 @@ def test_a_schedule_is_only_saved_when_asked(local_server):
     assert "decision_id" not in unsaved
     _, listed = _json(f"{local_server}/api/v1/decisions")
     assert listed["decisions"] == []
+
+
+def test_a_page_with_old_prices_can_get_new_ones_and_ask_again(local_server):
+    """The page looks for these words in the refusal, and for the prices in the page."""
+    url = f"{local_server}/api/v1/portfolio?market=GB&location=london"
+    late = _small_schedule()
+    late["facility"]["pue_profile"] = [1.2]
+    with pytest.raises(urllib.error.HTTPError) as refused:
+        urllib.request.urlopen(_post(url, late), timeout=30)
+    said = refused.value.read().decode("utf-8")
+    page = urllib.request.urlopen(local_server, timeout=30).read().decode("utf-8")
+    assert "must contain exactly" in said and "/must contain exactly/.test" in page
+    found = re.search(r"GRID_TIMESTAMPS=(\[.*?\]),GRID_PRICES=(\[.*?\]),CURRENCY", page)
+    times, prices = map(json.loads, found.groups())
+    assert len(times) == len(prices) > 1
 
 
 def test_a_saved_schedule_appears_in_history_as_one_record(local_server):

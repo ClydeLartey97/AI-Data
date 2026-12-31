@@ -323,7 +323,7 @@ def test_reasons_a_job_cannot_run_here(monkeypatch):
     assert runs.problem(MAC, SETUP, DATA) is None
     assert "this computer" in runs.problem(saved.EXAMPLE, SETUP, DATA)
     assert "not fit" in runs.problem(MAC, SETUP, DATA, fits=False)
-    assert "fine-tuning" in runs.problem(MAC, replace(SETUP, method="training"), DATA)
+    assert "from scratch" in runs.problem(MAC, replace(SETUP, method="training"), DATA)
     assert "Qwen2.5 0.5B" in runs.problem(MAC, replace(SETUP, model="llama31-8b"), DATA)
     assert "MusicCaps" in runs.problem(MAC, SETUP, replace(DATA, id="saved-1"))
     linked = replace(DATA, id="saved-1", link=LINK)

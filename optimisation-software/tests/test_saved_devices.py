@@ -128,7 +128,7 @@ def test_pairings_agree_with_the_estimate():
     devices, setups = saved.available(), saved.available_setups()
     by_name = {setup.name: setup for setup in setups}
     fits = saved.pairings(mac, devices, by_name["Run"], setups, _data())
-    assert fits == {"setups": ["example-small"], "devices": ["example"]}
+    assert fits == {"setups": ["example-small", "example-answer"], "devices": ["example"]}
     small = by_name["Music fine-tune"]
     assert saved.pairings(mac, devices, small, setups, _data())["devices"] == [
         mac.id, "example"]

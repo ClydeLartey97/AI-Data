@@ -48,6 +48,8 @@ SAME_PRICE = 1.0
 COUNT_LASTS = timedelta(minutes=10)
 #: What a training job names, and how long it takes to carry on after a pause.
 TRAINING = {"device_id", "setup_id", "dataset_id", "most_examples", "pue"}
+#: One of several can also use the model that an earlier one trains.
+ONE_OF_SEVERAL = TRAINING | {"after"}
 RELOAD_MINUTES = 1
 #: What a request for several training jobs has.
 SEVERAL = {"jobs", "pue", "keep_order"}
@@ -202,11 +204,11 @@ def _trained(given: object, picked) -> tuple[dict, tuple, dict]:
     """The training job a request names: what to keep, the saved device, setup
     and data, and the estimate for them."""
     if picked is None or not isinstance(given, dict):
-        raise ValueError("the training job could not be read")
+        raise ValueError("the job could not be read")
     if "jobs" in given:
         return _several(given, picked)
     if set(given) - TRAINING:
-        raise ValueError("the training job could not be read")
+        raise ValueError("the job could not be read")
     pue = given.get("pue", 1.0)
     if isinstance(pue, bool) or not isinstance(pue, (int, float)) or not 1 <= pue <= 5:
         raise ValueError("pue must be from 1 to 5")
@@ -221,14 +223,20 @@ def _several(given: dict, picked) -> tuple[dict, list, dict]:
     """The same for several training jobs, with one estimate for all the work."""
     wanted = given["jobs"]
     if set(given) - SEVERAL or not isinstance(wanted, list) or not all(
-            isinstance(item, dict) and not set(item) - TRAINING for item in wanted):
-        raise ValueError("the training jobs could not be read")
+            isinstance(item, dict) and not set(item) - ONE_OF_SEVERAL for item in wanted):
+        raise ValueError("the jobs could not be read")
     if not 2 <= len(wanted) <= batch.MOST_JOBS:
-        raise ValueError(f"pick from 2 to {batch.MOST_JOBS} training jobs")
+        raise ValueError(f"pick from 2 to {batch.MOST_JOBS} jobs")
     keep = given.get("keep_order", False)
     if not isinstance(keep, bool):
         raise ValueError("keep_order must be true or false")
-    rows = [_trained({**item, "pue": given.get("pue", 1.0)}, picked) for item in wanted]
+    rows = [_trained({**{key: item[key] for key in TRAINING & set(item)},
+                      "pue": given.get("pue", 1.0)}, picked) for item in wanted]
+    for at, item in enumerate(wanted):
+        if (source := item.get("after")) is not None:
+            _joined(source, at, rows)
+            rows[at][0].update(after=source, what=f"{rows[at][0]['what']}, with the "
+                               f"model from job {source + 1}")
     pue = rows[0][0]["pue"]
     hours = [row[2]["runtime_hours"] for row in rows]
     jobs = [{**kept, "hours": each, "kw": estimate["it_power_kw"] * pue}
@@ -242,6 +250,19 @@ def _several(given: dict, picked) -> tuple[dict, list, dict]:
         "runtime_high_hours": sum(row[2]["runtime_high_hours"] for row in rows),
         "it_power_kw": sum(row[2]["it_power_kw"] * each
                            for row, each in zip(rows, hours)) / sum(hours)})
+
+
+def _joined(source, at: int, rows: list) -> None:
+    """Check that job `at` can use the model job `source` trains."""
+    if isinstance(source, bool) or not isinstance(source, int) or not 0 <= source < at:
+        raise ValueError(f"job {at + 1} can only use a model from a job above it")
+    trains, uses = rows[source][1][1], rows[at][1][1]
+    if not trains.trains or uses.trains:
+        raise ValueError(f"job {at + 1} has to run or test a model, and job "
+                         f"{source + 1} has to train it")
+    if trains.model != uses.model:
+        raise ValueError(f"job {at + 1} uses the model from job {source + 1}, so both "
+                         "need the same model in their setups")
 
 
 def _parts(job: rules.LongJob) -> list[batch.Part]:
@@ -259,8 +280,10 @@ def _arrange(job: rules.LongJob, started: list[int]) -> None:
     left = [number for number in range(len(parts)) if number not in started]
     if not job.training["keep_order"]:
         begin = sum(parts[number].hours for number in started)
+        after = {left.index(number): left.index(source) for number in left
+                 if (source := job.training["jobs"][number].get("after")) in left}
         found = batch.cheapest_order([parts[number] for number in left], line, begin,
-                                     job.restart_hours)
+                                     job.restart_hours, after)
         left = [left[at] for at in found]
     job.training["order"] = [*started, *left]
     power, begin = np.zeros(job.slots), 0.0
@@ -396,15 +419,15 @@ def _prices(job: rules.LongJob, month) -> list[list]:
 def _start(job: rules.LongJob, month, published: dict, picked) -> None:
     """Start the training job on this computer, following its plan."""
     if not job.training:
-        raise ValueError("this plan is not for a training job on this computer")
+        raise ValueError("this plan is not for a job on this computer")
     going = _run(job)
     if going and going["status"] in training_runs.ACTIVE:
-        raise ValueError("This training has already started.")
+        raise ValueError("This job has already started.")
     if several(job):
         if going:
             raise ValueError("This batch is over. Send what is left as a new one.")
         asked = {"pue": job.training["pue"], "keep_order": job.training["keep_order"],
-                 "jobs": [{key: row[key] for key in TRAINING & set(row)}
+                 "jobs": [{key: row[key] for key in ONE_OF_SEVERAL & set(row)}
                           for row in job.training["jobs"]]}
     else:
         asked = {key: job.training[key] for key in TRAINING & set(job.training)}
@@ -419,7 +442,7 @@ def _start(job: rules.LongJob, month, published: dict, picked) -> None:
         _arrange(job, [])
         job.run_id = batches.start(job.name, [
             {"device": device, "setup": setup, "data": data, "estimate": each,
-             "what": row["what"], "pue": kept["pue"]}
+             "what": row["what"], "pue": kept["pue"], "after": row.get("after")}
             for ((device, setup, data), each), row in zip(found, kept["jobs"])],
             job.training["order"], _shares(job), _prices(job, month), "GBP", "GB")
         return
@@ -543,7 +566,7 @@ def post(path: str, given: object, picked=None) -> dict:
                 _start(job, month, published, picked)
             elif action == "end":
                 if not job.run_id:
-                    raise ValueError("this training has not started")
+                    raise ValueError("this job has not started")
                 (batches if several(job) else training_runs).stop(job.run_id)
             _write(kept, job)
     return {"ok": True}
@@ -597,7 +620,7 @@ def _follow_run(job: rules.LongJob, left: dict[str, float]) -> bool:
     if run["status"] == "failed" and several(job):
         tell(job.name, run["message"])
     elif run["status"] == "failed":
-        tell(job.name, f"The training stopped at {run['progress']:.0%}. "
+        tell(job.name, f"The job stopped at {run['progress']:.0%}. "
              f"{run['message']} Open Long jobs to start it again.")
     return False
 

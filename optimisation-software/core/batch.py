@@ -77,9 +77,11 @@ def order_cost(parts: list[Part], order, line: Timeline, begin: float = 0.0,
 
 
 def cheapest_order(parts: list[Part], line: Timeline, begin: float = 0.0,
-                   reload_hours: float = 0.0) -> list[int]:
+                   reload_hours: float = 0.0, after: dict[int, int] | None = None
+                   ) -> list[int]:
     """The order that costs least. Jobs keep the order they were given in unless
-    another costs less."""
+    another costs less. `after` names the job that has to come before another, which
+    has to come first in the order given too."""
     count = len(parts)
     if count > MOST_JOBS:
         raise ValueError(f"up to {MOST_JOBS} jobs can be put in order")
@@ -87,6 +89,7 @@ def cheapest_order(parts: list[Part], line: Timeline, begin: float = 0.0,
     if count < 2:
         return given
     best, came = {0: 0.0}, {}
+    needs = [1 << after[number] if after and number in after else 0 for number in given]
     hours = [begin] * (1 << count)
     for group in range(1, 1 << count):
         first = (group & -group).bit_length() - 1
@@ -96,10 +99,13 @@ def cheapest_order(parts: list[Part], line: Timeline, begin: float = 0.0,
             if not group >> last & 1:
                 continue
             before = group & ~(1 << last)
+            if needs[last] & ~before or before not in best:
+                continue
             cost = best[before] + line.cost(parts[last], hours[before], reload_hours)
             if lowest is None or cost <= lowest[0]:
                 lowest = cost, last
-        best[group], came[group] = lowest
+        if lowest:  # none, if a job in it needs one that is not
+            best[group], came[group] = lowest
     order, group = [], (1 << count) - 1
     while group:
         order.append(came[group])

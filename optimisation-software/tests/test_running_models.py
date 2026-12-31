@@ -1,0 +1,334 @@
+"""Jobs that run a trained model over a dataset, or test it on one."""
+from __future__ import annotations
+
+import csv
+import io
+import json
+from dataclasses import replace
+
+import pytest
+
+from hardware import saved
+from tests.practice_trainer import Trainer
+from tests.test_training_runs import MAC, Clock, Meter
+from training import learned, mlx_answers, runs
+from training.worker import Worker
+
+DATA = next(item for item in saved.EXAMPLE_DATASETS if item.id == "example-gsm8k")
+WRITE = saved.ModelSetup("saved-1", "Solve", "qwen25-0.5b", "inference", batch_size=2,
+                         sequence_length=512, goal="Solve this.", answer_tokens=100)
+READ = replace(WRITE, method="evaluation", answer_tokens=None, goal="")
+
+
+@pytest.fixture(autouse=True)
+def _own_folders(tmp_path, monkeypatch):
+    monkeypatch.setenv("TRAINING_RUNS", str(tmp_path / "runs"))
+    monkeypatch.setenv("TRAINING_FILES", str(tmp_path / "files"))
+    monkeypatch.setenv("TRAINING_TRAINER", "tests.practice_trainer:Trainer")
+
+
+# ---- starting one
+
+def test_a_job_that_runs_or_tests_a_model_can_be_started_here():
+    assert runs.problem(MAC, WRITE, DATA) is None
+    assert runs.problem(MAC, READ, DATA) is None
+
+
+@pytest.mark.parametrize("setup, said", [
+    (replace(WRITE, answer_tokens=None), "how long an answer can be"),
+    (replace(WRITE, passes=2), "one pass"),
+    (replace(READ, passes=3), "one pass"),
+    (replace(WRITE, model="llama31-8b"), "cannot be run from here yet"),
+    (replace(WRITE, method="training", answer_tokens=None), "from scratch cannot"),
+])
+def test_what_cannot_be_started_is_explained(setup, said):
+    assert said in runs.problem(MAC, setup, DATA)
+
+
+def test_a_setup_keeps_its_longest_answer_only_when_it_writes():
+    raw = {**WRITE.stored(), "answer_tokens": 64}
+    kept = saved.parse_setup(raw, "saved-2")
+    assert kept.answer_tokens == 64
+    assert saved.ModelSetup(**kept.stored()).answer_tokens == 64
+    assert "answer_tokens" not in saved.parse_setup(
+        {**raw, "method": "lora"}, "saved-2").stored()
+    for wrong in (0, -1, 1.5, "ten", True, 10**9):
+        with pytest.raises(saved.DeviceError, match="longest answer"):
+            saved.parse_setup({**raw, "answer_tokens": wrong}, "saved-2")
+    long = "Do this. " * 150
+    assert saved.parse_setup({**raw, "goal": long}, "saved-2").goal == long.strip()
+    with pytest.raises(saved.DeviceError, match="200 characters"):
+        saved.parse_setup({**raw, "method": "lora", "goal": long}, "saved-2")
+
+
+# ---- how long it should take
+
+def _hours(**changes):
+    return saved.estimate(MAC, replace(WRITE, **changes), DATA)["runtime_hours"]
+
+
+def test_longer_answers_take_longer_and_more_at_once_is_quicker():
+    assert 1.5 < _hours(answer_tokens=200) / _hours() < 2.5
+    assert _hours(batch_size=16) < _hours() / 3
+    assert _hours(precision="int4") < _hours() / 1.5
+
+
+def test_the_estimate_has_the_stages_the_run_reports():
+    for setup, main in ((WRITE, "answering"), (READ, "scoring")):
+        found = saved.estimate(MAC, setup, DATA)
+        assert [row["label"] for row in found["section_profile"]] == ["loading", main]
+        assert sum(row["share"] for row in found["section_profile"]) == pytest.approx(1)
+        assert found["runtime_low_hours"] < found["runtime_hours"] < found[
+            "runtime_high_hours"]
+
+
+def _finished(tmp_path, name, setup, written, cut=0, finished=1.0, data=DATA, examples=100,
+              seconds=600.0):
+    folder = tmp_path / "runs" / name
+    folder.mkdir(parents=True)
+    estimate = saved.estimate(MAC, setup, replace(data, examples=examples), learn=False)
+    (folder / "run.json").write_text(json.dumps({
+        "setup": setup.stored(), "data": replace(data, examples=examples).stored(),
+        "device": MAC.description, "trainer": learned.TRAINER,
+        "stages": runs._stages(estimate)}))
+    (folder / "state.json").write_text(json.dumps({
+        "status": "finished", "finished": finished,
+        "stages": {"answering": {"seconds": seconds, "joules": 10 * seconds}},
+        "tokens": 0, "results": {"examples": examples, "read": 200 * examples,
+                                 "written": written * examples, "cut": cut}}))
+
+
+def test_the_length_of_the_last_answers_is_used_for_the_same_job(tmp_path):
+    full = _hours()
+    _finished(tmp_path, "one", WRITE, 40)
+    assert learned.answer_length(WRITE, DATA.id) == 40
+    assert _hours() < 0.6 * full
+    assert "40 tokens long last time" in saved.estimate(MAC, WRITE, DATA)["summary"]
+    # Another task, model or dataset may be answered at any length.
+    assert learned.answer_length(replace(WRITE, goal="Explain."), DATA.id) is None
+    assert learned.answer_length(replace(WRITE, model="qwen3-0.6b"), DATA.id) is None
+    assert learned.answer_length(WRITE, "example-dolly") is None
+    assert learned.answer_length(replace(WRITE, answer_tokens=30), DATA.id) == 30
+
+
+def test_a_short_trial_is_offered_until_the_length_of_the_answers_is_known(tmp_path):
+    offered = lambda setup=WRITE, data=DATA: saved.estimate(MAC, setup, data)["trial"]
+    assert offered() == saved.TRIAL
+    assert offered(data=replace(DATA, examples=saved.TRIAL)) is None
+    assert offered(READ) is None  # a test writes no answers
+    _finished(tmp_path, "trial", WRITE, 40, examples=saved.TRIAL)
+    assert offered() is None
+    # A later trial does not count for more than a run over all the data.
+    _finished(tmp_path, "all", WRITE, 35, examples=5000, finished=2.0)
+    _finished(tmp_path, "again", WRITE, 50, examples=saved.TRIAL, finished=3.0)
+    assert learned.answer_length(WRITE, DATA.id) == 35
+
+
+def test_answers_cut_short_say_nothing_about_a_longer_limit(tmp_path):
+    _finished(tmp_path, "one", WRITE, 95, cut=80)
+    assert learned.answer_length(WRITE, DATA.id) == 95
+    assert learned.answer_length(replace(WRITE, answer_tokens=400), DATA.id) is None
+
+
+def test_finished_jobs_correct_the_next_one_but_not_training(tmp_path):
+    train = next(item for item in saved.EXAMPLE_SETUPS if item.id == "example-small")
+    before = saved.estimate(MAC, train, DATA)["runtime_hours"]
+    plain = saved.estimate(MAC, replace(WRITE, answer_tokens=40),
+                           replace(DATA, examples=100), learn=False)["runtime_hours"]
+    # Prompts of 200 tokens are close to the 188 of the dataset and what is asked.
+    for at in range(3):
+        _finished(tmp_path, f"run-{at}", WRITE, 40, finished=at,
+                  seconds=max(61.0, 1.5 * plain * 3600))
+    told = saved.estimate(MAC, WRITE, DATA)
+    assert told["learned"]["runs"] == 3 and told["learned"]["time"] > 1.2
+    assert saved.estimate(MAC, train, DATA)["runtime_hours"] == before
+
+
+# ---- following the plan
+
+def _worker(tmp_path, sections, setup=WRITE):
+    clock, folder = Clock(), tmp_path / "runs" / "one"
+    folder.mkdir(parents=True)
+    estimate = saved.estimate(MAC, setup, DATA)
+    runs._write(folder / "run.json", {
+        "id": "one", "job_id": "solve", "created": clock.now, "setup": setup.stored(),
+        "data": DATA.stored(), "device": "M5", "sections": sections,
+        "stages": runs._stages(estimate), "tokens": estimate["tokens"],
+        "prices": [[999_000, 100.0]], "currency": "GBP", "pue": 1.0})
+
+    class Timed(Trainer):
+        def step(self):
+            clock.now += 1
+            return super().step()
+
+    return Worker(folder, Timed(None, None), Meter(clock), clock, clock, clock.sleep), folder
+
+
+def test_every_answer_is_written_once_through_a_pause(tmp_path):
+    worker, folder = _worker(tmp_path, [{"start": 1_000_000.0, "until": 0.5},
+                                        {"start": 1_004_000.0, "until": 1.0}])
+    worker.work()
+    events = worker.trainer.events
+    assert [row[1] for row in events if row[0] == "answer"] == list(range(1, 21))
+    assert events.index("unload") < events.index("resume")
+    assert events[-1] == "finish"
+    found = runs.summary(folder)
+    assert found["status"] == "finished" and found["pauses"] == 1
+    assert found["results"]["examples"] == 20 and found["goal"] == "Solve this."
+    row, = runs.history()
+    assert row["results"]["written"] == 200 and row["training_tokens_per_second"] > 0
+
+
+def test_it_does_not_try_the_model_before_and_after(tmp_path):
+    worker, folder = _worker(tmp_path, [{"start": 1_000_000.0, "until": 1.0}], READ)
+    worker.work()
+    found = runs.summary(folder)
+    assert found["samples"] == {} and found["test_losses"] == []
+    assert [stage["label"] for stage in found["stages"]] == ["loading", "scoring"]
+
+
+# ---- writing the answers
+
+class Words:
+    """A tokenizer whose tokens are letters."""
+
+    def encode(self, text):
+        return [ord(letter) for letter in text]
+
+    def decode(self, tokens, skip_special_tokens=False):
+        return "".join(map(chr, tokens))
+
+
+class Echo:
+    """Writes back the first letters of each example, one a step."""
+
+    def __init__(self, length):
+        self.length, self.going, self.count = length, {}, 0
+
+    def insert(self, prompts):
+        self.count += 1
+        self.going[self.count] = [prompts[0], 0]
+        return [self.count]
+
+    def next_generated(self):
+        found = []
+        for uid, row in list(self.going.items()):
+            prompt, at = row
+            row[1] += 1
+            ends = at == len(prompt) - 1
+            over = at == self.length - 1
+            found.append(type("Reply", (), {
+                "uid": uid, "token": prompt[at],
+                "finish_reason": "stop" if ends else "length" if over else None}))
+            if ends or over:
+                del self.going[uid]
+        return found
+
+    def close(self):
+        pass
+
+
+@pytest.fixture
+def answerer(tmp_path, monkeypatch):
+    texts = ["seven", "at", "", "a longer one", "four", "nine lives", "x"]
+    monkeypatch.setitem(mlx_answers.files.EXAMPLES, "example-music",
+                        lambda: [(text, " the answer") for text in texts])
+
+    class Practice(mlx_answers.Answerer):
+        def _load_model(self):
+            self.model, self.tokenizer = "model", Words()
+            self._breaks, self._chats = {}, False
+            self.mx = type("Library", (), {"clear_cache": staticmethod(lambda: None)})
+
+        def _writer(self, size):
+            assert self.model
+            return Echo(self.setup["answer_tokens"])
+
+    setup = {**WRITE.stored(), "goal": "", "answer_tokens": 6}
+    made = Practice({"setup": setup, "data": {"id": "example-music", "examples": 7}},
+                    tmp_path)
+    made.texts = texts
+    return made
+
+
+def _kept(folder):
+    return [json.loads(line) for line in
+            (folder / "answers.jsonl").read_text(encoding="utf-8").splitlines()]
+
+
+@pytest.mark.parametrize("pause_after", [None, 1, 4, 9])
+def test_each_example_is_answered_once_in_order(answerer, tmp_path, pause_after):
+    answerer.load()
+    shares = []
+    while not shares or shares[-1] < 1:
+        shares.append(answerer.step())
+        if len(shares) == pause_after:
+            answerer.save()
+            answerer.unload()
+            answerer.resume()
+        assert len(shares) < 200
+    answerer.finish()
+    rows = _kept(tmp_path)
+    assert [row["row"] for row in rows] == list(range(7))
+    assert [row["text"] for row in rows] == answerer.texts
+    # The last letter is the end mark, and nothing is longer than allowed.
+    assert [row["answer"] for row in rows] == [
+        "seve", "a", "", "a long", "fou", "nine l", ""]
+    assert answerer.results()["cut"] == 2 and answerer.results()["examples"] == 7
+
+
+def test_only_the_question_is_shown_not_its_known_answer(answerer):
+    answerer.load()
+    assert "the answer" not in "".join(text for _, text in answerer._rows.block(0))
+
+
+def test_a_model_that_cannot_chat_stops_at_an_empty_line(answerer):
+    answerer.load()
+    blank = ord("|")  # stands for a token that ends a sentence and a paragraph
+    answerer._breaks = {blank: "!\n\n"}
+    begun = answerer._begun[1] = [0, "seven", [ord("a")], [1]]
+    reply = type("Reply", (), {"uid": 1, "token": blank, "finish_reason": "stop"})
+    answerer._batches = type("Batch", (), {"next_generated": lambda self: [reply]})()
+    answerer.setup["batch_size"] = 1
+    answerer._write()
+    assert begun[2] == [ord("a"), blank]  # what came before the empty line is kept
+
+
+def test_what_to_do_goes_before_each_example_and_long_ones_are_cut(answerer):
+    answerer.load()
+    answerer.setup.update(goal="Shorten this.", sequence_length=5)
+    assert Words().decode(answerer._prompt("abcdefgh")) == (
+        "Shorten this.\n\nabcde\n\nAnswer:")
+
+
+def test_part_of_a_dataset_is_taken_from_all_through_it(monkeypatch):
+    monkeypatch.setitem(mlx_answers.files.EXAMPLES, "example-music",
+                        lambda: [(str(at), "") for at in range(1000)])
+    rows = mlx_answers.Rows({"id": "example-music", "examples": 250})
+    found = [row for at in range(4) for row in rows.block(at)]
+    assert len(found) == len(set(found)) == 250
+    assert found[0] == (0, "0") and found[-1][0] > 800
+    assert all(str(number) == text for number, text in found)
+
+
+def test_stopping_before_it_begins_is_not_an_error(answerer):
+    answerer.finish()
+
+
+# ---- getting them out
+
+def test_the_answers_come_as_a_spreadsheet(tmp_path):
+    folder = tmp_path / "runs" / "one"
+    folder.mkdir(parents=True)
+    (folder / "answers.jsonl").write_text(
+        json.dumps({"row": 0, "text": 'Say "hi", £5', "answer": "Hi\nthere"})
+        + '\n{"row": 1, "te', encoding="utf-8")
+    assert list(csv.reader(io.StringIO(runs.answers("one")))) == [
+        ["row", "text", "answer"], ["1", 'Say "hi", £5', "Hi\nthere"]]
+    assert runs.answers("two") is None and runs.answers("../one") is None
+
+
+def test_testing_in_parts_needs_less_memory_than_scoring_every_word_at_once():
+    small = saved.estimate(MAC, READ, DATA)["memory_required_gb"]
+    large = saved.estimate(MAC, replace(READ, batch_size=16), DATA)["memory_required_gb"]
+    assert large == pytest.approx(small, rel=0.05) and small < 5

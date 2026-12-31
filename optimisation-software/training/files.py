@@ -60,7 +60,7 @@ MODELS = {
         ),
     },
     "qwen3-0.6b": {
-        "name": "Qwen3 0.6B", "licence": "Apache 2.0",
+        "name": "Qwen3 0.6B", "licence": "Apache 2.0", "chat": True,
         "folder": "qwen3-0.6b",
         "url": f"{_SITE}/Qwen/Qwen3-0.6B/resolve/"
                "c1899de289a04d12100db370d81485cdf75e47ca/",
@@ -80,7 +80,7 @@ MODELS = {
         ),
     },
     "tinyllama-1.1b": {
-        "name": "TinyLlama 1.1B Chat", "licence": "Apache 2.0",
+        "name": "TinyLlama 1.1B Chat", "licence": "Apache 2.0", "chat": True,
         "folder": "tinyllama-1.1b",
         "url": f"{_SITE}/TinyLlama/TinyLlama-1.1B-Chat-v1.0/resolve/"
                "fe8a4ea1ffedaf415f4da2f062534de366a451e6/",
@@ -163,7 +163,7 @@ MODELS = {
         ),
     },
     "qwen3-1.7b": {
-        "name": "Qwen3 1.7B", "licence": "Apache 2.0",
+        "name": "Qwen3 1.7B", "licence": "Apache 2.0", "chat": True,
         "folder": "qwen3-1.7b",
         "url": f"{_SITE}/Qwen/Qwen3-1.7B/resolve/"
                "70d244cc86ccca08cf5af4e1e306ecf908b1ad5e/",

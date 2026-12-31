@@ -137,6 +137,23 @@ class Inference:
     word_memory: float
     #: Models kept in 8 or 4 bits also store this many bytes for each parameter.
     small_format: float
+    #: Answering a dataset, against the figures above: writing, reading a prompt, and
+    #: copying the text of every answer under way once for each one that ends, all as
+    #: multiples of the time alone. Then seconds for each example and layer, and the
+    #: tokens' worth of time a place stays empty before the next answer starts in it.
+    answers_writing: float = 1.0
+    answers_reading: float = 1.0
+    answers_copying: float = 0.0
+    answers_layer: float = 0.0
+    answers_starting: float = 0.0
+    #: GB over the weights: a fixed part, and times the size of the longest text.
+    answers_memory: float = 0.5
+    answers_history: float = 1.0
+    #: Power while writing and reading, against the figures above, and while copying,
+    #: as a share of the most the chip draws.
+    answers_power: tuple[float, float, float] = (1.0, 1.0, 0.5)
+    #: Tokens scored together when a model is tested, which limits the memory.
+    scored_at_once: int | None = None
 
 
 @dataclass(frozen=True)
@@ -147,6 +164,8 @@ class Maker:
     examples: Examples | None = None
     #: Where the code is, as "module:name". None until it is written.
     trainer: str | None = None
+    #: Runs a trained model over a dataset, or tests it on one.
+    runner: str | None = None
     scan: str | None = None
     meter: str | None = None
     #: What the meter reads, in the app's words.
@@ -205,7 +224,16 @@ MAKERS = {maker.name: maker for maker in (
                             writing_power=(0.047, 0.87, 1.41, 0.35),
                             reading_power=(0.88, 0.41, 0.69),
                             spare_memory=0.12, history_memory=1.6,
-                            word_memory=14, small_format=0.0625),
+                            word_memory=14, small_format=0.0625,
+                            # From 48 short jobs of eight models on 31 Dec 2026. The
+                            # time was 6% out on average, and 9% with each model left
+                            # out in turn. Power was 17% out and memory 12%.
+                            answers_writing=0.96, answers_reading=1.0,
+                            answers_copying=2.1, answers_layer=0.00027,
+                            answers_starting=10.0,
+                            answers_memory=0.57, answers_history=1.44,
+                            answers_power=(1.08, 1.22, 0.34),
+                            scored_at_once=1024),
         # From 59 sizes of transformer from 0.9 to 87 million parameters on one M5 on
         # 31 Dec 2026, on 64 to 1,500 pieces of made-up data. With each width left out
         # in turn, training was 5% out on average and 15% at worst, and running 7%
@@ -218,7 +246,8 @@ MAKERS = {maker.name: maker for maker in (
                          batch_tokens=494, power=1.54, batch_power=1.90),
             training_memory=(3.67, 42.6, 0.31),
             running_memory=(1.09, 11.5, 0.02)),
-        trainer="training.mlx_trainer:Trainer", scan="hardware.quick_scan:scan",
+        trainer="training.mlx_trainer:Trainer",
+        runner="training.mlx_answers:Answerer", scan="hardware.quick_scan:scan",
         meter="hardware.mac_power:EnergyMeter",
         meter_reads="GPU of the whole Mac and CPU of the training program",
         packages=("mlx", "mlx_lm"), install='pip install -e ".[apple]"'),

@@ -458,7 +458,7 @@ def test_you_are_told_when_a_run_fails_but_not_when_you_stop_it(trained, monkeyp
     trained["run"].update(status="failed", message="The Mac restarted.")
     page.check()
     page.check()
-    assert said == [("Mine", "The training stopped at 0%. The Mac restarted. "
+    assert said == [("Mine", "The job stopped at 0%. The Mac restarted. "
                              "Open Long jobs to start it again.")]
     trained["send"]("start", {"id": job["id"]})
     trained["run"].update(status="stopped", message="You stopped it.")
@@ -573,7 +573,7 @@ def test_bad_batches_are_refused(lined_up, training, words):
 
 def test_only_training_jobs_can_be_started(trained):
     job = trained["send"]("save", GIVEN)["job"]
-    with pytest.raises(ValueError, match="not for a training job"):
+    with pytest.raises(ValueError, match="not for a job"):
         trained["send"]("start", {"id": job["id"]})
     for wrong in ({"setup_id": "b", "extra": 1}, "b", {"pue": 9}):
         with pytest.raises(ValueError):
@@ -585,3 +585,32 @@ def test_page_has_every_id_its_script_uses():
     ids = re.findall(r'\sid="([^"]+)"', html)
     assert len(ids) == len(set(ids))
     assert set(re.findall(r'\$\("([\w-]+)"\)', html)) <= set(ids)
+
+
+def _chain(methods=("lora", "inference"), after=0, second="same"):
+    setups = {"small": SimpleNamespace(name="small", model="same", trains=methods[0] == "lora"),
+              "large": SimpleNamespace(name="large", model=second,
+                                       trains=methods[1] == "lora")}
+    given = _several("small", "large")
+    given["training"]["jobs"][1]["after"] = after
+    return page.post("/api/v1/long-jobs/plan", given, lambda training: (
+        SimpleNamespace(name="Mac"), setups[training["setup_id"]],
+        SimpleNamespace(name="data")))["job"]
+
+
+def test_a_job_that_uses_a_trained_model_waits_for_it(lined_up):
+    # Alone, the heavier second job would go first or last, wherever it is cheapest.
+    job = _chain()
+    assert [row["place"] for row in job["jobs"]] == [0, 1]
+    assert job["jobs"][1]["what"].endswith("with the model from job 1")
+    assert job["training"]["jobs"][1]["after"] == 0
+
+
+@pytest.mark.parametrize("change, said", [
+    ({"after": 1}, "above it"), ({"after": True}, "above it"), ({"after": "0"}, "above it"),
+    ({"methods": ("lora", "lora")}, "has to train it"),
+    ({"methods": ("inference", "inference")}, "has to train it"),
+    ({"second": "other"}, "same model")])
+def test_jobs_that_cannot_be_joined_say_why(lined_up, change, said):
+    with pytest.raises(ValueError, match=said):
+        _chain(**change)
