@@ -53,6 +53,10 @@ class Training:
     #: knows, times it to the power 0.9.
     batch_memory: float
     vocabulary_memory: float
+    #: Full fine-tuning, in copies of the model's weights: the most it holds while
+    #: it updates them, and what it holds while it works through a batch.
+    update_copies: float
+    step_copies: float
     #: How long each model tested took against the rest of the rule. A model that
     #: is not here is taken as 1.
     model_time: dict[str, float] = field(default_factory=dict)
@@ -93,6 +97,8 @@ MAKERS = {maker.name: maker for maker in (
                           load_start=1.5, load_per_gb=0.7,
                           batch_tokens=64, length_work=0.0002,
                           batch_memory=0.507, vocabulary_memory=0.0048,
+                          # From 15 short tests of two models on 31 Dec 2026.
+                          update_copies=4.75, step_copies=3.5,
                           model_time={
                               "qwen25-0.5b": 1.23, "qwen25-1.5b": 1.08,
                               "qwen3-0.6b": 1.08, "qwen3-1.7b": 0.93,

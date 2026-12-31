@@ -499,7 +499,9 @@ sites are opened.
 - Training uses the same formula as Plan work. LoRA is counted as two thirds of
   that work, and testing as one third for each token.
 - Testing runs after each pass, or 20 times if there are more than 20 passes.
-- Training memory is 16 bytes for each trained parameter. LoRA is counted as
+- Training memory is 16 bytes for each trained parameter. On Apple chips
+  full fine-tuning has been measured: 4.75 copies of the weights while they are
+  updated, or 3.5 copies plus the batch, whichever is more. LoRA is counted as
   the model itself plus 1% of its parameters being trained. The larger of 20%
   or the batch's layer inputs is added. On Apple chips the batch is counted
   from its longest example, taken as twice the average, using memory measured

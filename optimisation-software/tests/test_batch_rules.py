@@ -77,6 +77,21 @@ def test_memory_is_close_to_what_real_runs_used(model, batch, tokens, limit, use
     assert _estimate(setup, data)["memory_required_gb"] == pytest.approx(used, rel=0.12)
 
 
+@pytest.mark.parametrize("model, batch, tokens, used", [
+    # Measured on the M5, 31 Dec 2026, with examples all of one length.
+    ("smollm2-135m", 1, 128, 1.34), ("smollm2-135m", 1, 1024, 1.73),
+    ("smollm2-135m", 4, 256, 1.58), ("smollm2-360m", 1, 64, 3.34),
+    ("smollm2-360m", 2, 256, 3.36)])
+def test_full_training_needs_the_memory_it_was_measured_to(model, batch, tokens, used):
+    setup = replace(SETUP, model=model, method="fine_tuning", batch_size=batch,
+                    sequence_length=tokens)
+    data = replace(DATA, tokens_each=tokens, spread=0.0)
+    assert _estimate(setup, data)["memory_required_gb"] == pytest.approx(used, rel=0.12)
+    # Every value is trained, so a smaller format saves nothing.
+    assert (_estimate(replace(setup, precision="int4"), data)["memory_required_gb"]
+            == _estimate(setup, data)["memory_required_gb"])
+
+
 @pytest.mark.parametrize("average", (60, 200, 480))
 def test_the_length_a_run_counted_gives_that_length_back(average):
     before = DATA.counted(average, 512)

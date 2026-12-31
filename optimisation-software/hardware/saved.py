@@ -628,15 +628,20 @@ def _memory_gb(setup: ModelSetup, length: float, longest: float,
                          + LORA_SHARE * TRAINED_BYTES)
     else:
         held = params * TRAINED_BYTES
+    most = 0.0
+    if maker and setup.method == "fine_tuning":
+        # Every value is trained, so none can be kept in fewer than two bytes.
+        weights = params * max(2, models.BYTES_PER_PARAM[setup.precision])
+        held, most = weights * maker.step_copies, weights * maker.update_copies
     # One saved layer input for each token in the batch, at two bytes a value.
     shape = models.architecture_for(model, params)
     each = shape.layers * shape.hidden * 2
     if maker:
         tokens = setup.batch_size * longest
         words = models.VOCABULARY.get(model, models.USUAL_VOCABULARY)
-        return (held + tokens * each / 1e9
-                + maker.batch_memory * (tokens / 1000) ** 0.4
-                + maker.vocabulary_memory * words * (tokens / 1000) ** 0.9)
+        return max(most, held + tokens * each / 1e9
+                   + maker.batch_memory * (tokens / 1000) ** 0.4
+                   + maker.vocabulary_memory * words * (tokens / 1000) ** 0.9)
     batch = setup.batch_size * length * each / 1e9
     return held + max(SPARE * held, batch)
 
