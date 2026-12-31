@@ -28,6 +28,7 @@ import ssl
 import subprocess
 from abc import ABC, abstractmethod
 from dataclasses import asdict, dataclass, field, replace
+from functools import lru_cache
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
@@ -101,6 +102,16 @@ class HardwareProvider(ABC):
         raise NotImplementedError
 
 
+@lru_cache(maxsize=1)
+def _this_mac() -> str:
+    """What macOS says about the chip. It takes a fifth of a second and cannot
+    change while the app is open, so it is asked once."""
+    return LocalDetector()._run(_MAC_REPORT)
+
+
+_MAC_REPORT = ["system_profiler", "SPHardwareDataType", "SPDisplaysDataType", "-json"]
+
+
 class LocalDetector(HardwareProvider):
     def __init__(self, *, runner: Callable | None = None,
                  platform_name: str | None = None) -> None:
@@ -133,9 +144,8 @@ class LocalDetector(HardwareProvider):
         return DetectionResult("local", devices, warnings=warnings)
 
     def _apple(self) -> list[DetectedDevice]:
-        payload = json.loads(self._run([
-            "system_profiler", "SPHardwareDataType", "SPDisplaysDataType", "-json"
-        ]))
+        payload = json.loads(_this_mac() if self._runner is subprocess.run
+                             else self._run(_MAC_REPORT))
         hardware = (payload.get("SPHardwareDataType") or [{}])[0]
         displays = payload.get("SPDisplaysDataType") or []
         chip = str(hardware.get("chip_type") or "").strip()

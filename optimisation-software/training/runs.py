@@ -333,10 +333,35 @@ def summary(folder: Path) -> dict:
     }
 
 
+#: Runs that have ended, by folder: (its files' times, when it was read, summary).
+_ended: dict[Path, tuple[tuple, float, dict]] = {}
+#: Seconds until an ended run is read again. A price it lacked may have come out.
+READ_AGAIN = 600
+
+
+def _summary_once(folder: Path) -> dict:
+    """`summary`, without reading a run that has ended every time. Overview asks
+    every two seconds, also while a job is training."""
+    def changed(name: str) -> int:
+        try:
+            return (folder / name).stat().st_mtime_ns
+        except FileNotFoundError:
+            return 0
+
+    times = tuple(changed(name) for name in ("run.json", "plan.json", "state.json"))
+    kept = _ended.get(folder)
+    if not kept or kept[0] != times or time.time() - kept[1] > READ_AGAIN:
+        found = summary(folder)
+        if found["status"] in ACTIVE or found["status"] == "failed":
+            return found
+        kept = _ended[folder] = times, time.time(), found
+    return dict(kept[2])
+
+
 def _all(most: int | None = 20) -> list[dict]:
     if not root().is_dir():
         return []
-    return [summary(path.parent) for path in
+    return [_summary_once(path.parent) for path in
             sorted(root().glob("*/run.json"), reverse=True)[:most]]
 
 
@@ -377,7 +402,7 @@ def history() -> list[dict]:
 
 
 def latest() -> dict | None:
-    found = _all()
+    found = _all(1)
     return found[0] if found else None
 
 

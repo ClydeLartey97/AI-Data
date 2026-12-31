@@ -462,3 +462,19 @@ def test_loading_a_model_again_after_a_pause_does_not_slow_it():
     for layer in (Layer(), Layer(), OtherLayer(), Layer()):
         mlx_trainer.checkpoint_once(layer, lambda item: changed.append(type(item)))
     assert changed == [Layer, OtherLayer]
+
+
+def test_a_run_that_has_ended_is_read_once_until_its_files_change(tmp_path, monkeypatch):
+    worker, _, _ = _worker(tmp_path, [{"start": 1_000_000, "until": 1.0}])
+    worker.work()
+    first, reads = runs.latest(), []
+    whole = runs.summary
+    monkeypatch.setattr(runs, "summary", lambda folder: reads.append(folder) or whole(folder))
+    assert first["status"] == "finished"
+    assert runs.latest() == first and runs.history() and not reads
+    path = next(runs.root().glob("*/state.json"))
+    path.write_text(json.dumps({**json.loads(path.read_text()), "loss": 0.5}))
+    assert runs.latest()["loss"] == 0.5 and len(reads) == 1
+    # A price that was missing may have been published since.
+    monkeypatch.setattr(runs, "READ_AGAIN", -1)
+    assert runs.latest() and len(reads) == 2
