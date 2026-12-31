@@ -230,6 +230,8 @@ class Worker:
         self.sample("after")
         self.write(status="finished", progress=1.0, stage=None, watts=None,
                    finished=self.clock())
+        # Only needed to go on after a pause, and twice the model after full training.
+        (self.folder / "optimiser.safetensors").unlink(missing_ok=True)
 
 
 def _trainer(run: dict, folder: Path):

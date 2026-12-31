@@ -189,6 +189,15 @@ def test_it_waits_for_each_section_and_reloads_after_a_long_gap(tmp_path):
         72 * 12 * 1.2 / 3.6e9 * done["money"]["average_price"])
 
 
+def test_a_finished_run_keeps_the_model_and_not_what_was_needed_to_go_on(tmp_path):
+    worker, _, folder = _worker(tmp_path, [{"start": 1_000_000.0, "until": 1.0}])
+    for name in ("weights", "optimiser"):
+        (folder / f"{name}.safetensors").write_bytes(b"x")
+    worker.work()
+    assert (folder / "weights.safetensors").exists()
+    assert not (folder / "optimiser.safetensors").exists()
+
+
 def test_sections_that_follow_on_do_not_cause_a_pause(tmp_path):
     start = 1_000_000.0
     worker, _, folder = _worker(tmp_path, [

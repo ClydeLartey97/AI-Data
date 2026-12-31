@@ -36,7 +36,7 @@ from training import runs  # noqa: E402
 
 RESULTS = PROJECT / "data" / "runs" / "estimate-tests.jsonl"
 #: Model, dataset, passes, batch size, longest example in tokens, and the
-#: minutes to aim for.
+#: minutes to aim for. The method follows if it is not LoRA.
 JOBS = (
     ("qwen25-0.5b", "example-gsm8k", 2, 4, 512, 6),
     ("smollm2-360m", "example-tinystories", 1, 8, 512, 5),
@@ -128,14 +128,21 @@ JOBS = (
     ("qwen3-0.6b", "example-dolly", 1, 8, 512, 5),
     ("smollm2-360m", "example-alpaca", 1, 32, 256, 6),
     ("qwen25-0.5b", "example-gsm8k", 2, 4, 512, 5),
+    # Full training, whose rule was set on 31 December from single steps on made-up
+    # text. These are the first real runs of it.
+    ("smollm2-360m", "example-gsm8k", 1, 4, 512, 4, "fine_tuning"),
+    ("qwen25-0.5b", "example-dolly", 1, 2, 512, 4, "fine_tuning"),
+    ("smollm2-135m", "example-ultrachat", 1, 8, 512, 4, "fine_tuning"),
+    ("smollm2-360m", "example-tinystories", 1, 1, 256, 4, "fine_tuning"),
+    ("smollm2-135m", "example-alpaca", 1, 16, 256, 4, "fine_tuning"),
 )
 
 
 def job(device, model: str, dataset: str, passes: int, batch: int, longest: int,
-        minutes: float) -> tuple:
+        minutes: float, method: str = "lora") -> tuple:
     """The setup, the part of the dataset that takes about `minutes`, and the
     estimate for them."""
-    setup = saved.ModelSetup(f"test-{model}", f"Estimate test, {model}", model, "lora",
+    setup = saved.ModelSetup(f"test-{model}", f"Estimate test, {model}", model, method,
                              passes=passes, batch_size=batch, sequence_length=longest,
                              goal="Test the estimates")
     data = next(item for item in saved.available_datasets() if item.id == dataset)
@@ -165,7 +172,7 @@ def run_all(until: datetime) -> None:
             continue
         while busy():
             time.sleep(3)
-        if datetime.now() + timedelta(minutes=1.3 * asked[-1] + 1) > until:
+        if datetime.now() + timedelta(minutes=1.3 * asked[5] + 1) > until:
             print(f"stopping before {until:%H:%M}", flush=True)
             return
         time.sleep(15)  # let the chip and the memory settle
@@ -199,8 +206,9 @@ def results() -> None:
     print(f"{'':40}{'minutes':>15}{'tokens':>8}{'given':>8}{'watts':>8}{'memory':>8}")
     for row in read():
         run = finished.get(row["run"])
-        model, dataset, passes, batch, longest, _ = row["job"]
+        model, dataset, passes, batch, longest, _, *method = row["job"]
         name = f"{model}, {dataset.removeprefix('example-')} {passes}x{batch}x{longest}"
+        name += ", full" if method else ""
         if run is None or run["status"] != "finished":
             print(f"{name:40}{run['status'] if run else 'gone':>15}")
             continue
@@ -256,7 +264,7 @@ def main() -> None:
     for asked in JOBS:
         setup, data, estimate = job(device, *asked)
         print(f"{asked[0]:15} {asked[1].removeprefix('example-'):13} {data.examples:6,} examples, "
-              f"{asked[2]} passes, batch {asked[3]:2}, up to {asked[4]:4} tokens: "
+              f"{'full' if asked[6:] else 'LoRA'}, {asked[2]} passes, batch {asked[3]:2}, up to {asked[4]:4} tokens: "
               f"{estimate['runtime_hours'] * 60:4.1f} min, "
               f"{runs.problem(device, setup, data, estimate['fits']) or 'can run'}")
 
