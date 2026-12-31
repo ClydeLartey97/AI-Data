@@ -8,7 +8,9 @@ A standalone copy of the forecast part of the National Grid Tool client, so
 this package installs on its own with only ``requests``. Open-Meteo is public
 and keyless.
 
-Rows use the same UTC hourly index as the market adapters.
+Rows use the same UTC hourly index as the market adapters: a row is for the hour
+that starts at its time. Open-Meteo gives sunshine as the average of the hour
+before, so it is moved to the row for the hour it is about.
 """
 from __future__ import annotations
 
@@ -101,8 +103,11 @@ def _to_frame(payload: dict) -> pd.DataFrame:
     for source, target in _HOURLY_VARIABLES.items():
         frame[target] = pd.to_numeric(pd.Series(hourly.get(source)),
                                       errors="coerce")
-    return frame[list(WEATHER_COLUMNS)].sort_values("start_time",
-                                                    ignore_index=True)
+    frame = frame[list(WEATHER_COLUMNS)].sort_values("start_time", ignore_index=True)
+    light = frame["solar_radiation_wm2"]
+    # Nothing follows the last hour, so it keeps the figure it had.
+    frame["solar_radiation_wm2"] = light.shift(-1).fillna(light)
+    return frame
 
 
 def _base_params() -> dict:

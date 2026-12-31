@@ -34,7 +34,38 @@ that cost? A model can be wrong everywhere and never change an answer. This is
 the same reasoning as `core/backtest.py`, which scores decisions rather than
 forecasts.
 
-## First run, and why it supports no bias correction yet
+## A year of real output
+
+June 2025 to May 2026, every hour. Solar is Sheffield Solar's national figure as a
+share of what is installed. Wind is what 26 large wind farms told the grid they
+planned to make, which is before any of them is told to stop. "Best 4 hours" is
+how much of the gain from the day's best four hours the model's own pick got.
+
+| | Total against real | Average miss, share of capacity | Best 4 hours | Best 8 hours |
+|---|---:|---:|---:|---:|
+| Solar, before | 1.06x | 0.032 | 93% | 95% |
+| Solar, now | 1.06x | 0.018 | 99% | 100% |
+| Wind, before | 1.06x | 0.106 | 82% | 88% |
+| Wind, now | 1.02x | 0.096 | 86% | 89% |
+
+Two things were changed because of it:
+
+- **Solar was an hour late.** Open-Meteo gives sunshine as the average of the hour
+  before each time, and the app read it as the hour after. It is now moved to the
+  right hour in `adapters/open_meteo.py`.
+- **Wind used the curve of one turbine.** A whole farm rises more slowly and never
+  quite reaches full output. The curve in `core/renewables.py` is now one for a
+  farm. It was fitted on half of the farms and was better on the other half, both
+  ways round.
+
+One wind farm can still be well off: the model made from 0.72 to 1.57 times the
+real total at a single farm. Hills and older turbines are the likely reasons. Use
+the farm's own figures where there are any. Panels tilted to the south were tried
+for solar. They made the total worse (1.21x) and the timing no better.
+
+    python scripts/check_generation.py 2025-06-01 --farms
+
+## The first comparison with Renewables.ninja
 
 Scored against the captured London fixture (51.5°N, -0.12°E, 2023-06-01), eight
 overlapping hours:

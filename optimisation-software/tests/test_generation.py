@@ -5,7 +5,9 @@ from dataclasses import dataclass
 
 import pytest
 
+from adapters.open_meteo import _to_frame
 from core import generation
+from core.renewables import wind_capacity_factor
 
 
 @dataclass
@@ -44,7 +46,27 @@ def test_solar_and_wind_still_track_the_weather():
         "wind", Point(wind_speed_100m_ms=12))
     calm = generation.weather_capacity_factor(
         "wind", Point(wind_speed_100m_ms=1))
-    assert windy == 1.0 and calm == 0.0
+    assert windy > 0.8 and calm == 0.0
+
+
+def test_a_wind_farm_rises_smoothly_and_stops_in_a_storm():
+    made = [wind_capacity_factor(speed / 4) for speed in range(0, 160)]
+    assert all(0 <= value <= 0.96 for value in made)
+    top = made.index(max(made))
+    assert made[:top] == sorted(made[:top]) and made[top:] == sorted(made[top:])[::-1]
+    assert made[-1] == 0.0 and wind_capacity_factor(None) == 0.0
+
+
+def test_sunshine_belongs_to_the_hour_before_its_time():
+    """Open-Meteo's 12:00 figure is the average from 11:00 to 12:00."""
+    hours = [f"2026-06-10T{hour:02}:00" for hour in (10, 11, 12, 13)]
+    frame = _to_frame({"hourly": {
+        "time": hours, "shortwave_radiation": [500, 600, 700, 800],
+        "temperature_2m": [15, 16, 17, 18], "wind_speed_100m": [5, 6, 7, 8],
+        "cloud_cover": [0, 0, 0, 0]}})
+    assert frame["solar_radiation_wm2"].tolist() == [600, 700, 800, 800]
+    assert frame["temperature_c"].tolist() == [15, 16, 17, 18]
+    assert frame["wind_speed_100m_ms"].tolist() == [5, 6, 7, 8]
 
 
 # --- turbines lose output in hot air, but not without limit ---------------
