@@ -571,7 +571,9 @@ straight away. It works on the MusicCaps example, the known datasets that have a
 | `qwen3-1.7b` | Qwen3 1.7B | 4.1 GB | Apache 2.0 |
 
 Linked data is read a hundred rows at a time as it is needed, held in memory and
-never saved. This needs a network connection for the whole run. If Hugging Face
+never saved. The first 50 million characters stay in memory until the run ends, so
+later passes over most datasets need no download. A larger dataset needs a network
+connection for the whole run. If Hugging Face
 is busy or the connection drops, it tries again for up to two minutes. Hugging
 Face refuses requests for a while after too many, so a small model that gets
 through its data quickly can stand waiting for part of the run.

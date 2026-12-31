@@ -234,6 +234,24 @@ def test_suggested_changes_fit_and_match_the_estimate():
     assert hours == sorted(hours)
 
 
+def test_rows_are_kept_for_the_next_pass_while_there_is_room(monkeypatch):
+    asked = []
+
+    def fetch(link, start, count):
+        asked.append(start)
+        return ["x" * 5] * count, 100
+    monkeypatch.setattr(stream, "fetch", fetch)
+    monkeypatch.setattr(stream, "KEPT", 120)  # two blocks of ten rows
+    rows = stream.Stream(LINK, 10)
+    for start in (0, 10, 20):
+        rows.rows(start, 10)
+    assert asked == [0, 10, 20]
+    assert rows.rows(10, 10, after=[(0, 10), (20, 10)]) == ["x" * 5] * 10
+    assert rows.rows(0, 10) == ["x" * 5] * 10
+    rows.rows(20, 10)  # the third did not fit, so it is read again
+    assert asked[:4] == [0, 10, 20, 20] and set(asked[4:]) <= {20}
+
+
 def test_the_next_blocks_are_fetched_at_once_and_only_once(monkeypatch):
     asked = []
 

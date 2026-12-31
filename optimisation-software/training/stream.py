@@ -1,6 +1,7 @@
 """Reads a Hugging Face dataset a few rows at a time while a model trains.
 
-Only the rows about to be used are held, in memory. Nothing is written to disk.
+The rows about to be used are held in memory, and up to a limit so are the ones
+already read, because every pass reads the same ones. Nothing is written to disk.
 """
 from __future__ import annotations
 
@@ -18,6 +19,8 @@ MOST_ROWS = 100
 #: seconds to arrive, and a small model can use one up in two. Three at once was
 #: no quicker, and Hugging Face refuses requests for a while after too many.
 AHEAD = 2
+#: Characters of text kept for the next pass, about 12 million tokens.
+KEPT = 50_000_000
 #: Waits between tries, in seconds, when Hugging Face is busy or the network drops.
 WAITS = (1, 3, 10, 30, 60)
 
@@ -54,6 +57,8 @@ class Stream:
     def __init__(self, link: dict, block: int) -> None:
         self.link, self.block = link, block
         self._held: dict[tuple[int, int], Future] = {}
+        self._read: dict[tuple[int, int], list[str]] = {}
+        self._room = KEPT
         self.waited = 0.0  # seconds the training stood still for data
         self._pool = ThreadPoolExecutor(AHEAD)
 
@@ -66,15 +71,21 @@ class Stream:
     def rows(self, start: int, count: int, after: list[tuple[int, int]] = ()
              ) -> list[str]:
         """`count` rows from `start`. `after` is the blocks wanted next, in order."""
-        wanted = self._ask(start, count)
-        after = after[:AHEAD]
+        after = [block for block in after if block not in self._read][:AHEAD]
+        wanted = None if (start, count) in self._read else self._ask(start, count)
         for block in after:
             self._ask(*block)
         keep = {(start, count), *after}
         self._held = {key: value for key, value in self._held.items() if key in keep}
+        if wanted is None:
+            return self._read[start, count]
         began = time.monotonic()
         found, _ = wanted.result()
         self.waited += time.monotonic() - began
         if len(found) != count:
             raise StreamError("Hugging Face gave fewer rows than it said it had")
+        size = sum(map(len, found))
+        if size <= self._room:
+            self._read[start, count] = found
+            self._room -= size
         return found
