@@ -666,6 +666,12 @@ def _stages(rounds: int, passes: int, train: float, test: float,
     return stages
 
 
+#: The Apple chips also sold in machines without a fan, the MacBook Air and iPad. Once
+#: hot, an M2 iPad Air took 1.52 times as long here on 30 Dec 2026. A published test of
+#: an M3 MacBook Air lost 27% of its speed. Estimates are for a cool chip.
+_NO_FAN = re.compile(r"m[1-5](-\d+)?")
+HOT_AFTER_MINUTES = 10
+
 #: How far off an estimate is taken to be until enough runs have finished on the
 #: device, by where its speed comes from: a scan, a similar chip, or the maker's
 #: published figures. These are judgements, not measurements.
@@ -840,6 +846,8 @@ def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset,
         "power_limit_supported": device.chip.kind in POWER_LIMITED,
         "provenance": result.provenance,
         "basis": basis,
+        "may_have_no_fan": bool(_NO_FAN.fullmatch(device.accelerator)
+                                and hours * 60 > HOT_AFTER_MINUTES),
         "learned": learned,
     }
 

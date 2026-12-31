@@ -518,6 +518,9 @@ sites are opened.
 - `section_profile` lists the stages: loading, then training and testing in
   turn. Loading time and power are estimates. So is the power of testing, except
   on Apple chips.
+- `may_have_no_fan` is true for a job over 10 minutes on a chip that is also sold in
+  the MacBook Air or iPad. They slow down once hot: an M2 iPad Air took 1.52 times as
+  long. The estimate is for a cool chip.
 - `basis` says where training speed and power come from: `scan` for a scan of
   this chip, `similar` for an Apple chip using the M5's figures, or null for
   the catalogue.

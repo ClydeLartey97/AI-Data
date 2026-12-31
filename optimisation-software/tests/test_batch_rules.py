@@ -138,3 +138,12 @@ def test_testing_counts_as_measured_on_apple_chips():
     assert tested["runtime_hours"] == pytest.approx(0.65 * untested["runtime_hours"])
     stages = {stage["label"].split(",")[0]: stage for stage in tested["section_profile"]}
     assert stages["testing"]["coefficient"] == APPLE.test_power
+
+
+@pytest.mark.parametrize("chip, passes, warned", [
+    ("m2-9", 9, True), ("m5", 9, True), ("m5", 1, False),
+    ("m2-pro", 9, False), ("m4-max", 40, False), ("m6", 40, False)])
+def test_long_jobs_on_chips_sold_without_a_fan_are_pointed_out(chip, passes, warned):
+    data = replace(DATA, examples=5000 if passes > 1 else 100)
+    found = _estimate(replace(SETUP, passes=passes), data, chip)
+    assert found["may_have_no_fan"] is warned
