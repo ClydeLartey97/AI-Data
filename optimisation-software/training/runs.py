@@ -77,6 +77,11 @@ def problem(device: SavedDevice, setup: ModelSetup, data: Dataset,
         return "Only jobs on this computer can be started from here."
     if not fits:
         return "This setup does not fit this computer."
+    return _missing(setup, data)
+
+
+def _missing(setup: ModelSetup, data: Dataset) -> str | None:
+    """What this computer lacks to run this setup on this data, or None."""
     if reason := setup_problem(setup):
         return reason
     running = setup.method in RUNNING
@@ -190,28 +195,32 @@ def start(job_id: str, device: SavedDevice, setup: ModelSetup, data: Dataset,
     if batches.busy(but=batch):
         raise RunError("Several jobs are lined up. Stop them on Long jobs first.")
     now = time.time()
-    planned = (_sections(sections, now, days) if sections is not None
-               else [{"start": now, "until": 1.0}])
+    return _launch({
+        "job_id": str(job_id)[:120],
+        "setup": setup.stored(), "data": data.stored(),
+        "device": device.description, "trainer": learned.TRAINER,
+        "sections": (_sections(sections, now, days) if sections is not None
+                     else [{"start": now, "until": 1.0}]),
+        "stages": _stages(estimate), "tokens": estimate["tokens"],
+        "seconds_range": [3600 * estimate["runtime_low_hours"],
+                          3600 * estimate["runtime_high_hours"]],
+        "memory_gb": estimate["memory_required_gb"],
+        "prices": prices, "currency": currency, "pue": pue,
+        "market": market, "uses": uses,
+        "learned_runs": (estimate["learned"]["runs"] if estimate.get("learned")
+                         and estimate["learned"]["applied"] else 0),
+    }, now)
+
+
+def _launch(run: dict, now: float) -> dict:
+    """Start the program that does the work, and return the run's summary."""
     with _LOCK:
         if any(run["status"] in ACTIVE for run in _all()):
             raise RunError("Another run is still going. Stop it first.")
         run_id = time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6]
         folder = root() / run_id
         folder.mkdir(parents=True)
-        _write(folder / "run.json", {
-            "id": run_id, "job_id": str(job_id)[:120], "created": now,
-            "setup": setup.stored(), "data": data.stored(),
-            "device": device.description, "trainer": learned.TRAINER,
-            "sections": planned,
-            "stages": _stages(estimate), "tokens": estimate["tokens"],
-            "seconds_range": [3600 * estimate["runtime_low_hours"],
-                              3600 * estimate["runtime_high_hours"]],
-            "memory_gb": estimate["memory_required_gb"],
-            "prices": prices, "currency": currency, "pue": pue,
-            "market": market, "uses": uses,
-            "learned_runs": (estimate["learned"]["runs"] if estimate.get("learned")
-                             and estimate["learned"]["applied"] else 0),
-        })
+        _write(folder / "run.json", {"id": run_id, "created": now, **run})
         with (folder / "log.txt").open("wb") as log:
             process = subprocess.Popen(
                 [sys.executable, "-m", "training.worker", str(folder)],
@@ -220,6 +229,50 @@ def start(job_id: str, device: SavedDevice, setup: ModelSetup, data: Dataset,
         # Collects the finished worker, so it does not linger.
         threading.Thread(target=process.wait, daemon=True).start()
     return summary(folder)
+
+
+def carry_on(run_id, prices: list, currency: str, market: str | None = None) -> dict:
+    """Start again where a job that wrote answers was stopped or ended by itself. The
+    new run takes over the answers it had, and only writes the rest."""
+    folder = root() / str(run_id)
+    if folder.parent != root() or not (folder / "run.json").is_file():
+        raise RunError("that run was not found")
+    run = _read(folder)
+    if not summary(folder)["can_carry_on"]:
+        raise RunError("Only a job that writes answers and did not finish can be "
+                       "carried on.")
+    setup, data = ModelSetup(**run["setup"]), Dataset(**run["data"])
+    if reason := (_missing(setup, data) or short_of_memory(
+            {"memory_required_gb": run["memory_gb"]})
+            or run["uses"] and _cannot_use(run["uses"], setup)):
+        raise RunError(reason)
+    from training import batches  # it needs this file first
+
+    if batches.busy():
+        raise RunError("Several jobs are lined up. Stop them on Long jobs first.")
+    already = len(own.answered(folder / "answers.jsonl"))
+    if run.get("carries_on") and already < run["kept"]:
+        # It ended before it had taken over the answers of the run before it.
+        folder, already = root() / run["carries_on"], run["kept"]
+    # The estimate it had was for the rows left when it started.
+    left = (max(1, data.examples - already)
+            / max(1, data.examples - run.get("kept", 0)))
+    stages = [{**stage, **({key: stage[key] * left for key in ("seconds", "joules")}
+                           if _main(stage["label"]) else {})} for stage in run["stages"]]
+    seconds = [sum(row["seconds"] for row in rows) for rows in (run["stages"], stages)]
+    for stage in stages:
+        stage["share"] = stage["seconds"] / seconds[1]
+    now = time.time()
+    return _launch({
+        **{key: run.get(key) for key in (
+            "job_id", "setup", "data", "device", "memory_gb", "pue", "uses",
+            "learned_runs")},
+        "trainer": learned.TRAINER, "carries_on": folder.name, "kept": already,
+        "sections": [{"start": now, "until": 1.0}], "stages": stages,
+        "tokens": run["tokens"] * left,
+        "seconds_range": [edge * seconds[1] / seconds[0]
+                          for edge in run["seconds_range"]],
+        "prices": prices, "currency": currency, "market": market}, now)
 
 
 def _cannot_use(run_id: str, setup: ModelSetup) -> str | None:
@@ -420,6 +473,12 @@ def summary(folder: Path) -> dict:
         "estimated_tokens": run["tokens"], "tokens": state.get("tokens"),
         "samples": state.get("samples", {}),
         "results": state.get("results"), "uses": run.get("uses"),
+        "kept": run.get("kept", 0),  # answers taken over from an earlier run
+        "can_carry_on": (state["status"] in ("failed", "stopped")
+                         and run["setup"]["method"] == "inference"
+                         and (bool(run.get("carries_on"))
+                              or (folder / "answers.jsonl").is_file()
+                              and (folder / "answers.jsonl").stat().st_size > 0)),
         "answer_tokens": run["setup"].get("answer_tokens"),
         "estimated_memory_gb": run.get("memory_gb"),
         "memory_gb": state.get("memory_gb"),
@@ -485,7 +544,7 @@ def history() -> list[dict]:
                 "examples", "passes", "batch_size", "method", "device", "tokens",
                 "memory_gb", "estimated_memory_gb", "test_losses", "money",
                 "seconds_range",
-                "currency", "pauses", "learned_runs", "results")},
+                "currency", "pauses", "learned_runs", "results", "kept")},
             "seconds": sum(stage["seconds"] or 0 for stage in run["stages"]),
             "estimated_seconds": sum(stage["estimated_seconds"]
                                      for stage in run["stages"]),

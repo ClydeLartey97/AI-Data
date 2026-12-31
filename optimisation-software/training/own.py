@@ -108,6 +108,21 @@ def split(text: str) -> tuple[str, str]:
     return text[:at], text[at:]
 
 
+def answered(path: Path) -> list[dict]:
+    """What a run wrote, each row once. The last line of a run that ended suddenly may
+    be half written, and is left out."""
+    found = {}
+    if path.is_file():
+        with path.open(encoding="utf-8", errors="replace") as lines:
+            for line in lines:
+                try:
+                    row = json.loads(line)
+                    found[row["row"]] = {key: row[key] for key in ("row", "text", "answer")}
+                except (ValueError, KeyError, TypeError):
+                    continue
+    return list(found.values())
+
+
 def examples(kept: dict) -> list[tuple[str, str]]:
     """The text of the chosen columns of every example that has any."""
     found = []

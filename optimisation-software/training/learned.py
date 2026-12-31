@@ -90,7 +90,8 @@ def _read(folder: str, changed: int) -> dict | None:
                 "seconds": seconds,
                 "watts": sum(joules) / seconds
                 if joules and None not in joules and sum(joules) > 0 else None}
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+    except (OSError, ValueError, KeyError, TypeError, AttributeError,
+            ZeroDivisionError):  # a run that was carried on may have had none left
         return None  # one bad run must not stop an estimate
 
 

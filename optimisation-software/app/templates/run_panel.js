@@ -12,17 +12,19 @@ function runKind(run){return run.method==="inference"?"run":run.method==="evalua
 function counted(n,one){return Math.round(n).toLocaleString("en-GB")+" "+one+(Math.round(n)===1?"":"s")}
 function runResults(run){var r=run.results;if(!r||!r.examples)return"";
   return r.written==null?(r.error==null?"":" Its error on this data was "+r.error.toFixed(2)+". Lower is better, and it can be compared between models that split text into the same tokens."):
-    " It wrote "+counted(r.examples,"answer")+", "+counted(r.written/r.examples,"token")+" long on average."+(r.cut?" "+counted(r.cut,"answer")+" reached the longest allowed and "+(r.cut===1?"was":"were")+" cut short.":"")}
+    " It wrote "+counted(r.examples,"answer")+", "+counted(r.written/r.examples,"token")+" long on average"+(run.kept?", and kept "+run.kept.toLocaleString("en-GB")+" from before it stopped":"")+"."+(r.cut?" "+counted(r.cut,"answer")+" reached the longest allowed and "+(r.cut===1?"was":"were")+" cut short.":"")}
+/* A job that was carried on starts with the part that was done before. */
+function runShare(run){var before=run.kept/run.examples;return before+(1-before)*run.progress}
 function runStatus(run){
   if(run.status==="starting")return"Starting";
   if(run.status==="waiting")return"Waiting until "+clock(run.next_start)+", the time the plan picked. Keep this Mac plugged in with its lid open.";
   if(run.status==="paused")return"Paused until "+clock(run.next_start)+", when power is cheaper";
   if(run.stage==="sample")return run.samples&&run.samples.before?"Writing a sample to finish":"Writing a sample before it learns";
   if(run.stage==="restarting")return"Loading the model again";
-  if((run.stage==="answering"||run.stage==="scoring")&&run.results)return run.results.examples.toLocaleString("en-GB")+" of "+run.examples.toLocaleString("en-GB")+" examples "+(run.stage==="answering"?"answered":"read");
+  if((run.stage==="answering"||run.stage==="scoring")&&run.results)return(run.kept+run.results.examples).toLocaleString("en-GB")+" of "+run.examples.toLocaleString("en-GB")+" examples "+(run.stage==="answering"?"answered":"read");
   var part=/^(training|testing), pass (\d+)$/.exec(run.stage||"");
   return part?(part[1]==="training"?"Pass "+part[2]+" of "+run.passes+" through the data":"Testing after pass "+part[2]+" of "+run.passes):"Loading the model"}
-function runEnd(run){if(run.status!=="finished")return(run.message||"It did not finish").replace(/\.?$/,".")+" It got to "+Math.floor(run.progress*100)+"%."+runResults(run);
+function runEnd(run){if(run.status!=="finished")return(run.message||"It did not finish").replace(/\.?$/,".")+" It got to "+Math.floor(runShare(run)*100)+"%."+runResults(run);
   var t=runTotals(run),m=run.money;return"It took "+runTime(t[1])+" against an estimated "+guessed(run,t[0])+(t[3]==null?"":", and used "+watthours(t[3])+" of electricity"+(m&&m.cost!=null?", which cost "+runCost(m.cost,m.currency):""))+"."+runResults(run)+(m?" "+runSaving(m,true):"")}
 function runCost(value,currency){return Math.abs(value)<1e-9?"nothing":Math.abs(value)<.0001?(value<0?"minus ":"")+"under "+new Intl.NumberFormat("en-GB",{style:"currency",currency:currency,maximumSignificantDigits:1}).format(.0001):smallMoney(value,currency)}
 /* The real cost next to running straight away. The second figure is worked out, because it did not happen. */
@@ -39,7 +41,7 @@ function drawRun(run){var passes=runPasses(run),track=document.getElementById("r
   if(track.dataset.run!==key){track.dataset.run=key;track.querySelectorAll("i").forEach(function(i){i.remove()});marks.replaceChildren();var from=0;
     passes.forEach(function(p,n){if(n){var tick=document.createElement("i");tick.style.left=from*100+"%";track.appendChild(tick)}
       var mark=document.createElement("span");mark.style.width=(p.end-from)*100+"%";mark.textContent=passes.length>8?p.name:"Pass "+p.name;marks.appendChild(mark);from=p.end})}
-  var share=Math.min(100,run.progress*100);document.getElementById("runFill").style.width=share+"%";track.setAttribute("aria-valuenow",Math.floor(share));
+  var share=Math.min(100,runShare(run)*100);document.getElementById("runFill").style.width=share+"%";track.setAttribute("aria-valuenow",Math.floor(share));
   [].forEach.call(marks.children,function(mark,n){mark.classList.toggle("on",run.progress<passes[n].end&&(!n||run.progress>=passes[n-1].end))});
   var points=run.losses||[],tests=run.test_losses.map(function(loss,n){return passes[n]?[passes[n].end,loss]:null}).filter(Boolean);document.getElementById("runChart").hidden=points.length<3;if(points.length<3)return;
   var values=points.concat(tests).map(function(p){return p[1]}),high=Math.max.apply(null,values),low=Math.min.apply(null,values),room=(high-low)||1,y=function(v){return 4+92*(high-v)/room};
@@ -61,7 +63,8 @@ function showRun(run,method){lastRun=run;var active=!!run&&RUNNING.indexOf(run.s
   set("runWhat",run.model_name+said[moving||run.status==="paused"?0:active?1:run.status==="finished"?2:3]+run.data_name);
   set("runSub",[run.examples.toLocaleString("en-GB")+" examples"+(kind==="train"?", "+run.passes+(run.passes===1?" pass":" passes"):""),kind==="train"?run.method==="lora"?"LoRA fine-tuning":"full fine-tuning":kind==="run"&&run.goal?"Asked: "+run.goal.replace(/[.\s]+$/,""):"",run.uses?"the model you trained before it":"",run.device].filter(Boolean).join(". ")+".");
   hide("runLive",!active);hide("runDone",active);set("runDone",active?"":runEnd(run));if(!active&&ON_OVERVIEW){var more=document.createElement("a");more.href="/decisions#runHistory";more.textContent="Compare it with other runs";document.getElementById("runDone").append(" ",more)}if(!active&&kind==="run"&&run.results&&run.results.examples){var file=document.createElement("a");file.href="/api/v1/runs/"+encodeURIComponent(run.id)+"/answers";file.download="";file.textContent="Download the answers";var data=document.createElement("a");data.href="/components?answers="+encodeURIComponent(run.id);data.textContent="Use them as data";document.getElementById("runDone").append(" ",file);if(run.status==="finished")document.getElementById("runDone").append(" ",data)}
-  document.querySelector("#runReading summary").textContent=kind==="run"?"The last answer it wrote":"What it is learning from now";document.getElementById("stopRun").textContent=kind==="train"?"Stop training":"Stop";document.getElementById("runTrack").setAttribute("aria-label","How much of the job is done");set("runState",runStatus(run));set("runPercent",Math.floor(run.progress*100)+"%");
+  document.getElementById("carryOn").hidden=active||!run.can_carry_on;
+  document.querySelector("#runReading summary").textContent=kind==="run"?"The last answer it wrote":"What it is learning from now";document.getElementById("stopRun").textContent=kind==="train"?"Stop training":"Stop";document.getElementById("runTrack").setAttribute("aria-label","How much of the job is done");set("runState",runStatus(run));set("runPercent",Math.floor(runShare(run)*100)+"%");
   var sums=runTotals(run),left=run.finishes?Math.max(0,run.finishes-Date.now()/1000):null;
   set("runLeft",left==null?"–":left<60?"Under 1 min":left<5400?Math.round(left/60)+" min":(left/3600).toFixed(1)+" h");set("runEnds",run.finishes?"Ends about "+clock(run.finishes):"");
   set("runTaken",runTime(sums[1]));set("runTakenSub",guessed(run,sums[0])+" estimated in all");set("runWatts",run.watts?run.watts.toFixed(1)+" W":"–");
@@ -79,5 +82,8 @@ function showRun(run,method){lastRun=run;var active=!!run&&RUNNING.indexOf(run.s
   if(run.restart_seconds)notes.push("Loading the model again after pauses took "+runTime(run.restart_seconds)+".");
   if(method)showRun.method=method;if(showRun.method)notes.push("Energy covers the "+showRun.method+". Memory, storage and the power supply are left out.");
   set("runNote",notes.join(" "));var s=run.samples||{};document.getElementById("runSample").hidden=!s.before;if(s.before){set("runPrompt",s.before.prompt);set("runBefore",s.before.text);set("runAfter",s.after?s.after.text:"Written when the training is finished.")}}
-document.getElementById("stopRun").addEventListener("click",async function(){if(!lastRun||!confirm(runKind(lastRun)==="run"?"Stop this run? The answers it has written are kept, but it cannot be carried on.":runKind(lastRun)==="test"?"Stop this test? It cannot be carried on.":"Stop this training run? What it has learned so far is kept, but it cannot be carried on."))return;this.disabled=true;
+document.getElementById("stopRun").addEventListener("click",async function(){if(!lastRun||!confirm(runKind(lastRun)==="run"?"Stop this run? The answers it has written are kept, and you can carry it on until another job is started.":runKind(lastRun)==="test"?"Stop this test? It cannot be carried on.":"Stop this training run? What it has learned so far is kept, but it cannot be carried on."))return;this.disabled=true;
   try{await fetch("/api/v1/runs/stop",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:lastRun.id})})}catch(error){}this.disabled=false;setTimeout(watchRun,1200)});
+document.getElementById("carryOn").addEventListener("click",async function(){if(!lastRun)return;var button=this,say=document.getElementById("carryNote");button.disabled=true;say.textContent="Starting…";
+  try{var reply=await fetch("/api/v1/runs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({carry_on:lastRun.id})}),data=await reply.json();if(!reply.ok)throw new Error(data.error);say.textContent="";
+    if(ON_OVERVIEW)showRun(data.run);else location.href="/"}catch(error){say.textContent=error.message}button.disabled=false});

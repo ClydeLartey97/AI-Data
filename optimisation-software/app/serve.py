@@ -88,16 +88,20 @@ def _picked(payload: dict) -> tuple:
 
 
 def _start_run(payload: dict, context) -> dict:
-    """Start training a job on this computer, on its plan or straight away."""
+    """Start a job on this computer, on its plan or straight away, or go on with one
+    that did not finish."""
     if scans.busy():
         raise ValueError("A hardware scan is running. Start when it has finished.")
+    prices = [[point.timestamp.timestamp(), point.price]
+              for point in context.series if point.price is not None]
+    if "carry_on" in payload:
+        return training_runs.carry_on(payload["carry_on"], prices, context.currency,
+                                      context.market_key)
     device, setup, data = _picked(payload)
     pue = payload.get("pue", 1.0)
     if (isinstance(pue, bool) or not isinstance(pue, (int, float))
             or not 1 <= pue <= 5):
         raise ValueError("pue must be from 1 to 5")
-    prices = [[point.timestamp.timestamp(), point.price]
-              for point in context.series if point.price is not None]
     return training_runs.start(
         payload.get("job_id") or "job", device, setup, data,
         saved_devices.estimate(device, setup, data),

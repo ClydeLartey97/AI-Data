@@ -456,7 +456,7 @@ document.getElementById("jobs").addEventListener("click",async function(event){v
 function markJobs(){var active=lastRun&&RUNNING.indexOf(lastRun.status)>=0;document.querySelectorAll("#jobs [data-run-line]").forEach(function(line){var buttons=line.querySelectorAll("[data-run]");if(!buttons.length)return;
   buttons.forEach(function(b){b.hidden=!!active});var old=line.querySelector("[data-going]");if(!active){if(old)old.remove();return}
   if(!old){old=document.createElement("a");old.href="#runSection";old.dataset.going="";line.prepend(old)}
-  var mine=value(line.closest("[data-job]"),"job_id")===lastRun.job_id;old.textContent=mine?{train:"Training",run:"Running",test:"Testing"}[runKind(lastRun)]+" now, "+Math.floor(lastRun.progress*100)+"% done":"Another job is going. One can run at a time."});offerStart()}
+  var mine=value(line.closest("[data-job]"),"job_id")===lastRun.job_id;old.textContent=mine?{train:"Training",run:"Running",test:"Testing"}[runKind(lastRun)]+" now, "+Math.floor(runShare(lastRun)*100)+"% done":"Another job is going. One can run at a time."});offerStart()}
 /* With one job to start, the button sits under the answer. With more, each row has its own. */
 function offerStart(){var all=Array.from(document.querySelectorAll('#jobs [data-run="plan"]')),many=jobRoots().length>1,active=lastRun&&RUNNING.indexOf(lastRun.status)>=0;document.getElementById("jobs").classList.toggle("many",many);
   document.getElementById("startPlan").hidden=document.getElementById("startNow").hidden=many||all.length!==1||!!active;

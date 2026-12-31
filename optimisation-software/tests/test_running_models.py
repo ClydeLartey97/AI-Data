@@ -4,6 +4,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import time
 from dataclasses import replace
 
 import pytest
@@ -385,6 +386,112 @@ def test_part_of_a_dataset_is_taken_from_all_through_it(monkeypatch):
 
 def test_stopping_before_it_begins_is_not_an_error(answerer):
     answerer.finish()
+
+
+# ---- carrying on
+
+def _stopped(tmp_path, rows, status="failed", kept=0, setup=WRITE, tail=""):
+    folder = tmp_path / "runs" / "20260101-000000-aaaaaa"
+    folder.mkdir(parents=True)
+    estimate = saved.estimate(MAC, setup, DATA)
+    runs._write(folder / "run.json", {
+        "id": folder.name, "job_id": "solve", "created": 1.0, "setup": setup.stored(),
+        "data": DATA.stored(), "device": "M5", "sections": [{"start": 1.0, "until": 1.0}],
+        "stages": runs._stages(estimate), "tokens": estimate["tokens"], "kept": kept,
+        "seconds_range": [80.0, 120.0], "memory_gb": 1.0, "prices": [],
+        "currency": "GBP", "pue": 1.2, "uses": None})
+    runs._write(folder / "state.json", {"status": status, "progress": 0.5})
+    (folder / "answers.jsonl").write_text("".join(json.dumps(
+        {"row": row, "text": "q", "answer": "a"}) + "\n" for row in rows) + tail, "utf-8")
+    return folder
+
+
+def test_a_stopped_job_carries_on_with_the_answers_it_has(tmp_path):
+    half = DATA.examples // 2
+    before = _stopped(tmp_path, range(half), tail='{"row": 9999, "te')
+    assert runs.summary(before)["can_carry_on"]
+    old = json.loads((before / "run.json").read_text("utf-8"))
+    found = runs.carry_on(before.name, [[1.0, 50.0]], "GBP", "GB")
+    new = json.loads((tmp_path / "runs" / found["id"] / "run.json").read_text("utf-8"))
+    assert found["id"] != before.name and found["kept"] == half
+    assert new["carries_on"] == before.name and new["pue"] == 1.2
+    # The model is loaded again in full, and only the rest is answered.
+    load, write = zip(old["stages"], new["stages"])
+    assert load[0]["seconds"] == load[1]["seconds"]
+    assert write[1]["seconds"] == pytest.approx(
+        write[0]["seconds"] * (1 - half / DATA.examples))
+    assert sum(stage["share"] for stage in new["stages"]) == pytest.approx(1)
+    assert new["seconds_range"][1] < 120
+
+
+def test_stopping_again_before_it_has_begun_loses_nothing(tmp_path):
+    before = _stopped(tmp_path, range(4))
+    second = tmp_path / "runs" / "20260101-000001-bbbbbb"
+    second.mkdir()
+    run = json.loads((before / "run.json").read_text("utf-8"))
+    runs._write(second / "run.json", {
+        **run, "id": second.name, "carries_on": before.name, "kept": 4})
+    runs._write(second / "state.json", {"status": "stopped", "progress": 0.0})
+    for had in (None, '{"row": 0, "text": "q", "answer": "a"}\n'):  # none, or part
+        if had:
+            (second / "answers.jsonl").write_text(had, "utf-8")
+        assert runs.summary(second)["can_carry_on"]
+        found = runs.carry_on(second.name, [], "GBP")
+        new = json.loads((tmp_path / "runs" / found["id"] / "run.json").read_text("utf-8"))
+        assert new["carries_on"] == before.name and found["kept"] == 4
+        until = time.time() + 15
+        while runs.summary(tmp_path / "runs" / found["id"])["status"] in runs.ACTIVE:
+            assert time.time() < until
+            time.sleep(0.1)
+
+
+def test_a_job_that_had_written_every_answer_can_still_be_finished(tmp_path):
+    before = _stopped(tmp_path, range(DATA.examples))
+    found = runs.carry_on(before.name, [], "GBP")
+    assert found["kept"] == DATA.examples and found["finishes"]
+
+
+def test_only_an_unfinished_job_that_writes_answers_can_be_carried_on(tmp_path):
+    folder = _stopped(tmp_path, range(3), status="finished")
+    assert not runs.summary(folder)["can_carry_on"]
+    with pytest.raises(runs.RunError, match="did not finish"):
+        runs.carry_on(folder.name, [], "GBP")
+    for wrong in ("../elsewhere", "gone", None):
+        with pytest.raises(runs.RunError, match="not found"):
+            runs.carry_on(wrong, [], "GBP")
+    runs._write(folder / "state.json", {"status": "stopped", "progress": 0.0})
+    (folder / "answers.jsonl").write_text("")
+    assert not runs.summary(folder)["can_carry_on"]  # nothing to carry on from
+
+
+@pytest.mark.parametrize("had", [[0], [1, 3, 5], [2, 6, 0, 4], list(range(7))])
+def test_the_rest_is_answered_and_nothing_twice(answerer, tmp_path, had):
+    earlier = tmp_path / "earlier"
+    earlier.mkdir()
+    (earlier / "answers.jsonl").write_text("".join(json.dumps(
+        {"row": row, "text": answerer.texts[row], "answer": "kept"}) + "\n"
+        for row in had) + '{"row": 5, "text": "nin', "utf-8")
+    answerer.earlier = earlier
+    answerer.load()
+    shares = [answerer.step()]
+    while shares[-1] < 1:
+        shares.append(answerer.step())
+        assert len(shares) < 200
+    answerer.finish()
+    rows = _kept(tmp_path)
+    assert [row["row"] for row in rows] == list(range(7))
+    assert [row["row"] for row in rows if row["answer"] == "kept"] == sorted(had)
+    assert answerer.results()["examples"] == 7 - len(had)
+
+
+def test_blocks_that_were_answered_before_are_not_fetched(answerer, monkeypatch):
+    monkeypatch.setattr(mlx_answers, "MOST_ROWS", 2)
+    answerer.load()
+    answerer._have, fetched, block = {0, 1, 2, 3}, [], answerer._rows.block
+    answerer._rows.block = lambda number: fetched.append(number) or block(number)
+    while answerer._more():
+        pass
+    assert fetched == [2, 3, 4]
 
 
 # ---- getting them out

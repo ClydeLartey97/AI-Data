@@ -56,6 +56,11 @@ class Rows:
             return None
         return at * self._readable // self.count, min(MOST_ROWS, self.count - at)
 
+    def numbers(self, block: int) -> range:
+        """The rows of a block. Empty after the last."""
+        start, count = self._place(block) or (0, 0)
+        return range(start, start + count)
+
     def block(self, number: int) -> list[tuple[int, str]]:
         """Each row's number in the dataset and its text. Empty after the last."""
         here = self._place(number)
@@ -78,6 +83,8 @@ class Answerer:
     def __init__(self, run: dict, folder: Path) -> None:
         self.setup, self.data, self.folder = run["setup"], run["data"], folder
         self.trained = folder.parent / run["uses"] if run.get("uses") else None
+        self.earlier = folder.parent / run["carries_on"] if run.get("carries_on") else None
+        self._have: set[int] = set()  # rows an earlier run answered
         self.writes = self.setup["method"] == "inference"
         self.model = self._batches = self._out = None
         self.done = self.read = self.written = self.cut = 0
@@ -92,6 +99,12 @@ class Answerer:
         self.count = self._rows.count
         if self.writes:
             self._out = (self.folder / ANSWERS).open("w", encoding="utf-8")
+            if self.earlier:
+                for found in own.answered(self.earlier / ANSWERS):
+                    self._have.add(found["row"])
+                    self._out.write(json.dumps(found, ensure_ascii=False) + "\n")
+                self._out.flush()
+                self.count -= len(self._have)
 
     def _load_model(self) -> None:
         import mlx.core as mx
@@ -162,9 +175,13 @@ class Answerer:
 
     def _more(self) -> bool:
         """Read the next block. Rows of similar length go together. False at the end."""
+        while (rows := self._rows.numbers(self._block)) and self._have.issuperset(rows):
+            self._block += 1  # all of it was answered before
         found = self._rows.block(self._block)
         self._block += 1
         for row, text in found:
+            if row in self._have:
+                continue
             if not text.strip():
                 self._keep(row, text, "")  # nothing to answer
                 continue
