@@ -200,11 +200,17 @@ def test_the_two_kinds_of_m5_max_are_told_apart():
     assert providers.catalogue_key("Apple M5 Max", 40) == "m5-max"
     assert providers.catalogue_key("Apple M5 Max") == "m5-max"
     assert providers.catalogue_key("Apple M5", 10) == "m5"
+    assert providers.catalogue_key("Apple M5", 8) == "m5-8"
+    assert providers.catalogue_key("Apple M3 Ultra", 60) == "m3-ultra-60"
+    assert providers.catalogue_key("Apple M3 Pro", 18) == "m3-pro"
+    assert providers.catalogue_key("Apple M6", 12) == "m6"
 
 
 @pytest.mark.parametrize("key, against_m5", [
     ("m1", 0.164), ("m1-max-24", 0.568), ("m2-8", 0.206), ("m2-ultra", 1.746),
-    ("m3-max", 1.059), ("m4-pro-16", 0.513), ("m5-pro", 2.173), ("m5-max", 4.394)])
+    ("m3-max", 1.059), ("m4-pro-16", 0.513), ("m5-pro", 2.173), ("m5-max", 4.394),
+    ("m3-pro-14", 0.380), ("m3-pro", 0.482), ("m3-ultra-60", 1.518),
+    ("m3-ultra", 2.079), ("m5-ultra", 6.864), ("m6", 1.356)])
 def test_apple_chips_are_as_fast_against_the_m5_as_in_the_public_test(key, against_m5):
     """The shares are from llama.cpp discussion 4167 on GitHub."""
     speed = catalogue.get(key).achievable_tflops / catalogue.get("m5").achievable_tflops

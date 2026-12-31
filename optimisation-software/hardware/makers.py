@@ -98,7 +98,7 @@ MAKERS = {maker.name: maker for maker in (
                               "qwen3-0.6b": 1.08, "qwen3-1.7b": 0.93,
                               "smollm2-135m": 0.98, "smollm2-360m": 1.00,
                               "smollm2-1.7b": 0.99, "tinyllama-1.1b": 0.86},
-                          # The M5 has AI hardware in its GPU cores. It speeds up
+                          # The M5 and M6 have AI hardware in their GPU cores. It speeds up
                           # the main arithmetic and not the rest of training, so
                           # older chips are less far behind in training than in
                           # reading, most of all with long text. From the same four
@@ -106,7 +106,7 @@ MAKERS = {maker.name: maker for maker in (
                           # (benchmarks/ipad/results): 4.0 times as fast for the
                           # main work and 2.3 times for the part that grows with
                           # the length. No M1, M3 or M4 has been tested.
-                          alike=("m5",), other_speed=1.09, other_length=0.57),
+                          alike=("m5", "m6"), other_speed=1.09, other_length=0.57),
         trainer="training.mlx_trainer:Trainer", scan="hardware.quick_scan:scan",
         meter="hardware.mac_power:EnergyMeter",
         meter_reads="GPU of the whole Mac and CPU of the training program",

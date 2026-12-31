@@ -41,16 +41,18 @@ def _d(key, name, vendor, kind, tflops, mem, bw, tdp, idle, link, mfu,
 
 #: How fast each GPU core of an Apple chip is: tokens a second reading text with
 #: the same 7B model at 8 bits, from the public results in llama.cpp discussion
-#: 4167 on GitHub (read 30 Dec 2026). The middle one where a chip has several.
+#: 4167 on GitHub (read 31 Dec 2026). The middle one where a chip has several.
 #: From M1 to M4 a chip is usually within 3% of the others in its generation, core
-#: for core. The M5 has AI hardware in every core, so each is about 3 times as fast.
+#: for core. The M5 and M6 have AI hardware in every core, so each is about 3 times
+#: as fast.
 #: Training goes over the text forwards and backwards, so this is a guide to it.
 _APPLE_CORE = {
     "m1": 15.1, "m1-pro": 16.8, "m1-max": 16.9, "m1-ultra": 16.3,
     "m2": 18.3, "m2-pro": 18.1, "m2-max": 17.9, "m2-ultra": 16.6,
-    "m3": 18.8, "m3-max": 18.9,
+    "m3": 18.8, "m3-pro": 19.3, "m3-max": 18.9, "m3-ultra": 18.3,
     "m4": 22.4, "m4-pro": 22.7, "m4-max": 22.4,
-    "m5": 71.5, "m5-pro": 79.6, "m5-max": 78.6,
+    "m5": 71.5, "m5-pro": 79.6, "m5-max": 78.6, "m5-ultra": 61.4,
+    "m6": 80.9,
 }
 
 #: The share of its peak the M5 reaches here. Every other Apple chip follows from it.
@@ -200,8 +202,16 @@ _DEVICES = [
        "fraction of the power - the interesting Apple case.", Provenance.ESTIMATED),
     _d("m3", "M3", _APPLE, "SoC", 4.1, 24, 100, 22, 2, UNI, _apple("m3", 10, 4.1),
        "LPDDR5", "Consumer", "community benchmarks", prov=Provenance.ESTIMATED),
+    _d("m3-pro", "M3 Pro", _APPLE, "SoC", 6.4, 36, 150, 35, 3, UNI, _apple("m3-pro", 18, 6.4),
+       "LPDDR5", "Consumer", "Apple M3 Pro announcement (memory)",
+       "Peak and power are 18/40 of the M3 Max figures here, which are estimates.",
+       Provenance.ESTIMATED),
     _d("m3-max", "M3 Max", _APPLE, "SoC", 14.2, 128, 400, 78, 5, UNI, _apple("m3-max", 40, 14.2),
        "LPDDR5", "Consumer", "community benchmarks", prov=Provenance.ESTIMATED),
+    _d("m3-ultra", "M3 Ultra", _APPLE, "SoC", 28.4, 512, 800, 125, 8, UNI, _apple("m3-ultra", 80, 28.4),
+       "LPDDR5", "Workstation", "Apple M3 Ultra announcement (memory and bandwidth)",
+       "Two M3 Max chips joined, so the peak is twice the M3 Max figure here. Power "
+       "is an estimate, not a measurement.", Provenance.ESTIMATED),
     _d("m4", "M4", _APPLE, "SoC", 4.6, 32, 120, 22, 2, UNI, _apple("m4", 10, 4.6),
        "LPDDR5X", "Consumer", "community benchmarks", prov=Provenance.ESTIMATED),
     _d("m4-pro", "M4 Pro", _APPLE, "SoC", 9.2, 64, 273, 45, 3, UNI, _apple("m4-pro", 20, 9.2),
@@ -228,6 +238,15 @@ _DEVICES = [
        "LPDDR5X", "Workstation", "Apple MacBook Pro specifications (memory and bandwidth)",
        "Sold with 36 GB only. Peak and power are 32/40 of the 40-core figures here, "
        "which are estimates.", Provenance.ESTIMATED),
+    _d("m5-ultra", "M5 Ultra", _APPLE, "SoC", 147.2, 512, 1228, 145, 8, UNI, _apple("m5-ultra", 80, 147.2),
+       "LPDDR5X", "Workstation", "Apple Mac Studio specifications (memory and bandwidth)",
+       "Two M5 Max chips joined, so the peak is twice the M5 Max figure here. Power "
+       "is an estimate, not a measurement.", Provenance.ESTIMATED),
+    _d("m6", "M6", _APPLE, "SoC", 23.9, 32, 170, 31, 2, UNI, _apple("m6", 12, 23.9),
+       "LPDDR5X", "Consumer", "Apple M6 announcement (memory and bandwidth)",
+       "Apple gives GPU compute only as nearly 30% over the M5, so the peak is 1.3 "
+       "times the M5 figure here. Power is the M5's measured power for 12 cores "
+       "instead of 10, not a measurement.", Provenance.ESTIMATED),
 
     # ---- CPUs -------------------------------------------------------------
     # Much slower for this work, but they have plenty of memory.
@@ -247,9 +266,12 @@ _FEWER_CORES = {
     "m1-max": (32, ((24, 64, 400),)), "m1-ultra": (64, ((48, 128, 800),)),
     "m2": (10, ((8, 24, 100), (9, 8, 100))), "m2-pro": (19, ((16, 32, 200),)),
     "m2-max": (38, ((30, 96, 400),)), "m2-ultra": (76, ((60, 192, 800),)),
-    "m3": (10, ((8, 24, 100),)), "m3-max": (40, ((30, 96, 300),)),
+    "m3": (10, ((8, 24, 100),)), "m3-pro": (18, ((14, 36, 150),)),
+    "m3-max": (40, ((30, 96, 300),)), "m3-ultra": (80, ((60, 256, 800),)),
     "m4": (10, ((8, 32, 120),)), "m4-pro": (20, ((16, 64, 273),)),
-    "m4-max": (40, ((32, 36, 410),)), "m5-pro": (20, ((16, 64, 307),)),
+    "m4-max": (40, ((32, 36, 410),)), "m5": (10, ((8, 32, 153),)),
+    "m5-pro": (20, ((16, 64, 307),)),
+    "m5-ultra": (80, ((64, 256, 1228),)),
 }
 
 

@@ -84,7 +84,7 @@ def test_older_apple_chips_are_less_far_behind_with_long_text():
 
 def test_only_chips_built_differently_from_the_measured_one_are_changed():
     apple = makers.MAKERS["Apple"].training
-    for key in ("m5", "m5-pro-16", "m5-max", "m5-max-32"):
+    for key in ("m5", "m5-pro-16", "m5-max", "m5-max-32", "m5-ultra", "m6"):
         assert makers.training_for(catalogue.get(key)) is apple
     older = makers.training_for(catalogue.get("m4"))
     assert older.speed == pytest.approx(apple.speed * 1.09)
