@@ -1,6 +1,7 @@
 """A trainer that only pretends, for testing runs without a model or a Mac."""
 from __future__ import annotations
 
+import json
 import os
 import time
 
@@ -9,7 +10,7 @@ class Trainer:
     train_steps, test_steps, tokens = 20, 4, 1234
 
     def __init__(self, run, folder) -> None:
-        self.events, self.loaded = [], False
+        self.events, self.loaded, self.folder = [], False, folder
         self.pace = float(os.environ.get("PRACTICE_STEP", "0"))
         self.fail = os.environ.get("PRACTICE_FAIL")
 
@@ -38,6 +39,10 @@ class Trainer:
     def step(self) -> float:
         assert self.loaded
         time.sleep(self.pace)
+        if self.folder:
+            with (self.folder / "answers.jsonl").open("a", encoding="utf-8") as out:
+                out.write(json.dumps({"row": self.done, "text": "What is this?",
+                                      "answer": "A tune."}) + "\n")
         self.done += 1
         self.events.append(("answer", self.done))
         return self.done / self.count

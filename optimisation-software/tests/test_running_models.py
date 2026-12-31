@@ -45,6 +45,11 @@ def test_what_cannot_be_started_is_explained(setup, said):
     assert said in runs.problem(MAC, setup, DATA)
 
 
+def test_the_examples_that_can_be_started_here_are_known():
+    assert [item.id for item in saved.EXAMPLE_SETUPS if not runs.setup_problem(item)] == [
+        "example-small", "example-answer"]
+
+
 def test_a_setup_keeps_its_longest_answer_only_when_it_writes():
     raw = {**WRITE.stored(), "answer_tokens": 64}
     kept = saved.parse_setup(raw, "saved-2")
@@ -122,6 +127,40 @@ def test_a_short_trial_is_offered_until_the_length_of_the_answers_is_known(tmp_p
     _finished(tmp_path, "all", WRITE, 35, examples=5000, finished=2.0)
     _finished(tmp_path, "again", WRITE, 50, examples=saved.TRIAL, finished=3.0)
     assert learned.answer_length(WRITE, DATA.id) == 35
+
+
+def _trained(tmp_path, name="taught", model=WRITE.model, status="finished"):
+    folder = tmp_path / "runs" / name
+    folder.mkdir(parents=True)
+    train = replace(WRITE, method="lora", answer_tokens=None, model=model)
+    estimate = saved.estimate(MAC, train, DATA, learn=False)
+    (folder / "run.json").write_text(json.dumps({
+        "setup": train.stored(), "data": DATA.stored(), "stages": runs._stages(estimate)}))
+    (folder / "weights.safetensors").touch()
+    return replace(WRITE, trained=name)
+
+
+def test_a_setup_can_use_a_model_that_was_trained_here(tmp_path, monkeypatch):
+    monkeypatch.delenv("TRAINING_TRAINER", raising=False)
+    setup = _trained(tmp_path)
+    kept = saved.parse_setup(setup.stored(), "saved-3")
+    assert kept.trained == "taught" and "trained here" in kept.description
+    assert runs._cannot_use("taught", kept) is None
+    assert "another model" in runs._cannot_use("taught", replace(kept, model="qwen3-0.6b"))
+    (tmp_path / "runs" / "taught" / "weights.safetensors").unlink()
+    assert "no longer on this computer" in runs._cannot_use("taught", kept)
+    assert "not found" in runs.problem(MAC, replace(kept, trained="gone"), DATA)
+    # A job that trains starts from the published model.
+    assert "trained" not in saved.parse_setup(
+        {**setup.stored(), "method": "lora"}, "saved-3").stored()
+    for wrong in ("../other", "", 3, "a" * 90):
+        with pytest.raises(saved.DeviceError, match="from the list"):
+            saved.parse_setup({**setup.stored(), "trained": wrong}, "saved-3")
+
+
+def test_a_trained_model_may_answer_at_another_length(tmp_path):
+    _finished(tmp_path, "plain", WRITE, 40)
+    assert learned.answer_length(replace(WRITE, trained="taught"), DATA.id) is None
 
 
 def test_answers_cut_short_say_nothing_about_a_longer_limit(tmp_path):

@@ -461,6 +461,15 @@ which is far quicker. On Apple chips both come from tests on an M5: writing was 
 out on average and reading 11%. Jobs that answer a dataset were tested on their own,
 as the README says. Other makers' chips use their published memory speed.
 
+Either can have `trained`, the `id` of a training from `GET /api/v1/trained-models`,
+to use the model it made in place of the published one. That request lists the
+trainings on this computer whose model is still here.
+
+`GET /api/v1/runs/{id}/answers/measure` counts what a finished run wrote, as
+`datasets/measure` counts a file. The run's `id` can then be one of the `files` in a
+dataset's `own`, with `text`, `answer` or both as its `columns`. The answers stay with
+the run when the dataset is deleted.
+
 The first time, the estimate takes every answer to be as long as `answer_tokens`
 allows, so most jobs end sooner. After a job has finished, the same model with the same
 `goal` and data is estimated from how long its answers were.
@@ -762,6 +771,12 @@ A job that runs or tests a model can use what an earlier one in the list learned
 it `after`, the earlier job's place, counting from 0. Both need the same `model`. It
 always runs after that job, and is left out if that job does not finish. If its setup
 has no `goal`, the model is shown each example with nothing added, as in training.
+
+A job can also have the answers an earlier job writes as its data: give it `reads`, that
+job's place, in place of a `dataset_id`. A job that trains then reads each example with
+its answer, and any other job reads the answers alone. The plan takes the answers to be as
+long as they were last time, or as long as they can be. Once they are written, the job is
+estimated again from their real number and length, but keeps the hours it was given.
 
 It takes from 2 to 12. All the work is planned as one job, which picks the half-hours.
 The jobs are then put in the order that costs least in those half-hours, unless

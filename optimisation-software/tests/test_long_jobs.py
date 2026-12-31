@@ -13,6 +13,7 @@ from app import long_jobs as page
 from core import long_jobs as rules
 from core import price_forecast as pf
 from core.outlook import Outlook
+from hardware import saved
 
 UTC = timezone.utc
 START = datetime(2026, 11, 2, 9, 0, tzinfo=UTC)
@@ -614,3 +615,31 @@ def test_a_job_that_uses_a_trained_model_waits_for_it(lined_up):
 def test_jobs_that_cannot_be_joined_say_why(lined_up, change, said):
     with pytest.raises(ValueError, match=said):
         _chain(**change)
+
+
+def _fed(source=0, writes=True, third=None):
+    setups = {"small": saved.ModelSetup("small", "small", "qwen25-0.5b", "inference",
+                                        answer_tokens=50 if writes else None),
+              "large": saved.ModelSetup("large", "large", "qwen25-0.5b", "lora")}
+    given = _several("small", "large")
+    given["training"]["jobs"][1].update(reads=source, **(third or {}))
+    mac = saved.SavedDevice("this", "Mac", "apple-m5", 1, memory_gb=16, source="detected")
+    data = saved.Dataset("mine", "Questions", 4000, 100)
+    return page.post("/api/v1/long-jobs/plan", given, lambda training: (
+        mac, setups[training["setup_id"]], data))["job"]
+
+
+def test_a_job_that_reads_answers_waits_for_them(lined_up):
+    job = _fed()
+    assert [row["place"] for row in job["jobs"]] == [0, 1]
+    assert job["jobs"][1]["what"] == "large on the answers from job 1"
+    assert job["training"]["jobs"][1]["reads"] == 0
+
+
+@pytest.mark.parametrize("change, said", [
+    ({"source": 1}, "above it"), ({"source": True}, "above it"),
+    ({"source": "0"}, "above it"), ({"writes": False}, "writes no answers"),
+    ({"third": {"most_examples": 0}}, "whole number")])
+def test_answers_that_cannot_be_read_say_why(lined_up, change, said):
+    with pytest.raises(ValueError, match=said):
+        _fed(**change)

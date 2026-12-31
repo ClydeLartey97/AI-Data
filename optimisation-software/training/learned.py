@@ -119,7 +119,7 @@ def _answers(folder: str, changed: int) -> dict | None:
         if state["status"] != "finished":
             return None
         return {"finished": state["finished"], "data": run["data"]["id"],
-                "setup": run["setup"], "length": used["written"] / used["examples"],
+                "setup": run["setup"], "uses": run.get("uses"), "length": used["written"] / used["examples"],
                 "examples": used["examples"],
                 "cut": used["cut"] / used["examples"]}
     except (OSError, ValueError, KeyError, TypeError, ZeroDivisionError):
@@ -136,7 +136,7 @@ def answer_length(setup, data_id: str) -> float | None:
             row = _answers(str(path.parent), path.stat().st_mtime_ns)
         except OSError:
             continue
-        if row and row["data"] == data_id and all(
+        if row and row["data"] == data_id and row["uses"] == setup.trained and all(
                 row["setup"].get(key, default) == getattr(setup, key)
                 for key, default in (("model", None), ("goal", ""))) and (
                     row["cut"] < MOST_CUT

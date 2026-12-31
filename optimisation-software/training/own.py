@@ -19,6 +19,8 @@ MOST_BYTES = 1_000_000_000
 #: Copies that no saved dataset uses are deleted after this long.
 UNUSED_FOR = 86_400
 _NAME = re.compile(r"[0-9a-f]{32}")
+#: A run on this computer. What its model wrote can be used as data where it lies.
+_RUN = re.compile(r"\d{8}-\d{6}-[0-9a-f]{6}")
 #: How much of an example the model is shown before it writes the rest itself.
 PROMPT_WORDS = 24
 
@@ -28,6 +30,10 @@ def folder() -> Path:
 
 
 def _path(name: str) -> Path:
+    if _RUN.fullmatch(name):
+        from training import runs  # it needs this file first
+
+        return runs.root() / name / "answers.jsonl"
     if not _NAME.fullmatch(name):
         raise ValueError("that is not the name of a copy")
     return folder() / f"{name}.jsonl"
@@ -76,7 +82,8 @@ def here(kept: dict) -> bool:
 
 def delete(kept: dict | None) -> None:
     for name in (kept or {}).get("files", ()):
-        _path(name).unlink(missing_ok=True)
+        if _NAME.fullmatch(name):  # answers stay with the run that wrote them
+            _path(name).unlink(missing_ok=True)
 
 
 def tidy(used: set[str], now: float | None = None) -> None:

@@ -9,7 +9,7 @@ import pytest
 
 from hardware import saved
 from tests.test_training_runs import DATA, ESTIMATE, MAC, SETUP, _own_folders  # noqa: F401
-from training import batches, runs
+from training import batches, own, runs
 
 
 def _at(seconds: float) -> str:
@@ -151,3 +151,63 @@ def test_a_job_is_left_out_when_the_training_it_needs_fails(monkeypatch):
     assert found["message"].endswith("train, use.")
     assert found["items"][1]["run_id"] is None
     assert "did not finish" in found["items"][1]["message"]
+
+
+def _fed(method="inference", setup=None):
+    """A job that writes answers, and one that has them as its data."""
+    writes = saved.ModelSetup("write", "Write", SETUP.model, "inference", answer_tokens=20)
+    then = setup or saved.ModelSetup(
+        "then", "Then", SETUP.model, method,
+        answer_tokens=20 if method == "inference" else None)
+    items = _items("write", "then")
+    items[0].update(setup=writes, estimate={**ESTIMATE, "section_profile": [
+        {"label": "loading", "share": 0.1, "coefficient": 0.5},
+        {"label": "answering", "share": 0.9, "coefficient": 1.0}]})
+    data = runs.as_data(writes, DATA, then.trains)
+    items[1].update(setup=then, data=data, reads=0, estimate=saved.estimate(MAC, then, data))
+    return items
+
+
+@pytest.mark.parametrize("method", ["inference", "evaluation", "lora"])
+def test_a_job_reads_what_the_one_before_it_wrote(method):
+    found = _until(batches.start("Both", _fed(method), [0, 1],
+                                 [[{"start": _at(0), "hours": 1.0}]] * 2, [], "GBP", "GB"),
+                   _over)
+    assert found["status"] == "finished", found["message"]
+    first, second = (item["run_id"] for item in found["items"])
+    data = json.loads((runs.root() / second / "run.json").read_text())["data"]
+    assert data["own"] == {"files": [first], "columns": (
+        ["text", "answer"] if method == "lora" else ["answer"])}
+    wrote = runs.find(first)["results"]
+    assert data["examples"] == wrote["examples"]
+
+
+def test_answers_can_be_read_as_data_and_stay_with_their_run(tmp_path):
+    name = "20261231-120000-abcdef"
+    folder = runs.root() / name
+    folder.mkdir(parents=True)
+    lines = [{"row": at, "text": f"Question {at}?", "answer": answer}
+             for at, answer in enumerate(["One.", "", "Two."])]
+    (folder / "answers.jsonl").write_text("".join(json.dumps(row) + "\n" for row in lines))
+    kept = {"files": [name], "columns": ["answer"]}
+    assert own.here(kept)
+    assert ["".join(parts) for parts in own.examples(kept)] == ["One.", "Two."]
+    both = own.examples({**kept, "columns": ["text", "answer"]})
+    assert "".join(both[0]) == "Question 0?\n\nOne."
+    own.delete(kept)
+    own.tidy(set(), now=time.time() + 10 * own.UNUSED_FOR)
+    assert own.here(kept)
+    assert saved.parse_dataset({"name": "Mine", "examples": 2, "tokens_each": 3,
+                                "own": kept}, "saved-1").own == kept
+
+
+def test_what_a_run_wrote_is_counted_like_a_file():
+    found = _until(batches.start("Both", _fed(), [0, 1],
+                                 [[{"start": _at(0), "hours": 1.0}]] * 2, [], "GBP", "GB"),
+                   _over)
+    name = found["items"][0]["run_id"]
+    counted = runs.measured_answers(name)
+    assert counted["copy"] == name and counted["examples"] == 20
+    assert [row["name"] for row in counted["columns"]] == ["text", "answer"]
+    assert all(row["tokens"] > 0 for row in counted["columns"])
+    assert runs.measured_answers("nothing") is None

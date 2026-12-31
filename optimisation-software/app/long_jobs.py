@@ -48,8 +48,9 @@ SAME_PRICE = 1.0
 COUNT_LASTS = timedelta(minutes=10)
 #: What a training job names, and how long it takes to carry on after a pause.
 TRAINING = {"device_id", "setup_id", "dataset_id", "most_examples", "pue"}
-#: One of several can also use the model that an earlier one trains.
-ONE_OF_SEVERAL = TRAINING | {"after"}
+#: One of several can also use the model that an earlier one trains, or have the
+#: answers that an earlier one writes as its data.
+ONE_OF_SEVERAL = TRAINING | {"after", "reads"}
 RELOAD_MINUTES = 1
 #: What a request for several training jobs has.
 SEVERAL = {"jobs", "pue", "keep_order"}
@@ -230,9 +231,17 @@ def _several(given: dict, picked) -> tuple[dict, list, dict]:
     keep = given.get("keep_order", False)
     if not isinstance(keep, bool):
         raise ValueError("keep_order must be true or false")
-    rows = [_trained({**{key: item[key] for key in TRAINING & set(item)},
-                      "pue": given.get("pue", 1.0)}, picked) for item in wanted]
+    rows = []
     for at, item in enumerate(wanted):
+        kept = {**{key: item[key] for key in TRAINING & set(item)},
+                "pue": given.get("pue", 1.0)}
+        source = item.get("reads")
+        rows.append(_trained(kept, picked if source is None else
+                             _reading(source, at, rows, picked)))
+        if source is not None:
+            rows[at][0].update(reads=source, dataset_id=rows[source][0]["dataset_id"],
+                               what=f"{rows[at][1][1].name} on the "
+                               f"answers from job {source + 1}")
         if (source := item.get("after")) is not None:
             _joined(source, at, rows)
             rows[at][0].update(after=source, what=f"{rows[at][0]['what']}, with the "
@@ -250,6 +259,28 @@ def _several(given: dict, picked) -> tuple[dict, list, dict]:
         "runtime_high_hours": sum(row[2]["runtime_high_hours"] for row in rows),
         "it_power_kw": sum(row[2]["it_power_kw"] * each
                            for row, each in zip(rows, hours)) / sum(hours)})
+
+
+def _reading(source, at: int, rows: list, picked):
+    """Picks what job `at` names, with what job `source` writes as its data."""
+    if isinstance(source, bool) or not isinstance(source, int) or not 0 <= source < at:
+        raise ValueError(f"job {at + 1} can only use answers from a job above it")
+    _, writes, asked = rows[source][1]
+    if writes.trains or not writes.answer_tokens:
+        raise ValueError(f"job {source + 1} writes no answers for job {at + 1} to use")
+
+    def pick(given: dict) -> tuple:
+        # Its own dataset is not used, so any that is still saved will do.
+        device, setup, _ = picked({**given, "dataset_id": rows[source][0]["dataset_id"],
+                                   "most_examples": None})
+        data = training_runs.as_data(writes, asked, setup.trains)
+        most = given.get("most_examples")
+        if most is not None:
+            if isinstance(most, bool) or not isinstance(most, int) or most < 1:
+                raise ValueError("most_examples must be a whole number above 0")
+            data = replace(data, examples=min(most, data.examples))
+        return device, setup, data
+    return pick
 
 
 def _joined(source, at: int, rows: list) -> None:
@@ -280,8 +311,10 @@ def _arrange(job: rules.LongJob, started: list[int]) -> None:
     left = [number for number in range(len(parts)) if number not in started]
     if not job.training["keep_order"]:
         begin = sum(parts[number].hours for number in started)
-        after = {left.index(number): left.index(source) for number in left
-                 if (source := job.training["jobs"][number].get("after")) in left}
+        after = {left.index(number): {
+            left.index(source) for key in ("after", "reads")
+            if (source := job.training["jobs"][number].get(key)) in left}
+            for number in left}
         found = batch.cheapest_order([parts[number] for number in left], line, begin,
                                      job.restart_hours, after)
         left = [left[at] for at in found]
@@ -442,7 +475,8 @@ def _start(job: rules.LongJob, month, published: dict, picked) -> None:
         _arrange(job, [])
         job.run_id = batches.start(job.name, [
             {"device": device, "setup": setup, "data": data, "estimate": each,
-             "what": row["what"], "pue": kept["pue"], "after": row.get("after")}
+             "what": row["what"], "pue": kept["pue"], "after": row.get("after"),
+             "reads": row.get("reads")}
             for ((device, setup, data), each), row in zip(found, kept["jobs"])],
             job.training["order"], _shares(job), _prices(job, month), "GBP", "GB")
         return

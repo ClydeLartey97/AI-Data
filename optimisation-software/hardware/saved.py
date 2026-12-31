@@ -144,6 +144,9 @@ class ModelSetup:
     #: The longest answer to each example, for a job that runs the model. None
     #: counts the examples themselves as what it writes.
     answer_tokens: int | None = None
+    #: The finished training on this computer whose model it runs or tests, or None for
+    #: the model as it was published.
+    trained: str | None = None
     #: "saved" or "example".
     source: str = "saved"
 
@@ -153,7 +156,8 @@ class ModelSetup:
 
     @property
     def description(self) -> str:
-        parts = [models.CATALOGUE[self.model].name, METHOD_NAMES[self.method]]
+        parts = [models.CATALOGUE[self.model].name
+                 + (" trained here" if self.trained else ""), METHOD_NAMES[self.method]]
         if self.answer_tokens:
             parts.append(f"answers of up to {self.answer_tokens:,} tokens")
         if self.trains or self.passes > 1:
@@ -167,8 +171,8 @@ class ModelSetup:
         kept = {key: getattr(self, key) for key in (
             "id", "name", "model", "method", "passes", "batch_size",
             "sequence_length", "precision", "accelerators", "goal")}
-        return {**kept, **({"answer_tokens": self.answer_tokens}
-                           if self.answer_tokens else {})}
+        return {**kept, **{key: getattr(self, key) for key in (
+            "answer_tokens", "trained") if getattr(self, key)}}
 
     @property
     def asked_tokens(self) -> float:
@@ -486,6 +490,10 @@ def parse_setup(raw: dict, setup_id: str) -> ModelSetup:
     longest = None
     if runs and raw.get("answer_tokens") is not None:
         longest = _whole(raw, "answer_tokens", "the longest answer", 1, 100_000)
+    trained = raw.get("trained") if METHODS[method] is None else None
+    if trained is not None and not (isinstance(trained, str)
+                                    and re.fullmatch(r"[\w-]{1,80}", trained)):
+        raise DeviceError("choose the trained model from the list")
     return ModelSetup(
         setup_id, name, model, method,
         _whole(raw, "passes", "the number of passes", 1, 10_000),
@@ -493,7 +501,7 @@ def parse_setup(raw: dict, setup_id: str) -> ModelSetup:
         _whole(raw, "sequence_length", "the longest example", 2048, 10_000_000),
         precision, used, _text(raw, "goal", "what it should do" if runs else
                                "what it should learn", 2000 if runs else 200),
-        longest)
+        longest, trained)
 
 
 def _columns(raw: dict) -> list[str]:
@@ -510,8 +518,8 @@ def _own(raw) -> dict | None:
         return None
     names = raw.get("files") if isinstance(raw, dict) else None
     if (not isinstance(names, list) or not 1 <= len(names) <= 100
-            or not all(isinstance(name, str) and re.fullmatch("[0-9a-f]{32}", name)
-                       for name in names)):
+            or not all(isinstance(name, str) and re.fullmatch(
+                r"[0-9a-f]{32}|\d{8}-\d{6}-[0-9a-f]{6}", name) for name in names)):
         raise DeviceError("the copy of the file could not be read")
     return {"files": list(names), "columns": _columns(raw)}
 

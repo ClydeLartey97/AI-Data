@@ -545,6 +545,10 @@ def make_handler(days: int, job: Job, cache: _Cache, sim_cache: _Cache,
                                  "totals": results.totals(history),
                                  "energy_method": training_runs.power_method()})
                 return
+            if path == "/api/v1/trained-models":
+                self._send_json({"api_version": api.API_VERSION,
+                                 "models": training_runs.trained()})
+                return
             if found := re.fullmatch(r"/api/v1/runs/([\w-]+)/answers", path):
                 sheet = training_runs.answers(found[1])
                 if sheet is None:
@@ -553,16 +557,26 @@ def make_handler(days: int, job: Job, cache: _Cache, sim_cache: _Cache,
                     self._send(sheet.encode("utf-8-sig"), 200, "text/csv; charset=utf-8",
                                name=f"answers-{found[1]}.csv")
                 return
+            if found := re.fullmatch(r"/api/v1/runs/([\w-]+)/answers/measure", path):
+                try:
+                    counted = training_runs.measured_answers(found[1])
+                except dataset_file.DatasetFileError:
+                    counted = None  # it finished without writing any
+                self._send_json({"api_version": api.API_VERSION, **counted} if counted else
+                                {"error": "that run wrote no answers"},
+                                200 if counted else 404)
+                return
             if path == "/api/v1/hardware-scan":
                 self._send_json({"api_version": api.API_VERSION, **scans.status()})
                 return
             if path in _SHELVES:
                 _, _, many, listed = _SHELVES[path]
                 try:
-                    self._send_json({
-                        "api_version": api.API_VERSION,
-                        many: [item.public() for item in listed()],
-                    })
+                    rows = [item.public() for item in listed()]
+                    if many == "setups":
+                        for row, item in zip(rows, listed()):
+                            row["runs_here"] = training_runs.setup_problem(item) is None
+                    self._send_json({"api_version": api.API_VERSION, many: rows})
                 except saved_devices.DeviceError as exc:
                     self._send_json({"error": str(exc)}, 422)
                 return

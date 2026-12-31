@@ -68,11 +68,12 @@ def test_too_many_jobs_are_refused():
 @pytest.mark.parametrize("seed", range(20))
 def test_a_job_comes_after_the_one_it_needs_at_the_least_cost(seed):
     parts, line = _case(seed)
-    after = {number: number // 2 for number in range(1, len(parts), 2)}
+    after = {number: {number // 2} for number in range(1, len(parts), 2)}
     found = batch.cheapest_order(parts, line, reload_hours=1 / 60, after=after)
 
     def allowed(order):
-        return all(order.index(first) < order.index(then) for then, first in after.items())
+        return all(order.index(first) < order.index(then)
+                   for then, firsts in after.items() for first in firsts)
     assert sorted(found) == list(range(len(parts))) and allowed(found)
     least = min(batch.order_cost(parts, order, line, reload_hours=1 / 60)
                 for order in permutations(range(len(parts))) if allowed(order))

@@ -15,8 +15,10 @@ import sys
 import threading
 import time
 import uuid
+from dataclasses import replace
 from pathlib import Path
 
+from hardware import saved
 from hardware.saved import Dataset, ModelSetup, SavedDevice
 from training import runs
 from training.runs import ACTIVE, RunError
@@ -55,7 +57,8 @@ def start(name: str, items: list[dict], order: list[int], sections: list[list],
           prices: list, currency: str, market: str | None = None) -> str:
     """Start a batch and return its id. Each item has the `device`, `setup`,
     `data` and `estimate` of one job, what to call it, and its `pue`. `after` is
-    the number of the one whose trained model it uses, if any.
+    the number of the one whose trained model it uses, if any, and `reads` of the one
+    whose answers are its data.
     `sections` has the times of each, in the order the items were given."""
     for item in items:
         reason = runs.problem(item["device"], item["setup"], item["data"],
@@ -77,7 +80,7 @@ def start(name: str, items: list[dict], order: list[int], sections: list[list],
         "items": [{"what": item["what"], "pue": item["pue"],
                    "device": item["device"].stored(), "setup": item["setup"].stored(),
                    "data": item["data"].stored(), "estimate": item["estimate"],
-                   "after": item.get("after")}
+                   "after": item.get("after"), "reads": item.get("reads")}
                   for item in items]})
     with (folder / "log.txt").open("wb") as log:
         process = subprocess.Popen(
@@ -174,12 +177,22 @@ class Runner:
         item = self.batch["items"][number]
         before = sum(bool(kept) for at, kept in enumerate(self.items) if at != number)
         name = f"{self.batch['name']}, {before + 1} of {len(self.items)}"
-        source = item.get("after")
-        if source is not None and self.items[source].get("status") != "finished":
-            self.items[number] = {"status": "failed", "message": (
-                "It needs the model from a training that did not finish.")}
-            return False
-        uses = self.items[source]["run_id"] if source is not None else None
+        needed = {}
+        for key, what in (("after", "the model from a training"),
+                          ("reads", "the answers from a job")):
+            source = item.get(key)
+            if source is None:
+                continue
+            if self.items[source].get("status") != "finished":
+                self.items[number] = {"status": "failed", "message": (
+                    f"It needs {what} that did not finish.")}
+                return False
+            needed[key] = self.items[source]["run_id"]
+        device = SavedDevice(**item["device"], source="detected")
+        setup, data = ModelSetup(**item["setup"]), Dataset(**item["data"])
+        estimate = item["estimate"]
+        if "reads" in needed:
+            data, estimate = self._answers(item, needed["reads"], device, setup, data)
         for tried in range(TRIES):
             if tried:
                 until = self.clock() + TRY_EVERY
@@ -189,17 +202,29 @@ class Runner:
                 return False
             try:
                 run = runs.start(
-                    name, SavedDevice(**item["device"], source="detected"),
-                    ModelSetup(**item["setup"]), Dataset(**item["data"]),
-                    item["estimate"], plan["sections"][number], plan["prices"],
+                    name, device, setup, data, estimate,
+                    plan["sections"][number], plan["prices"],
                     self.batch["currency"], item["pue"], self.batch["market"],
-                    days=31, batch=self.batch["id"], uses=uses)
+                    days=31, batch=self.batch["id"], uses=needed.get("after"))
             except RunError as error:
                 self.items[number] = {"status": "failed", "message": str(error)}
             else:
                 self.items[number] = {"run_id": run["id"]}
                 return True
         return False
+
+    def _answers(self, item: dict, run_id: str, device: SavedDevice,
+                 setup: ModelSetup, planned: Dataset) -> tuple[Dataset, dict]:
+        """The answers of an earlier job as data, and what this job takes now that
+        their length is known."""
+        source = self.batch["items"][item["reads"]]
+        data = runs.as_data(ModelSetup(**source["setup"]), Dataset(**source["data"]),
+                            setup.trains, run_id)
+        data = replace(data, examples=min(data.examples, planned.examples))
+        try:
+            return data, saved.estimate(device, setup, data)
+        except saved.DeviceError:
+            return data, item["estimate"]
 
     def work(self) -> None:
         self.write("waiting")

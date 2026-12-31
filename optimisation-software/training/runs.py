@@ -12,6 +12,7 @@ try:
 except ImportError:  # Windows, where runs cannot be started
     fcntl = None
 import csv
+import hashlib
 import io
 import json
 import math
@@ -27,7 +28,7 @@ from pathlib import Path
 import psutil
 
 from core import models
-from hardware import makers
+from hardware import dataset_file, makers
 from hardware.saved import MOST_ROUNDS, Dataset, ModelSetup, SavedDevice
 from training import files, learned, own, results, stream
 
@@ -51,13 +52,8 @@ def _practice() -> bool:
     return bool(os.environ.get("TRAINING_TRAINER"))
 
 
-def problem(device: SavedDevice, setup: ModelSetup, data: Dataset,
-            fits: bool = True) -> str | None:
-    """Why this job cannot run here, or None if it can."""
-    if device.source != "detected":
-        return "Only jobs on this computer can be started from here."
-    if not fits:
-        return "This setup does not fit this computer."
+def setup_problem(setup: ModelSetup) -> str | None:
+    """Why this setup cannot be run here with any data, or None if it can."""
     running = setup.method in RUNNING
     if not running and setup.method not in ("lora", "fine_tuning"):
         return "Training from scratch cannot be started from here so far."
@@ -71,6 +67,21 @@ def problem(device: SavedDevice, setup: ModelSetup, data: Dataset,
         names = ", ".join(source["name"] for source in files.MODELS.values())
         return (f"{models.CATALOGUE[setup.model].name} cannot be "
                 f"{'run' if running else 'trained'} from here yet. Available: {names}.")
+    return None
+
+
+def problem(device: SavedDevice, setup: ModelSetup, data: Dataset,
+            fits: bool = True) -> str | None:
+    """Why this job cannot run here, or None if it can."""
+    if device.source != "detected":
+        return "Only jobs on this computer can be started from here."
+    if not fits:
+        return "This setup does not fit this computer."
+    if reason := setup_problem(setup):
+        return reason
+    running = setup.method in RUNNING
+    if setup.trained and (reason := _cannot_use(setup.trained, setup)):
+        return reason
     if data.id not in files.DATASETS and not data.link and not data.own:
         return ("This data can be planned with but not used from here. Add "
                 "a file and keep a copy of it, use a Hugging Face link, or pick "
@@ -171,6 +182,7 @@ def start(job_id: str, device: SavedDevice, setup: ModelSetup, data: Dataset,
         raise RunError(reason)
     if short := short_of_memory(estimate):
         raise RunError(short)
+    uses = uses or setup.trained
     if uses and (reason := _cannot_use(uses, setup)):
         raise RunError(reason)
     from training import batches  # it needs this file first
@@ -268,6 +280,41 @@ def answers(run_id: str) -> str | None:
                 continue  # the last line of a run that is still going
             sheet.writerow([found["row"] + 1, found["text"], found["answer"]])
     return out.getvalue()
+
+
+def measured_answers(run_id: str) -> dict | None:
+    """What a finished run wrote, counted like a file someone adds as data, or None."""
+    found = find(run_id)
+    path = root() / run_id / "answers.jsonl"
+    if not found or found["status"] != "finished" or not path.is_file():
+        return None
+    with path.open("rb") as lines:
+        counted = dataset_file.measure(lines, path.name, path.stat().st_size)
+    return {**counted, "copy": run_id,
+            "columns": [{**row, "use": True} for row in counted["columns"]
+                        if row["name"] in ("text", "answer")],
+            "name": f"{found['model_name']} answers to {found['data_name']}"[:80]}
+
+
+def as_data(setup: ModelSetup, data: Dataset, trains: bool,
+            run_id: str | None = None) -> Dataset:
+    """What this setup writes about this data, as data for another job. A model that is
+    trained on it reads each example with its answer, and any other job the answer
+    alone. Before there is a run, the length of the answers is what is expected."""
+    length, count = None, data.examples
+    if run_id:
+        used = json.loads((root() / run_id / "state.json").read_text(
+            encoding="utf-8"))["results"]
+        length, count = used["written"] / used["examples"], used["examples"]
+    length = length or learned.answer_length(setup, data.id) or setup.answer_tokens
+    length = max(1.0, length / models.TEXT_TOKENS.get(setup.model, 1.0))
+    said = "|".join((setup.model, setup.goal, setup.trained or "", data.id))
+    return Dataset(
+        f"answers-{hashlib.md5(said.encode()).hexdigest()[:12]}",
+        f"Answers of {setup.name} to {data.name}"[:80], count,
+        round(length + (data.tokens_each if trains else 0), 1), data.test_share,
+        own={"files": [run_id] if run_id else [],
+             "columns": ["text", "answer"] if trains else ["answer"]})
 
 
 def find(run_id: str) -> dict | None:
@@ -449,6 +496,15 @@ def history() -> list[dict]:
                                            if run["tokens"] and seconds else None),
         })
     return rows
+
+
+def trained() -> list[dict]:
+    """The models trained on this computer that can still be run, newest first."""
+    return [{key: run[key] for key in ("id", "model", "method", "data_name", "examples",
+                                       "passes", "finished")}
+            for run in _all(None)
+            if run["status"] == "finished" and run["method"] in ("lora", "fine_tuning")
+            and ((root() / run["id"] / "weights.safetensors").is_file() or _practice())]
 
 
 def latest() -> dict | None:
