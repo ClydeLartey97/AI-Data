@@ -564,7 +564,9 @@ straight away. It works on the MusicCaps example, the known datasets that have a
 
 Linked data is read a hundred rows at a time as it is needed, held in memory and
 never saved. This needs a network connection for the whole run. If Hugging Face
-is busy or the connection drops, it tries again for up to two minutes.
+is busy or the connection drops, it tries again for up to two minutes. Hugging
+Face refuses requests for a while after too many, so a small model that gets
+through its data quickly can stand waiting for part of the run.
 
 It needs the training library and the files. Without a name, the second command
 gets Qwen2.5 0.5B. Give one or more names for other models, or `all`:

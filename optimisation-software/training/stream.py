@@ -14,6 +14,10 @@ from hardware.dataset_file import words
 ROWS = "https://datasets-server.huggingface.co/rows"
 #: The most rows Hugging Face gives in one reply.
 MOST_ROWS = 100
+#: Blocks fetched at once, before they are wanted. A block takes two or three
+#: seconds to arrive, and a small model can use one up in two. Three at once was
+#: no quicker, and Hugging Face refuses requests for a while after too many.
+AHEAD = 2
 #: Waits between tries, in seconds, when Hugging Face is busy or the network drops.
 WAITS = (1, 3, 10, 30, 60)
 
@@ -45,13 +49,13 @@ def fetch(link: dict, start: int, count: int, sleep=time.sleep) -> tuple[list[st
 
 
 class Stream:
-    """Blocks of rows, with the next one fetched while this one is used."""
+    """Blocks of rows, with the next few fetched while this one is used."""
 
     def __init__(self, link: dict, block: int) -> None:
         self.link, self.block = link, block
         self._held: dict[tuple[int, int], Future] = {}
         self.waited = 0.0  # seconds the training stood still for data
-        self._pool = ThreadPoolExecutor(1)
+        self._pool = ThreadPoolExecutor(AHEAD)
 
     def _ask(self, start: int, count: int) -> Future:
         if (start, count) not in self._held:
@@ -59,13 +63,14 @@ class Stream:
                 fetch, self.link, start, count)
         return self._held[start, count]
 
-    def rows(self, start: int, count: int, after: tuple[int, int] | None = None
+    def rows(self, start: int, count: int, after: list[tuple[int, int]] = ()
              ) -> list[str]:
-        """`count` rows from `start`. `after` is the block wanted next."""
+        """`count` rows from `start`. `after` is the blocks wanted next, in order."""
         wanted = self._ask(start, count)
-        if after:
-            self._ask(*after)
-        keep = {(start, count), after}
+        after = after[:AHEAD]
+        for block in after:
+            self._ask(*block)
+        keep = {(start, count), *after}
         self._held = {key: value for key, value in self._held.items() if key in keep}
         began = time.monotonic()
         found, _ = wanted.result()

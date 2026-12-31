@@ -234,13 +234,31 @@ def test_suggested_changes_fit_and_match_the_estimate():
     assert hours == sorted(hours)
 
 
+def test_the_next_blocks_are_fetched_at_once_and_only_once(monkeypatch):
+    asked = []
+
+    def slow(link, start, count):
+        asked.append(start)
+        time.sleep(0.05)
+        return ["text"] * count, 100
+    monkeypatch.setattr(stream, "fetch", slow)
+    rows = stream.Stream(LINK, 10)
+    rows.rows(0, 10, after=[(at, 10) for at in range(10, 100, 10)])
+    time.sleep(0.2)
+    assert sorted(asked) == [0, 10, 20]  # and no further ahead than that
+    first = rows.waited
+    for at in (10, 20):
+        rows.rows(at, 10, after=[(n, 10) for n in range(at + 10, 30, 10)])
+    assert len(asked) == 3 and rows.waited - first < 0.04
+
+
 def test_time_spent_waiting_for_rows_is_counted(monkeypatch):
     def slow(link, start, count):
         time.sleep(0.05)
         return ["text"] * count, 100
     monkeypatch.setattr(stream, "fetch", slow)
     rows = stream.Stream(LINK, 10)
-    rows.rows(0, 10, after=(10, 10))
+    rows.rows(0, 10, after=[(10, 10)])
     first = rows.waited
     assert first >= 0.04
     time.sleep(0.2)  # the next block arrives while this one is used

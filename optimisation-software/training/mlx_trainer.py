@@ -7,7 +7,7 @@ import random
 from pathlib import Path
 
 from training import files, own
-from training.stream import MOST_ROWS, Stream, fetch
+from training.stream import AHEAD, MOST_ROWS, Stream, fetch
 
 os.environ.setdefault("HF_HUB_OFFLINE", "1")  # the files are already here
 
@@ -89,14 +89,14 @@ class Trainer:
     def _streamed(self, part: str, number: int, index: int) -> list[list[int]]:
         """One batch. Blocks are in a new order each pass, except that a short
         last block stays last."""
-        begin, count = self._parts[part]
         size, block = self.setup["batch_size"], self._block
         if part == "train" and number not in self._order:
-            order = list(range(count // block))
+            order = list(range(self._parts[part][1] // block))
             random.Random(number).shuffle(order)
             self._order = {number: order}
 
-        def place(at: int) -> tuple[int, int] | None:
+        def place(at: int, part: str = part) -> tuple[int, int] | None:
+            begin, count = self._parts[part]
             if at * block >= count:
                 return None
             full = part == "train" and at < count // block
@@ -106,8 +106,11 @@ class Trainer:
         at, batch = divmod(index, block // size)
         here = place(at)
         if self._ready[0] != here:
+            after = [place(at + n) for n in range(1, AHEAD + 1)]
+            if part == "train":  # testing follows
+                after += [place(n, "test") for n in range(AHEAD)]
             rows = [self._encode(text, "") for text in
-                    self._stream.rows(*here, after=place(at + 1))]
+                    self._stream.rows(*here, after=[row for row in after if row])]
             self._ready = (here, sorted(rows, key=len))
         rows = self._ready[1][batch * size:(batch + 1) * size]
         self.tokens += sum(map(len, rows))
