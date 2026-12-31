@@ -14,7 +14,7 @@ function runResults(run){var r=run.results;if(!r||!r.examples)return"";
   return r.written==null?(r.error==null?"":" Its error on this data was "+r.error.toFixed(2)+". Lower is better, and it can be compared between models that split text into the same tokens."):
     " It wrote "+counted(r.examples,"answer")+", "+counted(r.written/r.examples,"token")+" long on average"+(run.kept?", and kept "+run.kept.toLocaleString("en-GB")+" from before it stopped":"")+"."+(r.cut?" "+counted(r.cut,"answer")+" reached the longest allowed and "+(r.cut===1?"was":"were")+" cut short.":"")}
 /* A job that was carried on starts with the part that was done before. */
-function runShare(run){var before=run.kept/run.examples;return before+(1-before)*run.progress}
+function runShare(run){return run.before+(1-run.before)*run.progress}
 function runStatus(run){
   if(run.status==="starting")return"Starting";
   if(run.status==="waiting")return"Waiting until "+clock(run.next_start)+", the time the plan picked. Keep this Mac plugged in with its lid open.";
@@ -25,7 +25,7 @@ function runStatus(run){
   var part=/^(training|testing), pass (\d+)$/.exec(run.stage||"");
   return part?(part[1]==="training"?"Pass "+part[2]+" of "+run.passes+" through the data":"Testing after pass "+part[2]+" of "+run.passes):"Loading the model"}
 function runEnd(run){if(run.status!=="finished")return(run.message||"It did not finish").replace(/\.?$/,".")+" It got to "+Math.floor(runShare(run)*100)+"%."+runResults(run);
-  var t=runTotals(run),m=run.money;return"It took "+runTime(t[1])+" against an estimated "+guessed(run,t[0])+(t[3]==null?"":", and used "+watthours(t[3])+" of electricity"+(m&&m.cost!=null?", which cost "+runCost(m.cost,m.currency):""))+"."+runResults(run)+(m?" "+runSaving(m,true):"")}
+  var t=runTotals(run),m=run.money;return"It took "+runTime(t[1])+" against an estimated "+guessed(run,t[0])+(t[3]==null?"":", and used "+watthours(t[3])+" of electricity"+(m&&m.cost!=null?", which cost "+runCost(m.cost,m.currency):""))+"."+(runKind(run)==="train"&&run.before?" It carried on from "+Math.floor(run.before*100)+"% of the way, so that is for the rest.":"")+runResults(run)+(m?" "+runSaving(m,true):"")}
 function runCost(value,currency){return Math.abs(value)<1e-9?"nothing":Math.abs(value)<.0001?(value<0?"minus ":"")+"under "+new Intl.NumberFormat("en-GB",{style:"currency",currency:currency,maximumSignificantDigits:1}).format(.0001):smallMoney(value,currency)}
 /* The real cost next to running straight away. The second figure is worked out, because it did not happen. */
 function runSaving(m,done){
@@ -39,15 +39,16 @@ function runPasses(run){var total=run.stages.reduce(function(sum,s){return sum+s
     if(!last||last.name!==name[1])found.push(last={name:name[1]});last.end=at});if(found.length)found[found.length-1].end=1;return found}
 function drawRun(run){var passes=runPasses(run),track=document.getElementById("runTrack"),marks=document.getElementById("runMarks"),key=run.id;
   if(track.dataset.run!==key){track.dataset.run=key;track.querySelectorAll("i").forEach(function(i){i.remove()});marks.replaceChildren();var from=0;
-    passes.forEach(function(p,n){if(n){var tick=document.createElement("i");tick.style.left=from*100+"%";track.appendChild(tick)}
-      var mark=document.createElement("span");mark.style.width=(p.end-from)*100+"%";mark.textContent=passes.length>8?p.name:"Pass "+p.name;marks.appendChild(mark);from=p.end})}
+    if(run.before){var kept=document.createElement("span");kept.style.width=run.before*100+"%";kept.textContent="Before it stopped";marks.appendChild(kept);from=run.before}
+    passes.forEach(function(p,n){var end=run.before+(1-run.before)*p.end;if(n||run.before){var tick=document.createElement("i");tick.style.left=from*100+"%";track.appendChild(tick)}
+      var mark=document.createElement("span");mark.style.width=(end-from)*100+"%";mark.textContent=passes.length>8?p.name:"Pass "+p.name;marks.appendChild(mark);from=end})}
   var share=Math.min(100,runShare(run)*100);document.getElementById("runFill").style.width=share+"%";track.setAttribute("aria-valuenow",Math.floor(share));
-  [].forEach.call(marks.children,function(mark,n){mark.classList.toggle("on",run.progress<passes[n].end&&(!n||run.progress>=passes[n-1].end))});
-  var points=run.losses||[],tests=run.test_losses.map(function(loss,n){return passes[n]?[passes[n].end,loss]:null}).filter(Boolean);document.getElementById("runChart").hidden=points.length<3;if(points.length<3)return;
+  [].slice.call(marks.children,run.before?1:0).forEach(function(mark,n){mark.classList.toggle("on",run.progress<passes[n].end&&(!n||run.progress>=passes[n-1].end))});
+  var points=run.losses||[],tests=run.test_losses.map(function(loss,n){n-=run.tests_before;return passes[n]?[passes[n].end,loss]:null}).filter(Boolean);document.getElementById("runChart").hidden=points.length<3;if(points.length<3)return;
   var values=points.concat(tests).map(function(p){return p[1]}),high=Math.max.apply(null,values),low=Math.min.apply(null,values),room=(high-low)||1,y=function(v){return 4+92*(high-v)/room};
   document.getElementById("runHigh").textContent=high.toFixed(2);document.getElementById("runLow").textContent=low.toFixed(2);
   document.getElementById("runCurve").setAttribute("d",points.map(function(p,n){return(n?"L":"M")+(p[0]*100).toFixed(2)+" "+y(p[1]).toFixed(2)}).join(""));
-  document.getElementById("runDots").replaceChildren.apply(document.getElementById("runDots"),tests.map(function(p,n){var dot=document.createElement("i");dot.style.left=p[0]*100+"%";dot.style.top=y(p[1])+"%";dot.title="Test after pass "+(n+1)+": "+p[1].toFixed(2);return dot}))}
+  document.getElementById("runDots").replaceChildren.apply(document.getElementById("runDots"),tests.map(function(p,n){var dot=document.createElement("i");dot.style.left=p[0]*100+"%";dot.style.top=y(p[1])+"%";dot.title="Test after pass "+(run.tests_before+n+1)+": "+p[1].toFixed(2);return dot}))}
 function runTotals(run){return["estimated_seconds","seconds","estimated_joules","joules"].map(function(key){var seen=run.stages.filter(function(s){return s[key]!=null});return seen.length?seen.reduce(function(sum,s){return sum+s[key]},0):null})}
 /* A live run is on Overview. Once it ends it is on History. */
 var liveHere=false;
@@ -82,7 +83,7 @@ function showRun(run,method){lastRun=run;var active=!!run&&RUNNING.indexOf(run.s
   if(run.restart_seconds)notes.push("Loading the model again after pauses took "+runTime(run.restart_seconds)+".");
   if(method)showRun.method=method;if(showRun.method)notes.push("Energy covers the "+showRun.method+". Memory, storage and the power supply are left out.");
   set("runNote",notes.join(" "));var s=run.samples||{};document.getElementById("runSample").hidden=!s.before;if(s.before){set("runPrompt",s.before.prompt);set("runBefore",s.before.text);set("runAfter",s.after?s.after.text:"Written when the training is finished.")}}
-document.getElementById("stopRun").addEventListener("click",async function(){if(!lastRun||!confirm(runKind(lastRun)==="run"?"Stop this run? The answers it has written are kept, and you can carry it on until another job is started.":runKind(lastRun)==="test"?"Stop this test? It cannot be carried on.":"Stop this training run? What it has learned so far is kept, but it cannot be carried on."))return;this.disabled=true;
+document.getElementById("stopRun").addEventListener("click",async function(){if(!lastRun||!confirm(runKind(lastRun)==="run"?"Stop this run? The answers it has written are kept, and you can carry it on until another job is started.":runKind(lastRun)==="test"?"Stop this test? It cannot be carried on.":"Stop this training run? What it has learned so far is kept, and you can carry it on until another job is started."))return;this.disabled=true;
   try{await fetch("/api/v1/runs/stop",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:lastRun.id})})}catch(error){}this.disabled=false;setTimeout(watchRun,1200)});
 document.getElementById("carryOn").addEventListener("click",async function(){if(!lastRun)return;var button=this,say=document.getElementById("carryNote");button.disabled=true;say.textContent="Starting…";
   try{var reply=await fetch("/api/v1/runs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({carry_on:lastRun.id})}),data=await reply.json();if(!reply.ok)throw new Error(data.error);say.textContent="";

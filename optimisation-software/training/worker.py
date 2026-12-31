@@ -9,6 +9,7 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -17,7 +18,7 @@ from collections import deque
 from pathlib import Path
 
 from hardware import makers
-from training.runs import RUNNING, _write
+from training.runs import RUNNING, SAVED, _write, left_off, root
 
 #: A gap shorter than this is not worth stopping for.
 SHORT_GAP = 60
@@ -25,6 +26,9 @@ SHORT_GAP = 60
 LONG_GAP = 300
 WRITE_EVERY = 1.0
 SEGMENT = 60.0
+#: Seconds between saves while training, so that little is lost if it is cut off.
+#: After full fine-tuning a save is three times the size of the model.
+SAVE_EVERY = {"lora": 120.0, "fine_tuning": 600.0}
 #: The power shown is the average over this many seconds.
 POWER_OVER = 10.0
 #: Points kept for the chart of the error, however long the run.
@@ -49,6 +53,9 @@ class Worker:
         self.state = {"status": "waiting", "progress": 0.0, "stages": {},
                       "segments": [], "test_losses": [], "samples": {},
                       "pauses": 0, "losses": []}
+        self.place: dict | None = None  # how far the training is, once it has begun
+        self.kept = self.timer()  # when that was last saved
+        self.unloaded = False  # whether the model is out of memory, in a long pause
         self.point = [None, 0.0, 0.0]  # the chart point being filled
         self.readings: deque = deque()  # (time, joules) for the power now
 
@@ -141,17 +148,17 @@ class Worker:
     def wait(self, status: str, progress: float = 0.0) -> bool:
         """Wait for the next section. The plan can change meanwhile. Returns
         whether the model was dropped from memory."""
-        shown, unloaded = None, False
+        shown, self.unloaded = None, False
         while (when := self.next_start(progress)) > self.clock():
             self.check_stop()
-            if status == "paused" and not unloaded and when - self.clock() > LONG_GAP:
+            if status == "paused" and not self.unloaded and when - self.clock() > LONG_GAP:
                 self.trainer.unload()
-                unloaded = True
+                self.unloaded = True
             if when != shown:
                 self.write(status=status, next_start=when)
                 shown = when
             self.sleep(min(1.0, max(0.05, when - self.clock())))
-        return unloaded
+        return self.unloaded
 
     def progress(self, share: float) -> None:
         """Note how much is done, and pause if this section is finished."""
@@ -163,16 +170,55 @@ class Worker:
         self.check_stop()
         if self.next_start(progress) - self.clock() > SHORT_GAP:
             self.pause(progress)
+        elif self.place and self.timer() - self.kept >= SAVE_EVERY[
+                self.run["setup"]["method"]]:
+            label = self.stage
+            self.end()
+            try:
+                self.keep()
+            except Exception:  # a full disk, for example, must not end the training
+                traceback.print_exc()
+                self.end()
+                self.kept = self.timer()
+            self.begin(label)
+
+    def keep(self) -> None:
+        """Save the training and how far it is. The save before is only removed when
+        this one is whole, because the Mac can go off at any time."""
+        self.begin("saving")
+        folder = self.folder / SAVED
+        draft, old = folder.with_suffix(".tmp"), folder.with_suffix(".old")
+        shutil.rmtree(draft, ignore_errors=True)
+        draft.mkdir()
+        self.trainer.save(draft)
+        _write(draft / "place.json", {
+            **self.place, "steps": self.trainer.train_steps,
+            "test_losses": self.state["test_losses"],
+            "samples": self.state["samples"]})
+        if folder.exists():
+            shutil.rmtree(old, ignore_errors=True)
+            folder.rename(old)
+        draft.rename(folder)
+        shutil.rmtree(old, ignore_errors=True)
+        if self.run.get("carries_on"):  # its save is no longer needed
+            for name in (SAVED, old.name):
+                shutil.rmtree(root() / self.run["carries_on"] / name, ignore_errors=True)
+        self.kept = self.timer()
+        self.end()
 
     def pause(self, progress: float) -> None:
         label = self.stage
-        self.trainer.save()
         self.end()
+        if self.place:
+            self.keep()
+        else:
+            self.trainer.save()
         self.state["pauses"] += 1
         self.write(progress=progress, reading=None, watts=None)
         if self.wait("paused", progress):
             self.begin("restarting")
-            self.trainer.resume()
+            self.trainer.resume(*([self.folder / SAVED] if self.place else []))
+            self.unloaded = False
             self.end()
         self.begin(label)
         self.write(status="running")
@@ -203,8 +249,18 @@ class Worker:
         if self.run["setup"]["method"] in RUNNING:
             self.use(RUNNING[self.run["setup"]["method"]])
             return
-        self.sample("before")
-        for number in range(1, self.run["setup"]["passes"] + 1):
+        start = self.run.get("place") or {"pass": 1, "step": 0}
+        if "steps" in start:
+            if start["steps"] != self.trainer.train_steps:
+                raise RuntimeError("The data has changed since this was stopped, so it "
+                                   "cannot be carried on. Start it again.")
+            self.trainer.take_over(left_off(root() / self.run["carries_on"]))
+            self.state["test_losses"] = list(start["test_losses"])
+            self.state["samples"] = {"before": start["samples"]["before"]}
+        else:
+            self.sample("before")
+        self.place, self.kept = {"pass": start["pass"], "step": start["step"]}, self.timer()
+        for number in range(start["pass"], self.run["setup"]["passes"] + 1):
             for kind, steps, step in (
                     ("training", self.trainer.train_steps, self.trainer.train),
                     ("testing", self.trainer.test_steps, self.trainer.test)):
@@ -213,28 +269,39 @@ class Worker:
                     continue
                 self.begin(label)
                 total = weight = 0.0
-                for index in range(steps):
+                first = (start["step"] if kind == "training"
+                         and number == start["pass"] else 0)
+                for index in range(first, steps):
                     loss, tokens = step(number, index)
                     total, weight = total + loss * tokens, weight + tokens
                     if kind == "training":
                         self.state["loss"] = loss
-                        self.note_loss(
-                            self.done + self.shares[label] * index / steps, loss)
+                        self.place = {"pass": number, "step": index + 1}
+                        self.note_loss(self.done + self.shares[label]
+                                       * (index - first) / (steps - first), loss)
                     if index < steps - 1:
-                        self.progress(self.shares[label] * (index + 1) / steps)
+                        self.progress(
+                            self.shares[label] * (index + 1 - first) / (steps - first))
                 self.finish_stage(label)
                 if kind == "testing":
                     self.state["test_losses"].append(total / weight)
-                    self.trainer.save()
+                    self.place = {"pass": number + 1, "step": 0}
                 self.check_stop()
         self.trainer.save()
         self.state["tokens"] = self.trainer.tokens
+        if not self.run["data"].get("link"):  # those are counted as they are read
+            before = (start["pass"] - 1) * self.trainer.train_steps + start["step"]
+            self.state["tokens"] *= 1 - before / (
+                self.run["setup"]["passes"] * self.trainer.train_steps)
         self.state["memory_gb"] = self.trainer.peak_memory_gb()
         self.sample("after")
         self.write(status="finished", progress=1.0, stage=None, watts=None,
                    finished=self.clock())
         # Only needed to go on after a pause, and twice the model after full training.
         (self.folder / "optimiser.safetensors").unlink(missing_ok=True)
+        for folder in (self.folder, *([root() / self.run["carries_on"]]
+                                      if self.run.get("carries_on") else [])):
+            shutil.rmtree(folder / SAVED, ignore_errors=True)
 
 
     def use(self, label: str) -> None:
@@ -274,6 +341,8 @@ def main(folder: Path) -> int:
         if run["setup"]["method"] in RUNNING:
             worker.trainer.finish()  # what it has done so far is kept
             worker.state["results"] = worker.trainer.results()
+        elif worker.place and not worker.unloaded:
+            worker.keep()  # it is saved already in a long pause
         worker.write(status="stopped", message="You stopped it.", watts=None,
                      reading=None)
     except Exception as exc:

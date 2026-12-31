@@ -242,14 +242,15 @@ class Trainer:
 
     # ---- saving, so the run can pause
 
-    def _files(self) -> tuple[str, str]:
-        return (str(self.folder / "weights.safetensors"),
-                str(self.folder / "optimiser.safetensors"))
+    def _files(self, folder: Path | None) -> tuple[str, str]:
+        folder = folder or self.folder
+        return (str(folder / "weights.safetensors"),
+                str(folder / "optimiser.safetensors"))
 
-    def save(self) -> None:
+    def save(self, folder: Path | None = None) -> None:
         from mlx.utils import tree_flatten
 
-        weights, optimiser = self._files()
+        weights, optimiser = self._files(folder)
         self.mx.save_safetensors(
             weights, dict(tree_flatten(self.model.trainable_parameters())))
         self.mx.save_safetensors(
@@ -260,11 +261,15 @@ class Trainer:
         gc.collect()
         self.mx.clear_cache()
 
-    def resume(self) -> None:
+    def resume(self, folder: Path | None = None) -> None:
+        self._load_model()
+        self.take_over(folder)
+
+    def take_over(self, folder: Path | None = None) -> None:
+        """Go on from what was saved, with the model as it was loaded."""
         from mlx.utils import tree_unflatten
 
-        weights, optimiser = self._files()
-        self._load_model()
+        weights, optimiser = self._files(folder)
         self.model.load_weights(weights, strict=False)
         self.optimiser.state = tree_unflatten(list(self.mx.load(optimiser).items()))
         self.mx.eval(self.model.parameters(), self.optimiser.state)

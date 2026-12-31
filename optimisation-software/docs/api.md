@@ -620,7 +620,7 @@ python -m training.files smollm2-360m tinyllama-1.1b
 |---|---|
 | `GET /api/v1/runs` | The latest run: what is training on what, its status and progress, power now, when it should finish (`finishes`), an example it is learning from, the error so far, and time and energy for each stage. `history` lists every finished one, each with its time, energy, speed, memory and `money` next to the estimate. `totals` adds up `money` over all of them, by currency |
 | `POST /api/v1/runs` | Starts one, from `device_id`, `setup_id`, `dataset_id`, `job_id`, `pue` and the plan's `sections` (`start` and `hours`), or `now` |
-| `POST /api/v1/runs` with `carry_on` | Goes on with the run of this id, if it writes answers and was stopped or ended by itself (`can_carry_on`). The new run takes over the answers it had (`kept`) and writes the rest, starting now |
+| `POST /api/v1/runs` with `carry_on` | Goes on with the run of this id, if it was stopped or ended by itself and saved something (`can_carry_on`). The new run takes over the answers it had (`kept`) or what it had learned, and does the rest, starting now. `before` is the share of the job done before it |
 | `POST /api/v1/runs/stop` | Stops the run with this `id` |
 | `GET /api/v1/runs/<id>/answers` | The answers a run wrote, as a CSV file with the `row`, its `text` and the `answer`. It also works while the run is going |
 

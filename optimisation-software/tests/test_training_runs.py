@@ -11,7 +11,8 @@ import pytest
 from core import models
 from hardware import mac_power, makers, saved
 from tests.practice_trainer import Trainer
-from training import files, mlx_trainer, runs
+from training import files, learned, mlx_trainer, runs
+from training import worker as worker_module
 from training.worker import Stopped, Worker
 
 # Picked by id, because devices saved on this computer are listed too.
@@ -487,3 +488,121 @@ def test_a_run_that_has_ended_is_read_once_until_its_files_change(tmp_path, monk
     # A price that was missing may have been published since.
     monkeypatch.setattr(runs, "READ_AGAIN", -1)
     assert runs.latest() and len(reads) == 2
+
+
+# ---- carrying on
+
+def _steps(worker):
+    return [event for event in worker.trainer.events if isinstance(event, tuple)]
+
+
+def _stop_after(worker, folder, steps):
+    """Press Stop once this many steps are done, as the program would handle it."""
+    check = worker.check_stop
+
+    def stop():
+        if len(_steps(worker)) >= steps:
+            raise Stopped
+        check()
+
+    worker.check_stop = stop
+    with pytest.raises(Stopped):
+        worker.work()
+    worker.end()
+    worker.keep()
+    worker.write(status="stopped")
+
+
+@pytest.mark.parametrize("steps", [1, 19, 20, 22, 24, 31, 67, 70])
+def test_a_stopped_training_run_does_every_step_once(tmp_path, monkeypatch, steps):
+    now = [{"start": 1_000_000.0, "until": 1.0}]
+    worker, _, folder = _worker(tmp_path, now)
+    run = {**runs._read(folder), "seconds_range": [80.0, 120.0], "memory_gb": 1.0,
+           "uses": None}
+    runs._write(folder / "run.json", run)
+    _stop_after(worker, folder, steps)
+    assert runs.summary(folder)["can_carry_on"]
+    started = {}
+    monkeypatch.setattr(runs, "_launch", lambda run, now: started.update(run))
+    runs.carry_on("one", [[999_000, 100.0]], "GBP")
+    second = tmp_path / "runs" / "two"
+    second.mkdir()
+    runs._write(second / "run.json", {
+        **started, "id": "two", "created": 1_000_000.0, "sections": now})
+    clock = Clock()
+    rest = Worker(second, Trainer(None, None), Meter(clock), clock, clock, clock.sleep)
+    rest.work()
+    did = _steps(worker) + _steps(rest)
+    # A test that was cut off is done again in full, because it is one average.
+    assert len(set(did)) == 3 * (20 + 4)
+    assert [event for event in did if event[0] == "train"] == [
+        ("train", number, index) for number in (1, 2, 3) for index in range(20)]
+    assert rest.trainer.events[:2] == ["load", "take over"]
+    done = runs.summary(second)
+    assert done["status"] == "finished" and done["progress"] == 1
+    assert done["test_losses"] == pytest.approx([3, 1.5, 1])
+    assert set(done["samples"]) == {"before", "after"}
+    assert 0 < done["before"] < 1 and done["tests_before"] == steps // 24
+    trained = sum(event[0] == "train" for event in _steps(rest))
+    left = sum(stage["seconds"] for stage in started["stages"]
+               if stage["label"].startswith("training"))
+    whole = sum(stage["seconds"] for stage in run["stages"]
+                if stage["label"].startswith("training"))
+    assert left / whole == pytest.approx(trained / 60)
+    # Nothing large is left behind, and it is not taken for the speed of a whole run.
+    assert not (folder / runs.SAVED).exists() and not (second / runs.SAVED).exists()
+    assert learned._read(str(second), 0) is None
+
+
+def test_training_is_saved_while_it_is_going(tmp_path, monkeypatch):
+    worker, _, folder = _worker(tmp_path, [{"start": 1_000_000.0, "until": 1.0}], step=50)
+    monkeypatch.setattr(worker_module, "SAVE_EVERY", dict.fromkeys(
+        worker_module.SAVE_EVERY, 120.0))
+    worker.trainer.fail = None
+    train, places = worker.trainer.train, []
+
+    def cut_off(number, index):
+        if (number, index) == (2, 10):
+            raise KeyboardInterrupt  # it ends with no chance to save
+        place = folder / runs.SAVED / "place.json"
+        places.append(json.loads(place.read_text())["step"] if place.exists() else 0)
+        return train(number, index)
+
+    worker.trainer.train = cut_off
+    with pytest.raises(KeyboardInterrupt):
+        worker.work()
+    assert places[:8] == [0, 0, 0, 3, 3, 3, 6, 6]
+    place = json.loads((runs.left_off(folder) / "place.json").read_text())
+    assert place["pass"] == 2 and 7 <= place["step"] <= 10
+    # Cut off while it was changing one save for the next, the old one is used.
+    (folder / runs.SAVED).rename(folder / (runs.SAVED + ".old"))
+    assert runs.left_off(folder).name == runs.SAVED + ".old"
+
+
+def test_a_save_that_fails_does_not_end_the_training(tmp_path, capsys):
+    worker, _, folder = _worker(tmp_path, [{"start": 1_000_000.0, "until": 1.0}], step=50)
+    save = worker.trainer.save
+
+    def full(place=None):
+        if place:
+            raise OSError("No space left on device")
+        save()
+
+    worker.trainer.save = full
+    worker.work()
+    assert runs.summary(folder)["status"] == "finished"
+    assert "No space left" in capsys.readouterr().err
+
+
+def test_data_that_changed_is_not_carried_on_with(tmp_path):
+    worker, _, folder = _worker(tmp_path, [{"start": 1_000_000.0, "until": 1.0}])
+    worker.run["place"] = {"pass": 1, "step": 4, "steps": 21, "test_losses": [],
+                           "samples": {"before": {}}}
+    with pytest.raises(RuntimeError, match="data has changed"):
+        worker.work()
+
+
+def test_a_run_from_before_saves_were_kept_cannot_be_carried_on(tmp_path):
+    _, _, folder = _worker(tmp_path, [{"start": 1_000_000.0, "until": 1.0}])
+    runs._write(folder / "state.json", {"status": "stopped", "progress": 0.4})
+    assert not runs.summary(folder)["can_carry_on"]

@@ -54,7 +54,7 @@ menu.open=false;menu.querySelector("summary").focus()})})});
 document.addEventListener("DOMContentLoaded",function(){var bar=document.querySelector(".top-bar"),title=document.title,timer=null;if(!bar)return;
 var link=document.createElement("a");link.className="run-pill";link.href="/#runSection";link.hidden=true;bar.appendChild(link);
 var dot=document.createElement("span"),text=document.createElement("b");dot.className="run-pill-dot";link.append(dot,text);
-function show(run){var active=run&&["starting","waiting","running","paused"].indexOf(run.status)>=0,seen=null,done=run?Math.floor((run.kept+(run.examples-run.kept)*run.progress)/run.examples*100)+"%":"";
+function show(run){var active=run&&["starting","waiting","running","paused"].indexOf(run.status)>=0,seen=null,done=run?Math.floor((run.before+(1-run.before)*run.progress)*100)+"%":"";
 try{seen=localStorage.getItem("optimisation-seen-run")}catch(error){}
 var over=run&&!active&&run.status!=="stopped"&&run.id!==seen&&run.finished&&Date.now()/1000-run.finished<86400;
 var doing=!run?"":run.method==="inference"?"Running":run.method==="evaluation"?"Testing":"Training",words=!run?"":run.status==="paused"?"Paused at "+done:run.status==="waiting"?doing+" is waiting":active?doing+" "+done:run.status==="finished"?doing+" finished":doing+" failed";

@@ -43,6 +43,10 @@ class RunError(ValueError):
     """The run could not start. The message is shown to the user."""
 
 
+#: Where a training run keeps itself while it is going, in its folder.
+SAVED = "saved"
+
+
 def root() -> Path:
     return Path(os.environ.get("TRAINING_RUNS") or PROJECT / "data" / "runs")
 
@@ -231,16 +235,45 @@ def _launch(run: dict, now: float) -> dict:
     return summary(folder)
 
 
+def left_off(folder: Path) -> Path | None:
+    """The last whole save of a training run, or of the one it carried on from."""
+    for name in (SAVED, SAVED + ".old"):
+        if (folder / name / "place.json").is_file():
+            return folder / name
+    try:
+        before = json.loads((folder / "run.json").read_text("utf-8")).get("carries_on")
+    except OSError:
+        return None
+    return left_off(root() / before) if before else None
+
+
+def _rest(run: dict, place: dict) -> list[dict]:
+    """The stages of a training run that are left from this place."""
+    first, found = run.get("place") or {"pass": 1, "step": 0}, []
+    for stage in run["stages"]:
+        kind, _, number = stage["label"].partition(", pass ")
+        left = 1.0
+        if number and int(number) < place["pass"]:
+            left = 0.0
+        elif kind == "training" and int(number) == place["pass"]:
+            begun = first["step"] if first["pass"] == place["pass"] else 0
+            left = (place["steps"] - place["step"]) / max(1, place["steps"] - begun)
+        if left > 0:
+            found.append({**stage, "seconds": stage["seconds"] * left,
+                          "joules": stage["joules"] * left})
+    return found
+
+
 def carry_on(run_id, prices: list, currency: str, market: str | None = None) -> dict:
-    """Start again where a job that wrote answers was stopped or ended by itself. The
-    new run takes over the answers it had, and only writes the rest."""
+    """Start again where a job was stopped or ended by itself. The new run takes over
+    the answers it had or what it had learned, and only does the rest."""
     folder = root() / str(run_id)
     if folder.parent != root() or not (folder / "run.json").is_file():
         raise RunError("that run was not found")
     run = _read(folder)
     if not summary(folder)["can_carry_on"]:
-        raise RunError("Only a job that writes answers and did not finish can be "
-                       "carried on.")
+        raise RunError("Only a job that did not finish and has saved something can "
+                       "be carried on.")
     setup, data = ModelSetup(**run["setup"]), Dataset(**run["data"])
     if reason := (_missing(setup, data) or short_of_memory(
             {"memory_required_gb": run["memory_gb"]})
@@ -250,16 +283,28 @@ def carry_on(run_id, prices: list, currency: str, market: str | None = None) -> 
 
     if batches.busy():
         raise RunError("Several jobs are lined up. Stop them on Long jobs first.")
-    already = len(own.answered(folder / "answers.jsonl"))
-    if run.get("carries_on") and already < run["kept"]:
-        # It ended before it had taken over the answers of the run before it.
-        folder, already = root() / run["carries_on"], run["kept"]
-    # The estimate it had was for the rows left when it started.
-    left = (max(1, data.examples - already)
-            / max(1, data.examples - run.get("kept", 0)))
-    stages = [{**stage, **({key: stage[key] * left for key in ("seconds", "joules")}
-                           if _main(stage["label"]) else {})} for stage in run["stages"]]
+    already, place = 0, None
+    if setup.trains:
+        saved = left_off(folder)
+        folder = saved.parent
+        place = json.loads((saved / "place.json").read_text(encoding="utf-8"))
+        stages = _rest(run, place)
+    else:
+        already = len(own.answered(folder / "answers.jsonl"))
+        if run.get("carries_on") and already < run["kept"]:
+            # It ended before it had taken over the answers of the run before it.
+            folder, already = root() / run["carries_on"], run["kept"]
+        # The estimate it had was for the rows left when it started.
+        left = (max(1, data.examples - already)
+                / max(1, data.examples - run.get("kept", 0)))
+        stages = [{**stage, **({key: stage[key] * left for key in ("seconds", "joules")}
+                               if _main(stage["label"]) else {})}
+                  for stage in run["stages"]]
     seconds = [sum(row["seconds"] for row in rows) for rows in (run["stages"], stages)]
+    # Of the whole job, as it was first started.
+    work = [sum(row["seconds"] for row in rows if row["label"] != "loading")
+            for rows in (run["stages"], stages)]
+    part = run.get("part", 1.0) * work[1] / work[0] if work[0] else 0.0
     for stage in stages:
         stage["share"] = stage["seconds"] / seconds[1]
     now = time.time()
@@ -268,8 +313,9 @@ def carry_on(run_id, prices: list, currency: str, market: str | None = None) -> 
             "job_id", "setup", "data", "device", "memory_gb", "pue", "uses",
             "learned_runs")},
         "trainer": learned.TRAINER, "carries_on": folder.name, "kept": already,
+        "place": place, "part": part,
         "sections": [{"start": now, "until": 1.0}], "stages": stages,
-        "tokens": run["tokens"] * left,
+        "tokens": run["tokens"] * part / run.get("part", 1.0) if part else 0.0,
         "seconds_range": [edge * seconds[1] / seconds[0]
                           for edge in run["seconds_range"]],
         "prices": prices, "currency": currency, "market": market}, now)
@@ -473,12 +519,12 @@ def summary(folder: Path) -> dict:
         "estimated_tokens": run["tokens"], "tokens": state.get("tokens"),
         "samples": state.get("samples", {}),
         "results": state.get("results"), "uses": run.get("uses"),
-        "kept": run.get("kept", 0),  # answers taken over from an earlier run
+        # Answers taken over from an earlier run, how much of the job was done before
+        # this one, and the tests that were.
+        "kept": run.get("kept", 0), "before": 1 - run.get("part", 1.0),
+        "tests_before": len((run.get("place") or {}).get("test_losses", ())),
         "can_carry_on": (state["status"] in ("failed", "stopped")
-                         and run["setup"]["method"] == "inference"
-                         and (bool(run.get("carries_on"))
-                              or (folder / "answers.jsonl").is_file()
-                              and (folder / "answers.jsonl").stat().st_size > 0)),
+                         and _can_carry_on(folder, run)),
         "answer_tokens": run["setup"].get("answer_tokens"),
         "estimated_memory_gb": run.get("memory_gb"),
         "memory_gb": state.get("memory_gb"),
@@ -487,6 +533,14 @@ def summary(folder: Path) -> dict:
         "currency": run["currency"], "learned_runs": run.get("learned_runs", 0),
         "finished": state.get("finished"), "folder": str(folder),
     }
+
+
+def _can_carry_on(folder: Path, run: dict) -> bool:
+    if run["setup"]["method"] in ("lora", "fine_tuning"):
+        return left_off(folder) is not None
+    answers = folder / "answers.jsonl"
+    return run["setup"]["method"] == "inference" and (
+        bool(run.get("carries_on")) or answers.is_file() and answers.stat().st_size > 0)
 
 
 #: Runs that have ended, by folder: (its files' times, when it was read, summary).
@@ -544,7 +598,8 @@ def history() -> list[dict]:
                 "examples", "passes", "batch_size", "method", "device", "tokens",
                 "memory_gb", "estimated_memory_gb", "test_losses", "money",
                 "seconds_range",
-                "currency", "pauses", "learned_runs", "results", "kept")},
+                "currency", "pauses", "learned_runs", "results", "kept",
+                "before")},
             "seconds": sum(stage["seconds"] or 0 for stage in run["stages"]),
             "estimated_seconds": sum(stage["estimated_seconds"]
                                      for stage in run["stages"]),

@@ -72,8 +72,8 @@ def _read(folder: str, changed: int) -> dict | None:
         if state["status"] != "finished":
             return None
         run = json.loads((Path(folder) / "run.json").read_text(encoding="utf-8"))
-        if run.get("trainer", 1) != TRAINER:
-            return None
+        if run.get("trainer", 1) != TRAINER or run.get("place"):
+            return None  # by another trainer, or only the end of a training run
         rows = [state["stages"].get(stage["label"], {}) for stage in run["stages"]]
         # Waiting for data to arrive says nothing about the computer.
         seconds = (sum(row.get("seconds") or 0.0 for row in rows)

@@ -63,13 +63,17 @@ class Trainer:
     def peak_memory_gb(self) -> float:
         return 2.5
 
-    def save(self) -> None:
+    def save(self, folder=None) -> None:
         self.events.append("save")
 
     def unload(self) -> None:
         self.loaded = False
         self.events.append("unload")
 
-    def resume(self) -> None:
+    def resume(self, folder=None) -> None:
         self.loaded = True
         self.events.append("resume")
+
+    def take_over(self, folder) -> None:
+        assert self.loaded and (folder / "place.json").is_file()
+        self.events.append("take over")
