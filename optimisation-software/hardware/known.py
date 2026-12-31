@@ -390,7 +390,25 @@ def answering(maker: makers.Inference, chip: catalogue.Device, model: str,
               + maker.answers_history * batch * history * (prompt + longest) / 1e9)
     drawn = sum(share * part * power for share, part, power in zip(
         maker.answers_power, parts, (watts, reading_watts, chip.tdp_watts)))
-    return sum(parts), min(chip.tdp_watts, drawn / sum(parts)), needed
+    drawn = drawn / sum(parts) + chip.tdp_watts * _between(
+        maker.answers_together[precision in ("int4", "int8")], batch)
+    return sum(parts), min(chip.tdp_watts, drawn), needed
+
+
+def _between(points: tuple[tuple[int, float], ...], size: int) -> float:
+    """The figure for this size, read off a line between the two nearest points. Each
+    doubling is one step along. Sizes past either end take the figure there."""
+    low, high = points[0], points[-1]
+    for point in points:
+        if point[0] <= size:
+            low = point
+        if point[0] >= size:
+            high = point
+            break
+    if low[0] >= high[0] or size >= high[0]:
+        return high[1]
+    share = math.log2(size / low[0]) / math.log2(high[0] / low[0])
+    return low[1] + share * (high[1] - low[1])
 
 
 def for_training(chip: catalogue.Device) -> tuple[catalogue.Device, str | None]:

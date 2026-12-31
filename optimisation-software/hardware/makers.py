@@ -152,6 +152,11 @@ class Inference:
     #: Power while writing and reading, against the figures above, and while copying,
     #: as a share of the most the chip draws.
     answers_power: tuple[float, float, float] = (1.0, 1.0, 0.5)
+    #: Power on top of that, as a share of the most the chip draws, for how many answers
+    #: are written at once: for a model at full size, then for one in 4 or 8 bits.
+    #: Sizes in between are read off a line, and larger ones count as the last.
+    answers_together: tuple[tuple[tuple[int, float], ...], ...] = (
+        ((1, 0.0),), ((1, 0.0),))
     #: Tokens scored together when a model is tested, which limits the memory.
     scored_at_once: int | None = None
 
@@ -227,12 +232,18 @@ MAKERS = {maker.name: maker for maker in (
                             word_memory=14, small_format=0.0625,
                             # From 48 short jobs of eight models on 31 Dec 2026. The
                             # time was 6% out on average, and 9% with each model left
-                            # out in turn. Power was 17% out and memory 12%.
+                            # out in turn. Memory was 12% out. Power is from 104 jobs,
+                            # 12% out with each model left out. On 19 longer jobs that
+                            # were not used to set it, power was 15% out.
                             answers_writing=0.96, answers_reading=1.0,
                             answers_copying=2.1, answers_layer=0.00027,
                             answers_starting=10.0,
                             answers_memory=0.57, answers_history=1.44,
-                            answers_power=(1.08, 1.22, 0.34),
+                            answers_power=(0.56, 0.63, 0.18),
+                            answers_together=(
+                                ((1, 0.04), (2, 0.10), (4, 0.15), (8, 0.29),
+                                 (16, 0.36), (24, 0.22)),
+                                ((1, 0.18), (2, 0.33))),
                             scored_at_once=1024),
         # From 59 sizes of transformer from 0.9 to 87 million parameters on one M5 on
         # 31 Dec 2026, on 64 to 1,500 pieces of made-up data. With each width left out

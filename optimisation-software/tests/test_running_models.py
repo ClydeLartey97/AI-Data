@@ -8,7 +8,7 @@ from dataclasses import replace
 
 import pytest
 
-from hardware import saved
+from hardware import catalogue, known, makers, saved
 from tests.practice_trainer import Trainer
 from tests.test_training_runs import MAC, Clock, Meter
 from training import learned, mlx_answers, runs
@@ -78,6 +78,24 @@ def test_longer_answers_take_longer_and_more_at_once_is_quicker():
     assert _hours(precision="int4") < _hours() / 1.5
 
 
+@pytest.mark.parametrize("model,batch,prompt,longest,answer,watts", [
+    ("qwen25-0.5b", 16, 68, 64, 19, 17.3), ("smollm2-360m", 16, 103, 96, 29, 15.6),
+    ("qwen3-0.6b", 16, 82, 128, 32, 15.1), ("tinyllama-1.1b", 8, 125, 64, 51, 14.1)])
+def test_power_is_close_to_what_long_jobs_drew_on_the_m5(
+        model, batch, prompt, longest, answer, watts):
+    _, guess, _ = known.answering(
+        makers.MAKERS["Apple"].inference, catalogue.CATALOGUE["m5"], model, "bf16",
+        batch, prompt, longest, answer, 1500)
+    assert guess == pytest.approx(watts, rel=0.2)
+
+
+def test_a_size_between_two_that_were_measured_is_read_off_a_line():
+    points = ((2, 1.0), (4, 2.0), (16, 0.0))
+    assert [known._between(points, size) for size in (1, 2, 4, 8, 16, 64)] == [
+        1.0, 1.0, 2.0, 1.0, 0.0, 0.0]
+    assert known._between(points[:1], 8) == 1.0
+
+
 def test_the_estimate_has_the_stages_the_run_reports():
     for setup, main in ((WRITE, "answering"), (READ, "scoring")):
         found = saved.estimate(MAC, setup, DATA)
@@ -118,14 +136,16 @@ def test_the_length_of_the_last_answers_is_used_for_the_same_job(tmp_path):
 
 def test_a_short_trial_is_offered_until_the_length_of_the_answers_is_known(tmp_path):
     offered = lambda setup=WRITE, data=DATA: saved.estimate(MAC, setup, data)["trial"]
-    assert offered() == saved.TRIAL
-    assert offered(data=replace(DATA, examples=saved.TRIAL)) is None
+    fewest, most = saved.TRIAL
+    assert offered(data=replace(DATA, examples=100_000)) == most
+    assert offered(data=replace(DATA, examples=5 * fewest)) == fewest
+    assert offered(data=replace(DATA, examples=5 * fewest - 1)) is None
     assert offered(READ) is None  # a test writes no answers
-    _finished(tmp_path, "trial", WRITE, 40, examples=saved.TRIAL)
+    _finished(tmp_path, "trial", WRITE, 40, examples=fewest)
     assert offered() is None
     # A later trial does not count for more than a run over all the data.
     _finished(tmp_path, "all", WRITE, 35, examples=5000, finished=2.0)
-    _finished(tmp_path, "again", WRITE, 50, examples=saved.TRIAL, finished=3.0)
+    _finished(tmp_path, "again", WRITE, 50, examples=fewest, finished=3.0)
     assert learned.answer_length(WRITE, DATA.id) == 35
 
 
@@ -291,8 +311,8 @@ def answerer(tmp_path, monkeypatch):
 
 
 def _kept(folder):
-    return [json.loads(line) for line in
-            (folder / "answers.jsonl").read_text(encoding="utf-8").splitlines()]
+    with (folder / "answers.jsonl").open(encoding="utf-8") as lines:
+        return list(map(json.loads, lines))
 
 
 @pytest.mark.parametrize("pause_after", [None, 1, 4, 9])
@@ -314,6 +334,19 @@ def test_each_example_is_answered_once_in_order(answerer, tmp_path, pause_after)
     assert [row["answer"] for row in rows] == [
         "seve", "a", "", "a long", "fou", "nine l", ""]
     assert answerer.results()["cut"] == 2 and answerer.results()["examples"] == 7
+
+
+def test_an_answer_may_hold_marks_that_some_programs_take_for_a_new_line(
+        answerer, tmp_path):
+    odd = "a\u2028b\x85c"
+    answerer.texts[3] = odd + "."
+    answerer.load()
+    while answerer.step() < 1:
+        pass
+    answerer.finish()
+    rows = _kept(tmp_path)
+    assert [row["row"] for row in rows] == list(range(7))
+    assert rows[3]["answer"] == odd
 
 
 def test_only_the_question_is_shown_not_its_known_answer(answerer):

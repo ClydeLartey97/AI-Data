@@ -121,9 +121,10 @@ LOADING_POWER, TESTING_POWER = 0.35, 0.6
 #: Seconds to fetch a small linked dataset before a job that runs a model starts. It
 #: took 1 to 5 for 2 to 8 MB on 31 Dec 2026, and 15 when the connection was slow.
 LINK_SECONDS = 3.0
-#: Examples in a short trial that shows how long a model's answers are. It is offered
-#: before a job of at least so many times as many.
-TRIAL, TRIAL_WORTH = 64, 5
+#: The fewest and most examples in a short trial that shows how long a model's answers
+#: are, and the share of the job it may be. On two real jobs, 64 answers gave the usual
+#: length to within 5% or 6%, and 256 to within 2% or 3% (31 Dec 2026).
+TRIAL, TRIAL_SHARE = (64, 256), 1 / 5
 
 
 @dataclass(frozen=True)
@@ -795,6 +796,13 @@ def _learned(device: SavedDevice, setup: ModelSetup) -> dict | None:
         setup.method, plain)
 
 
+def _trial(examples: int) -> int | None:
+    """How many examples to try before a job of this many, or None if it is short."""
+    fewest, most = TRIAL
+    count = min(most, int(examples * TRIAL_SHARE))
+    return count if count >= fewest else None
+
+
 def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset,
              learn: bool = True, answer: float | None = None) -> dict:
     """How long this setup takes on this data and device, the power it draws
@@ -1011,8 +1019,8 @@ def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset,
         "may_have_no_fan": bool(_NO_FAN.fullmatch(device.accelerator)
                                 and hours * 60 > HOT_AFTER_MINUTES),
         "learned": corrected,
-        "trial": TRIAL if runs and setup.answer_tokens and not answer
-        and data.examples >= TRIAL_WORTH * TRIAL else None,
+        "trial": _trial(data.examples)
+        if runs and setup.answer_tokens and not answer else None,
     }
 
 
