@@ -7,7 +7,7 @@ import random
 from pathlib import Path
 
 from training import files, own
-from training.stream import AHEAD, MOST_ROWS, Stream, fetch
+from training.stream import AHEAD, MOST_ROWS, Stream, fetch, whole
 
 os.environ.setdefault("HF_HUB_OFFLINE", "1")  # the files are already here
 
@@ -63,19 +63,24 @@ class Trainer:
         self.tokens = sum(map(len, rows)) * self.setup["passes"]
 
     def _load_stream(self) -> None:
-        """Rows come from Hugging Face in blocks of a few batches, spread over
-        the whole dataset. The last of them are held back for testing."""
+        """Rows come from Hugging Face, in blocks of a few batches spread over the
+        whole dataset. The last of them are held back for testing."""
         link, size = self.data["link"], self.setup["batch_size"]
-        first, readable = fetch(link, 0, 1)
+        every = whole(link)
+
+        def one(at: int) -> tuple[list[str], int]:
+            return (every[at:at + 1], len(every)) if every else fetch(link, at, 1)
+
+        first, readable = one(0)
         total = min(self.data["examples"], readable)
         self._spread = (readable, total)
         held = round(total * self.data["test_share"])
         self._block = MOST_ROWS // size * size
-        self._stream = Stream(link, self._block)
+        self._stream = Stream(link, self._block, every)
         self._parts = {"train": (0, total - held), "test": (total - held, held)}
         self.train_steps, self.test_steps = (
             -(-count // size) for _, count in self._parts.values())
-        text = fetch(link, self._row(total - held), 1)[0][0] if held else first[0]
+        text = one(self._row(total - held))[0][0] if held else first[0]
         self._prompt = " ".join(text.split()[:24])
         self._ready: tuple = (None, [])
         self.tokens = 0  # counted as they are read

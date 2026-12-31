@@ -1,6 +1,7 @@
 """Datasets can be counted, and trained on, from a link without being kept."""
 from __future__ import annotations
 
+import io
 import json
 import time
 from types import SimpleNamespace
@@ -232,6 +233,62 @@ def test_suggested_changes_fit_and_match_the_estimate():
     hours = [row["hours"] for row in found["device_id"]]
     assert "example" in [row["id"] for row in found["device_id"]]
     assert hours == sorted(hours)
+
+
+COPY = "https://huggingface.co/datasets/me/chat/resolve/copy/0000.parquet"
+
+
+@pytest.mark.parametrize("sent_to, listed, read", [
+    ("https://us.aws.cdn.hf.co/a", None, True),
+    ("https://example.com/a", None, False),
+    ("http://us.aws.cdn.hf.co/a", None, False),
+    ("https://hf.co.example.com/a", None, False),
+    ("https://us.aws.cdn.hf.co/a", stream.WHOLE + 1, False),  # too large to hold
+    ("https://us.aws.cdn.hf.co/a", 10, False)])  # larger than it was said to be
+def test_a_small_dataset_is_read_whole(monkeypatch, sent_to, listed, read):
+    pa = pytest.importorskip("pyarrow")
+    import pyarrow.parquet as pq
+    out = io.BytesIO()
+    pq.write_table(pa.table({"id": [1, 2], "question": ["Why?", None],
+                             "answer": ["So.", "Only."]}), out)
+    body = out.getvalue()
+    asked = []
+
+    class Answer:
+        def __init__(self, status=200, where=None):
+            self.is_redirect, self.headers = where is not None, {"Location": where}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            pass
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"parquet_files": [
+                {"config": "default", "split": split, "url": COPY,
+                 "size": listed or len(body)} for split in ("train", "test")]}
+
+        def iter_content(self, _):
+            return [body]
+
+    def get(address, **_):
+        asked.append(address)
+        return Answer(where=sent_to if address == COPY else None)
+    monkeypatch.setattr(requests, "get", get)
+    link = {"dataset": "me/chat", "config": "default", "split": "train",
+            "columns": ["question", "answer"]}
+    assert stream.whole(link) == (["Why?\n\nSo.", "Only."] if read else None)
+    assert "example.com" not in "".join(asked)
+
+
+def test_nothing_is_fetched_when_every_row_is_here(monkeypatch):
+    monkeypatch.setattr(stream, "fetch", None)
+    rows = stream.Stream(LINK, 2, ["a", "b", "c", "d"])
+    assert rows.rows(2, 2, after=[(0, 2)]) == ["c", "d"] and rows.waited == 0
 
 
 def test_rows_are_kept_for_the_next_pass_while_there_is_room(monkeypatch):

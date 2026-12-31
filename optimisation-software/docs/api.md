@@ -570,10 +570,11 @@ straight away. It works on the MusicCaps example, the known datasets that have a
 | `smollm2-1.7b` | SmolLM2 1.7B | 3.4 GB | Apache 2.0 |
 | `qwen3-1.7b` | Qwen3 1.7B | 4.1 GB | Apache 2.0 |
 
-Linked data is read a hundred rows at a time as it is needed, held in memory and
-never saved. The first 50 million characters stay in memory until the run ends, so
-later passes over most datasets need no download. A larger dataset needs a network
-connection for the whole run. If Hugging Face
+Linked data is held in memory and never saved. A dataset of up to 40 MB is read whole
+before training starts, from the Parquet copy Hugging Face keeps of it. This needs
+`pyarrow`. Any other is read a hundred rows at a time as it is needed, and the first
+50 million characters stay in memory for later passes. A larger dataset needs a
+network connection for the whole run. If Hugging Face
 is busy or the connection drops, it tries again for up to two minutes. Hugging
 Face refuses requests for a while after too many, so a small model that gets
 through its data quickly can stand waiting for part of the run.

@@ -33,7 +33,7 @@ fieldset{border:0;margin:0 0 16px;padding:0;min-width:0}legend{padding:0;margin-
     <div class="ctl file"><label for="sKind">What it holds</label><select id="sKind"><option value="text">Text</option><option value="images">Images</option><option value="sound">Sound clips</option></select></div>
     <div id="sText">
     <div class="ctl file"><label for="sLink">Link to a dataset</label><div class="link-row"><input id="sLink" type="url" autocomplete="off" placeholder="huggingface.co/datasets/…"><button type="button" id="countLink">Count it</button></div></div>
-    <p class="note">A public Hugging Face dataset, or one file on GitHub. Training reads the text from Hugging Face a little at a time, so the data is never saved to this computer. A GitHub file is only counted.</p>
+    <p class="note">A public Hugging Face dataset, or one file on GitHub. Training reads the text from Hugging Face into memory as it goes, so the data is never saved to this computer. A GitHub file is only counted.</p>
     <div class="ctl file"><label for="sFile">Or a file on this computer</label><input id="sFile" type="file" multiple accept=".csv,.tsv,.jsonl,.ndjson,.json,.txt,.parquet"></div>
     <p class="note">CSV, TSV, JSONL, JSON, TXT or Parquet. Choose several if the dataset is split up. Without the file, type the size below.</p>
     <label class="note"><input id="sKeep" type="checkbox" checked> Keep a copy of the text, so models can train on it. It stays on this computer and is deleted with the dataset. Files with up to 1 GB of text can be kept.</label>
