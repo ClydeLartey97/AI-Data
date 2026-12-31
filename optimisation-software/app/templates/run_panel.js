@@ -51,7 +51,7 @@ function showRun(run,method){lastRun=run;var active=!!run&&RUNNING.indexOf(run.s
   set("runHeading",moving?"Training now":active?"Training, "+run.status:run.status==="finished"?"Last training run":"Training stopped");
   set("runTitle",active?run.job_id+", started "+clock(run.created):run.job_id+(run.finished?" finished "+clock(run.finished):" did not finish")+(sumsOf[1]==null?"":". "+runTime(sumsOf[1])+(sumsOf[3]==null?"":", "+watthours(sumsOf[3]))+"."));
   set("runWhat",run.model_name+(moving||run.status==="paused"?" is learning from ":active?" will learn from ":run.status==="finished"?" learned from ":" was learning from ")+run.data_name);
-  set("runSub",[run.goal,run.examples.toLocaleString("en-GB")+" examples, "+run.passes+(run.passes===1?" pass":" passes"),run.method==="lora"?"LoRA fine-tuning":"full fine-tuning",run.device].filter(Boolean).join(". ")+".");
+  set("runSub",[run.examples.toLocaleString("en-GB")+" examples, "+run.passes+(run.passes===1?" pass":" passes"),run.method==="lora"?"LoRA fine-tuning":"full fine-tuning",run.device].filter(Boolean).join(". ")+".");
   hide("runLive",!active);hide("runDone",active);set("runDone",active?"":runEnd(run));if(!active&&ON_OVERVIEW){var more=document.createElement("a");more.href="/decisions#runHistory";more.textContent="Compare it with other runs";document.getElementById("runDone").append(" ",more)}set("runState",runStatus(run));set("runPercent",Math.floor(run.progress*100)+"%");
   var sums=runTotals(run),left=run.finishes?Math.max(0,run.finishes-Date.now()/1000):null;
   set("runLeft",left==null?"–":left<60?"Under 1 min":left<5400?Math.round(left/60)+" min":(left/3600).toFixed(1)+" h");set("runEnds",run.finishes?"Ends about "+clock(run.finishes):"");
