@@ -679,6 +679,7 @@ the app's own estimates (`docs/price-forecast.md`).
 | `POST /api/v1/long-jobs/plan` | Plans a job without saving it |
 | `POST /api/v1/long-jobs/save` | Plans and saves it. It is then checked every 20 minutes |
 | `POST /api/v1/long-jobs/start` | `{"id"}`. Starts a saved training job on this computer, which waits and pauses as planned |
+| `POST /api/v1/long-jobs/end` | `{"id"}`. Stops the training itself. In a batch, the models after it do not start |
 | `POST /api/v1/long-jobs/report` | `{"id", "done_hours"}`. Says how much is really done, and plans the rest again |
 | `POST /api/v1/long-jobs/seen` | `{"id"}`. Marks its changes as looked at |
 | `POST /api/v1/long-jobs/stop`, `remove` | `{"id"}`. Stops keeping the plan up to date, or deletes it. A training that has started carries on |
@@ -693,6 +694,24 @@ Only `work_hours`, `power_kw` and `days` are needed. `risk` is `safe`, `balanced
 `saving`. `power_levels` are the lower power limits the plan may use. For a training
 job on this computer, send `training` with `device_id`, `setup_id` and `dataset_id`
 in place of the hours and the power.
+
+For several training jobs that run one after another, send them as `jobs`:
+
+```json
+{"name": "Tonight", "days": 1, "training": {"keep_order": false, "jobs": [
+  {"device_id": "detected-1", "setup_id": "example-small", "dataset_id": "example-music"},
+  {"device_id": "detected-1", "setup_id": "example-small", "dataset_id": "example-gsm8k",
+   "most_examples": 2000}]}}
+```
+
+It takes from 2 to 12. All the work is planned as one job, which picks the half-hours.
+The jobs are then put in the order that costs least in those half-hours, unless
+`keep_order` is true. No other order costs less there. The half-hours themselves are
+picked from the average power of all the jobs, which is close to the best but not
+always it: on 6,142 made-up batches at real past prices, the plans cost 25.4% less than
+starting at once, and the best possible 25.6% (`scripts/check_batch_plans.py`).
+`jobs` in the answer has each one in the order it runs, with its times, price, cost
+and progress. A job that has begun keeps its place when the plan changes.
 
 The answer has `cost`, the likely range in `cost_low` and `cost_high`, and `at_once`,
 the electricity cost of starting now at full power. `waited_hours` is how much later

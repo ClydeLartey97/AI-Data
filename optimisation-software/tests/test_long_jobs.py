@@ -466,6 +466,111 @@ def test_you_are_told_when_a_run_fails_but_not_when_you_stop_it(trained, monkeyp
     assert len(said) == 1
 
 
+@pytest.fixture()
+def lined_up(trained, monkeypatch):
+    """Three training jobs sent off together, with a stand-in for the batch."""
+    sizes = {"small": (4.0, 0.005), "large": (4.0, 0.02), "middle": (8.0, 0.01)}
+    state = {"id": "", "status": "waiting", "progress": 0.0, "message": None,
+             "next_start": 0, "items": [{"run_id": None, "status": "waiting",
+                                         "progress": 0.0, "message": None}
+                                        for _ in sizes]}
+    given = {**trained, "batch": state, "sent": [], "moved": []}
+    monkeypatch.setattr(page.saved, "estimate", lambda device, setup, data: {
+        "fits": True, "runtime_hours": sizes[setup.name][0],
+        "runtime_high_hours": sizes[setup.name][0] * 1.1,
+        "it_power_kw": sizes[setup.name][1]})
+
+    def start(*sent):
+        given["sent"].append(sent)
+        state["id"] = "batch-1"
+        return "batch-1"
+    monkeypatch.setattr(page.batches, "start", start)
+    monkeypatch.setattr(page.batches, "find",
+                        lambda found: state if found and found == state["id"] else None)
+    monkeypatch.setattr(page.batches, "follow", lambda *sent: given["moved"].append(sent))
+    given["send"] = lambda action, body: page.post(
+        f"/api/v1/long-jobs/{action}", body, lambda training: (
+            SimpleNamespace(name="Mac"), SimpleNamespace(name=training["setup_id"]),
+            SimpleNamespace(name="data")))
+    return given
+
+
+def _several(*names, **more):
+    return {"name": "Tonight", "days": 3, "training": {"pue": 1.0, "jobs": [
+        {"device_id": "a", "setup_id": name, "dataset_id": "c"} for name in names], **more}}
+
+
+THREE = _several("small", "large", "middle")
+
+
+def test_several_jobs_share_one_plan_and_the_heaviest_gets_the_cheapest_hours(lined_up):
+    job = lined_up["send"]("plan", THREE)["job"]
+    assert job["work_hours"] == 16
+    assert job["power_kw"] == pytest.approx((4 * 0.005 + 4 * 0.02 + 8 * 0.01) / 16)
+    assert sum(row["cost"] for row in job["jobs"]) == pytest.approx(job["cost"])
+    price = {row["what"].split()[0]: row["price"] for row in job["jobs"]}
+    # They run back to back, so the heaviest may not get the lowest average.
+    assert price["large"] < price["small"] == max(price.values())
+    ends = [row["end"] for row in job["jobs"]]
+    assert ends == sorted(ends) and ends[-1] == job["finish"]
+    kept = lined_up["send"]("plan", _several("small", "large", "middle",
+                                               keep_order=True))["job"]
+    assert [row["place"] for row in kept["jobs"]] == [0, 1, 2]
+    assert job["cost"] < kept["cost"] < kept["at_once"]
+
+
+def test_a_batch_starts_with_the_times_of_every_job(lined_up):
+    job = lined_up["send"]("save", THREE)["job"]
+    lined_up["send"]("start", {"id": job["id"]})
+    name, items, order, times, prices, *market = lined_up["sent"][0]
+    assert name == "Tonight" and market == ["GBP", "GB"] and prices
+    assert [item["what"].split()[0] for item in items] == ["small", "large", "middle"]
+    assert order == [row["place"] for row in job["jobs"]]
+    assert [sum(row["hours"] for row in rows) for rows in times] == pytest.approx([4, 4, 8])
+    with pytest.raises(ValueError, match="already started"):
+        lined_up["send"]("start", {"id": job["id"]})
+
+
+def test_only_jobs_that_have_not_begun_change_places(lined_up):
+    job = lined_up["send"]("save", THREE)["job"]
+    lined_up["send"]("start", {"id": job["id"]})
+    first = job["jobs"][0]["place"]
+    lined_up["batch"]["status"] = "running"
+    lined_up["batch"]["items"][first].update(run_id="run-1", status="running")
+    lined_up["clock"]["now"] = datetime.fromisoformat(job["jobs"][0]["start"]) \
+        + timedelta(hours=1)
+    lined_up["batch"]["progress"] = 1 / 16
+    lined_up["clock"]["prices"] = lined_up["clock"]["prices"][::-1].copy()
+    page.check()
+    batch_id, order, times, _ = lined_up["moved"][-1]
+    assert batch_id == "batch-1" and order[0] == first and sorted(order) == [0, 1, 2]
+    assert [sum(row["hours"] for row in rows) for rows in times] == pytest.approx([4, 4, 8])
+
+
+def test_a_batch_that_is_over_ends_its_plan(lined_up, monkeypatch):
+    said = []
+    monkeypatch.setattr(page, "tell", lambda title, text: said.append((title, text)))
+    job = lined_up["send"]("save", THREE)["job"]
+    lined_up["send"]("start", {"id": job["id"]})
+    lined_up["batch"].update(status="failed", message="These did not finish: small.")
+    page.check()
+    assert said == [("Tonight", "These did not finish: small.")]
+    assert page.listing()["jobs"][0]["status"] == "stopped"
+    with pytest.raises(ValueError, match="batch is over"):
+        lined_up["send"]("start", {"id": job["id"]})
+
+
+@pytest.mark.parametrize("training, words", [
+    ({"jobs": [THREE["training"]["jobs"][0]]}, "from 2 to 12"),
+    ({"jobs": THREE["training"]["jobs"] * 5}, "from 2 to 12"),
+    ({"jobs": "all"}, "could not be read"),
+    ({**THREE["training"], "keep_order": 1}, "true or false"),
+    ({**THREE["training"], "extra": 1}, "could not be read")])
+def test_bad_batches_are_refused(lined_up, training, words):
+    with pytest.raises(ValueError, match=words):
+        lined_up["send"]("plan", {**THREE, "training": training})
+
+
 def test_only_training_jobs_can_be_started(trained):
     job = trained["send"]("save", GIVEN)["job"]
     with pytest.raises(ValueError, match="not for a training job"):

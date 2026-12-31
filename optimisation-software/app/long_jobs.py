@@ -1,7 +1,8 @@
 """Long jobs page: plan up to 30 days ahead, and keep saved plans up to date.
 
-A plan can be for a training job saved on this computer. Then the app can start
-it, and the run follows the plan, later changes included.
+A plan can be for a training job saved on this computer, or for several. Then the
+app can start them, and they follow the plan, later changes included. Several are
+planned as one job, then put in the order that costs least (`core.batch`).
 """
 from __future__ import annotations
 
@@ -22,17 +23,19 @@ import numpy as np
 
 from app import control, gb_month, template
 from app.theme import THEME_BOOTSTRAP, THEME_CONTROL, THEME_CSS, product_nav
+from core import batch, long_plan
 from core import long_jobs as rules
 from core import price_forecast as pf
 from core import track_record
 from hardware import saved
+from training import batches
 from training import runs as training_runs
 
 _PAGE = template.load("long.html")
 DEFAULT_PATH = Path(__file__).resolve().parents[1] / "data" / "long-jobs.sqlite"
 RECORD_PATH = DEFAULT_PATH.with_name("forecasts.sqlite")
 ROUTES = {f"/api/v1/long-jobs/{name}" for name in ("plan", "save", "seen", "stop", "remove",
-                                               "report", "start")}
+                                               "report", "start", "end")}
 #: Prices come out once a day and demand forecasts a few times.
 MONTH_LASTS = 20 * 60
 CHECK_EVERY = 20 * 60
@@ -46,6 +49,8 @@ COUNT_LASTS = timedelta(minutes=10)
 #: What a training job names, and how long it takes to carry on after a pause.
 TRAINING = {"device_id", "setup_id", "dataset_id", "most_examples", "pue"}
 RELOAD_MINUTES = 1
+#: What a request for several training jobs has.
+SEVERAL = {"jobs", "pue", "keep_order"}
 #: A day more than the longest job, so a month fetched a little earlier still
 #: reaches its deadline.
 MONTH_DAYS = rules.MOST_DAYS + 1
@@ -179,9 +184,13 @@ def _runs(job: rules.LongJob) -> list[dict]:
 
 def _run(job: rules.LongJob) -> dict | None:
     """How the training run that follows this plan is going."""
-    run = training_runs.find(job.run_id)
+    run = (batches if several(job) else training_runs).find(job.run_id)
     return run and {key: run[key] for key in (
         "id", "status", "progress", "next_start", "message")}
+
+
+def several(job: rules.LongJob) -> bool:
+    return bool(job.training and "jobs" in job.training)
 
 
 def _ended(run: dict) -> str:
@@ -192,7 +201,11 @@ def _ended(run: dict) -> str:
 def _trained(given: object, picked) -> tuple[dict, tuple, dict]:
     """The training job a request names: what to keep, the saved device, setup
     and data, and the estimate for them."""
-    if picked is None or not isinstance(given, dict) or set(given) - TRAINING:
+    if picked is None or not isinstance(given, dict):
+        raise ValueError("the training job could not be read")
+    if "jobs" in given:
+        return _several(given, picked)
+    if set(given) - TRAINING:
         raise ValueError("the training job could not be read")
     pue = given.get("pue", 1.0)
     if isinstance(pue, bool) or not isinstance(pue, (int, float)) or not 1 <= pue <= 5:
@@ -202,6 +215,146 @@ def _trained(given: object, picked) -> tuple[dict, tuple, dict]:
     reason = training_runs.problem(device, setup, data, estimate["fits"])
     return ({**given, "pue": pue, "what": f"{setup.name} on {data.name}",
              "problem": reason}, found, estimate)
+
+
+def _several(given: dict, picked) -> tuple[dict, list, dict]:
+    """The same for several training jobs, with one estimate for all the work."""
+    wanted = given["jobs"]
+    if set(given) - SEVERAL or not isinstance(wanted, list) or not all(
+            isinstance(item, dict) and not set(item) - TRAINING for item in wanted):
+        raise ValueError("the training jobs could not be read")
+    if not 2 <= len(wanted) <= batch.MOST_JOBS:
+        raise ValueError(f"pick from 2 to {batch.MOST_JOBS} training jobs")
+    keep = given.get("keep_order", False)
+    if not isinstance(keep, bool):
+        raise ValueError("keep_order must be true or false")
+    rows = [_trained({**item, "pue": given.get("pue", 1.0)}, picked) for item in wanted]
+    pue = rows[0][0]["pue"]
+    hours = [row[2]["runtime_hours"] for row in rows]
+    jobs = [{**kept, "hours": each, "kw": estimate["it_power_kw"] * pue}
+            for (kept, _, estimate), each in zip(rows, hours)]
+    return ({"jobs": jobs, "pue": pue, "keep_order": keep,
+             "what": f"{len(jobs)} models one after another",
+             "problem": next((f"{item['what']}: {item['problem']}" for item in jobs
+                              if item["problem"]), None)},
+            [row[1:] for row in rows], {
+        "runtime_hours": sum(hours),
+        "runtime_high_hours": sum(row[2]["runtime_high_hours"] for row in rows),
+        "it_power_kw": sum(row[2]["it_power_kw"] * each
+                           for row, each in zip(rows, hours)) / sum(hours)})
+
+
+def _parts(job: rules.LongJob) -> list[batch.Part]:
+    """The jobs in a batch. A plan is at least half an hour, so short ones are
+    given a little longer."""
+    rows = job.training["jobs"]
+    longer = job.work_hours / sum(row["hours"] for row in rows)
+    return [batch.Part(row["hours"] * longer, row["kw"]) for row in rows]
+
+
+def _arrange(job: rules.LongJob, started: list[int]) -> None:
+    """Put the jobs of a batch in the cheapest order for the plan's half-hours,
+    after the ones that have started, and note the power in each half-hour."""
+    parts, line = _parts(job), batch.Timeline(job.work, job.price)
+    left = [number for number in range(len(parts)) if number not in started]
+    if not job.training["keep_order"]:
+        begin = sum(parts[number].hours for number in started)
+        found = batch.cheapest_order([parts[number] for number in left], line, begin,
+                                     job.restart_hours)
+        left = [left[at] for at in found]
+    job.training["order"] = [*started, *left]
+    power, begin = np.zeros(job.slots), 0.0
+    for number in job.training["order"]:
+        for slot, _, hours in line.pieces(begin, parts[number].hours):
+            power[slot] += parts[number].kw * hours
+        begin += parts[number].hours
+    work = np.array(job.work)
+    job.kw = np.divide(power * job.running, work, out=np.zeros(job.slots),
+                       where=work > 0).tolist()
+
+
+def _level(job: rules.LongJob) -> None:
+    """Take the power back to the average of the batch, which is what new plans
+    are compared at. The order is worked out again afterwards."""
+    job.kw = [job.power_kw * share for share in job.running]
+
+
+def _started(job: rules.LongJob) -> list[int]:
+    """The jobs of a batch that have begun or are over, in that order."""
+    found = batches.find(job.run_id) if job.run_id else None
+    if not found:
+        return []
+    return [number for number in job.training["order"]
+            if found["items"][number]["run_id"]
+            or found["items"][number]["status"] == "failed"]
+
+
+def _shares(job: rules.LongJob) -> list[list[dict]]:
+    """The times of each job in a batch, in the order they were given."""
+    parts, line, begin = _parts(job), batch.Timeline(job.work, job.price), 0.0
+    found: list[list[dict]] = [[] for _ in parts]
+    order = job.training["order"]
+    for number in order:
+        rows, last = found[number], None
+        for slot, _, hours in line.pieces(begin, parts[number].hours):
+            if last is not None and slot == last + 1:
+                rows[-1]["hours"] += hours
+            else:
+                # One that follows straight on may begin as soon as it can.
+                first = slot
+                while not rows and first and job.work[first - 1] > 0:
+                    first -= 1
+                rows.append({"start": job.stamp(first).isoformat(), "hours": hours})
+            last = slot
+        # What no longer fits before the deadline runs straight after the rest.
+        if not rows:
+            rows.append({"start": job.stamp(int(line.slots[-1])).isoformat(), "hours": 0.0})
+        rows[-1]["hours"] += parts[number].hours - sum(row["hours"] for row in rows)
+        begin += parts[number].hours
+    if job.early:
+        found[order[0]][0]["start"] = min(job.early, found[order[0]][0]["start"])
+    return found
+
+
+def _follow(job: rules.LongJob, month) -> None:
+    """Pass the latest times on to what is running."""
+    if several(job):
+        batches.follow(job.run_id, job.training["order"], _shares(job),
+                       _prices(job, month))
+    else:
+        training_runs.follow(job.run_id, sections(job), _prices(job, month))
+
+
+def _jobs_view(job: rules.LongJob) -> list[dict]:
+    """Each job in a batch, in the order they run."""
+    parts, line, begin = _parts(job), batch.Timeline(job.work, job.price), 0.0
+    going = batches.find(job.run_id) if job.run_id else None
+    rows = []
+    for number in job.training["order"]:
+        part, pieces = parts[number], line.pieces(begin, parts[number].hours)
+        starts = ends = job.finish
+        if pieces:
+            (first, before, _), (last, skipped, hours) = pieces[0], pieces[-1]
+            starts = job.stamp(first) + timedelta(hours=before)
+            ends = job.stamp(last) + timedelta(hours=skipped + hours)
+        state = going["items"][number] if going else {}
+        rows.append({
+            "what": job.training["jobs"][number]["what"], "place": number,
+            "hours": job.training["jobs"][number]["hours"], "kw": part.kw,
+            "start": starts.isoformat(), "end": ends.isoformat(),
+            "price": line.price_hours(begin, begin + part.hours) / part.hours,
+            "cost": line.cost(part, begin, job.restart_hours),
+            **{key: state.get(key) for key in ("status", "progress", "message")}})
+        begin += part.hours
+    return rows
+
+
+def _batch_at_once(job: rules.LongJob) -> float:
+    """The cost of the same jobs in the order given, all started now."""
+    parts = _parts(job)
+    line = batch.Timeline(long_plan.run_now(
+        np.array(job.price), job.work_hours, job.power_kw).work, job.price)
+    return batch.order_cost(parts, range(len(parts)), line)
 
 
 def sections(job: rules.LongJob) -> list[dict]:
@@ -247,13 +400,29 @@ def _start(job: rules.LongJob, month, published: dict, picked) -> None:
     going = _run(job)
     if going and going["status"] in training_runs.ACTIVE:
         raise ValueError("This training has already started.")
-    kept, found, estimate = _trained(
-        {key: job.training[key] for key in TRAINING & set(job.training)}, picked)
+    if several(job):
+        if going:
+            raise ValueError("This batch is over. Send what is left as a new one.")
+        asked = {"pue": job.training["pue"], "keep_order": job.training["keep_order"],
+                 "jobs": [{key: row[key] for key in TRAINING & set(row)}
+                          for row in job.training["jobs"]]}
+    else:
+        asked = {key: job.training[key] for key in TRAINING & set(job.training)}
+    kept, found, estimate = _trained(asked, picked)
     job.status, now = "planned", _now()
     if rules.due(job, now) > 0:  # part of the plan has gone by
         rules.report(job, 0.0, month, published, now)
     begins = _starts(job, month).astimezone(timezone.utc)
     job.early = begins.isoformat() if begins <= now else ""
+    if several(job):
+        # The plan keeps the hours it was made with, so the times add up.
+        _arrange(job, [])
+        job.run_id = batches.start(job.name, [
+            {"device": device, "setup": setup, "data": data, "estimate": each,
+             "what": row["what"], "pue": kept["pue"]}
+            for ((device, setup, data), each), row in zip(found, kept["jobs"])],
+            job.training["order"], _shares(job), _prices(job, month), "GBP", "GB")
+        return
     run = training_runs.start(job.name, *found, estimate, sections(job),
                               _prices(job, month), "GBP", kept["pue"], "GB", days=31)
     job.training, job.run_id = kept, run["id"]
@@ -262,7 +431,7 @@ def _start(job: rules.LongJob, month, published: dict, picked) -> None:
 def view(job: rules.LongJob, month) -> dict:
     """What the page shows for one job."""
     cost = rules.electricity(job.kw, job.price)
-    now_cost = rules.at_once(job)
+    now_cost = _batch_at_once(job) if several(job) else rules.at_once(job)
     waited = (job.finish - job.start) / timedelta(hours=1) - job.work_hours
     run, status = _run(job), job.status
     if status == "planned" and run and run["status"] not in training_runs.ACTIVE:
@@ -287,6 +456,7 @@ def view(job: rules.LongJob, month) -> dict:
         "basis": _basis(job, month), "runs": _runs(job),
         "changes": job.changes[::-1], "unseen": job.unseen,
         "training": job.training, "run": run,
+        "jobs": _jobs_view(job) if several(job) else None,
         "price": np.round(job.price, 2).tolist(), "low": np.round(job.low, 2).tolist(),
         "high": np.round(job.high, 2).tolist(), "kw": np.round(job.kw, 3).tolist(),
         "estimated_from": next((slot for slot in range(job.slots)
@@ -340,6 +510,8 @@ def post(path: str, given: object, picked=None) -> dict:
             job.miss = estimate["runtime_high_hours"] / estimate["runtime_hours"] - 1
         month, _, note = MONTH.get()
         rules.make(job, month, _now())
+        if several(job):
+            _arrange(job, [])
         if action == "save":
             job.id = uuid.uuid4().hex[:12]
             with _LOCK, _open() as kept:
@@ -369,6 +541,10 @@ def post(path: str, given: object, picked=None) -> dict:
                 rules.report(job, float(done), month, published, _now())
             elif action == "start":
                 _start(job, month, published, picked)
+            elif action == "end":
+                if not job.run_id:
+                    raise ValueError("this training has not started")
+                (batches if several(job) else training_runs).stop(job.run_id)
             _write(kept, job)
     return {"ok": True}
 
@@ -418,7 +594,9 @@ def _follow_run(job: rules.LongJob, left: dict[str, float]) -> bool:
         left[job.id] = job.work_hours * (1 - run["progress"])
         return True
     job.status = _ended(run)
-    if run["status"] == "failed":
+    if run["status"] == "failed" and several(job):
+        tell(job.name, run["message"])
+    elif run["status"] == "failed":
         tell(job.name, f"The training stopped at {run['progress']:.0%}. "
              f"{run['message']} Open Long jobs to start it again.")
     return False
@@ -443,6 +621,9 @@ def check() -> int:
                 continue
             if job.early and _now() < job.start:
                 continue  # it is running before its plan begins
+            started = _started(job) if several(job) else []
+            if several(job):
+                _level(job)
             if job_id in left:
                 done = min(job.work_hours, max(0.0, job.work_hours - left[job_id]))
                 if (abs(done - rules.due(job, _now())) > OFF_PLAN + job.restart_hours
@@ -452,8 +633,10 @@ def check() -> int:
             # A run that is a little late is left to finish.
             if change is None and not (job.run_id and _now() >= job.finish):
                 change = rules.update(job, month, published, _now())
+            if several(job):
+                _arrange(job, started)
             if job.run_id:
-                training_runs.follow(job.run_id, sections(job), _prices(job, month))
+                _follow(job, month)
             _write(kept, job)
         if change:
             changed.append((job, change))

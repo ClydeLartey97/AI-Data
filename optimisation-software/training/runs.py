@@ -93,6 +93,23 @@ def _write(path: Path, body: dict) -> None:
     os.replace(draft, path)
 
 
+def moment(when: str) -> float:
+    return datetime.fromisoformat(when).timestamp()
+
+
+def short_of_memory(estimate: dict) -> str | None:
+    """What to say if this computer has too little free memory now, or None."""
+    if _practice():
+        return None
+    # Over 56 runs, each left out of the fit in turn, the most used was 12%
+    # more than the estimate.
+    needed = 1.15 * estimate["memory_required_gb"]
+    free = psutil.virtual_memory().available / 1e9
+    return None if free >= needed else (
+        f"This needs about {needed:.1f} GB of free memory and "
+        f"this Mac has {free:.1f} GB. Close some apps first.")
+
+
 def _sections(rows, now: float, days: float = 8) -> list[dict]:
     """The planned sections, each with the share of the job done by its end."""
     if not isinstance(rows, list) or not 1 <= len(rows) <= 2000:
@@ -133,22 +150,22 @@ def _stages(estimate: dict) -> list[dict]:
 
 def start(job_id: str, device: SavedDevice, setup: ModelSetup, data: Dataset,
           estimate: dict, sections, prices: list, currency: str,
-          pue: float = 1.0, market: str | None = None, days: float = 8) -> dict:
+          pue: float = 1.0, market: str | None = None, days: float = 8,
+          batch: str | None = None) -> dict:
     """Start a run and return its summary. `sections` is None to start now, and
-    otherwise all of them have to start within this many days.
+    otherwise all of them have to start within this many days. `batch` is the
+    batch it belongs to.
     Each price is when it starts and the price, with True added if it is a
     forecast and not a published price."""
     reason = problem(device, setup, data, estimate["fits"])
     if reason:
         raise RunError(reason)
-    if not _practice():
-        # Over 56 runs, each left out of the fit in turn, the most used was 12%
-        # more than the estimate.
-        needed = 1.15 * estimate["memory_required_gb"]
-        free = psutil.virtual_memory().available / 1e9
-        if free < needed:
-            raise RunError(f"This needs about {needed:.1f} GB of free memory and "
-                           f"this Mac has {free:.1f} GB. Close some apps first.")
+    if short := short_of_memory(estimate):
+        raise RunError(short)
+    from training import batches  # it needs this file first
+
+    if batches.busy(but=batch):
+        raise RunError("Several trainings are lined up. Stop them on Long jobs first.")
     now = time.time()
     planned = (_sections(sections, now, days) if sections is not None
                else [{"start": now, "until": 1.0}])
