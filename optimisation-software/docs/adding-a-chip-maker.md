@@ -15,6 +15,7 @@ Apple's figures are never used for them.
 | Part | What it is | Apple's |
 |---|---|---|
 | `training` | How real training differs from the published figures | From 79 runs of eight models on one M5 |
+| `inference` | How long a trained model takes to read and write text | From 405 short tests of eight models on one M5 |
 | `trainer` | The program that trains a model on the chip | `training/mlx_trainer.py` |
 | `scan` | A one-minute test of a computer's own chip | `hardware/quick_scan.py` |
 | `meter` | Reads the energy used | `hardware/mac_power.py` |
@@ -22,6 +23,11 @@ Apple's figures are never used for them.
 
 Each part can be added by itself. An estimate improves as soon as `training` is
 filled in, even if nothing can be trained from the app yet.
+
+`inference` keeps two kinds of work apart. Writing goes one token at a time and
+mostly waits for memory, so it depends on the memory speed, the size of the model
+and how many answers are written at once. Reading, used to test a model, is mostly
+arithmetic. Without this part, both are estimated from the memory speed alone.
 
 ## Filling in NVIDIA
 

@@ -26,6 +26,7 @@ import uuid
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
+from core import models
 from core.estimator import WorkloadSpec
 from hardware import catalogue, makers
 from hardware.providers import catalogue_key
@@ -292,6 +293,43 @@ def width_power(maker: makers.Training, hidden: int) -> float:
 def batch_power(maker: makers.Training, tokens: float) -> float:
     """The power drawn with this many tokens in a batch against the scan's."""
     return (SCAN_BATCH * SCAN_LENGTH / max(tokens, 1.0)) ** maker.batch_power
+
+
+def inference(maker: makers.Inference, chip: catalogue.Device, model: str,
+              precision: str, batch: int, row: float, squared: float,
+              writes: bool) -> tuple[float, float, float]:
+    """The seconds and watts of one batch on one chip, and the GB it needs, to
+    write answers of `row` tokens or to read that many. `squared` is the average
+    of the length times itself."""
+    known_model = models.CATALOGUE[model]
+    params = known_model.compute_params_b * 1e9
+    shape = models.architecture_for(model, known_model.compute_params_b)
+    words = models.VOCABULARY.get(model, models.USUAL_VOCABULARY) * 1000
+    weights = known_model.weight_bytes(precision)
+    if models.BYTES_PER_PARAM[precision] < 2:
+        weights += known_model.params_b * 1e9 * maker.small_format
+    arithmetic = chip.peak_tflops_bf16 * chip.mfu * maker.speed * 1e12 / 2
+    # The published figure, because the shares were measured against it.
+    memory = catalogue.CATALOGUE[chip.key].memory_bandwidth_gbs * 1e9
+    history = shape.kv_bytes_per_token("bf16")
+    needed = weights / 1e9 + maker.spare_memory
+    if writes:
+        needed += maker.history_memory * batch * history * row / 1e9
+        parts = (row * weights / (memory * maker.weights_speed),
+                 row * shape.layers * maker.layer_step,
+                 row * batch * params / arithmetic,
+                 # On average, half the answer has been written.
+                 batch * history * squared / 2 / (memory * maker.history_speed))
+        powers = maker.writing_power
+    else:
+        needed += maker.word_memory * words * batch * row / 1e9
+        parts = (batch * row * params / arithmetic,
+                 shape.layers * maker.layer_batch,
+                 batch * row * words * maker.word_params / arithmetic)
+        powers = maker.reading_power
+    seconds = sum(parts)
+    share = sum(part * power for part, power in zip(parts, powers)) / seconds
+    return seconds, chip.tdp_watts * min(1.0, share), needed
 
 
 def for_training(chip: catalogue.Device) -> tuple[catalogue.Device, str | None]:

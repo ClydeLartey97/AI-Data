@@ -70,9 +70,41 @@ class Training:
 
 
 @dataclass(frozen=True)
+class Inference:
+    """How long a trained model takes to read and to write text, measured with
+    models of several sizes on one of the maker's chips. The powers are shares of
+    what the chip draws flat out, while it does that part of the work."""
+
+    #: The arithmetic: its speed against the catalogue's speed in training.
+    speed: float
+    #: Writing reads all the model's weights for every step, and the text so far
+    #: of every answer. These are the shares of the published memory speed reached.
+    weights_speed: float
+    history_speed: float
+    #: Seconds each layer adds, to a step of writing and to a batch being read.
+    layer_step: float
+    layer_batch: float
+    #: Reading a token takes as long as this many more parameters would, for each
+    #: word the model knows.
+    word_params: float
+    #: Power while writing: moving weights, starting layers, arithmetic, history.
+    writing_power: tuple[float, float, float, float]
+    #: Power while reading: arithmetic, starting layers, scoring every word.
+    reading_power: tuple[float, float, float]
+    #: Memory over the weights, in GB: a fixed part, times the size of the text so
+    #: far, and bytes for each word the model knows and each token read.
+    spare_memory: float
+    history_memory: float
+    word_memory: float
+    #: Models kept in 8 or 4 bits also store this many bytes for each parameter.
+    small_format: float
+
+
+@dataclass(frozen=True)
 class Maker:
     name: str
     training: Training | None = None
+    inference: Inference | None = None
     #: Where the code is, as "module:name". None until it is written.
     trainer: str | None = None
     scan: str | None = None
@@ -113,6 +145,19 @@ MAKERS = {maker.name: maker for maker in (
                           # main work and 2.3 times for the part that grows with
                           # the length. No M1, M3 or M4 has been tested.
                           alike=("m5", "m6"), other_speed=1.09, other_length=0.57),
+        # From 405 short tests of eight models in three formats on one M5 on 31 Dec
+        # 2026, with 1 to 64 answers at once and up to 2,048 tokens. With each
+        # model left out in turn, writing was 6% out on average and reading 12%.
+        # Power was 24% out for writing and 15% for reading. On a public table
+        # of a 7B model on 33 Apple chips, writing was 12% out: Ultra chips are
+        # up to a third slower than this says, and the rest mostly a little faster.
+        inference=Inference(speed=3.3, weights_speed=0.845, history_speed=0.67,
+                            layer_step=5.1e-5, layer_batch=1.64e-4,
+                            word_params=1100,
+                            writing_power=(0.047, 0.87, 1.41, 0.35),
+                            reading_power=(0.88, 0.41, 0.69),
+                            spare_memory=0.12, history_memory=1.6,
+                            word_memory=14, small_format=0.0625),
         trainer="training.mlx_trainer:Trainer", scan="hardware.quick_scan:scan",
         meter="hardware.mac_power:EnergyMeter",
         meter_reads="GPU of the whole Mac and CPU of the training program",

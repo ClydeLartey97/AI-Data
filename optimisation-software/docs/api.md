@@ -452,6 +452,11 @@ A model setup has a `name`, a `model`, a `method` (`training`, `fine_tuning`,
 device's accelerators to use, all of them if left out) and `goal`, a note that
 does not change the figures.
 
+`inference` counts every token in the dataset as written by the model, and
+`batch_size` is how many answers it writes at once. `evaluation` counts them as read,
+which is far quicker. On Apple chips both come from tests on an M5: writing was 6%
+out on average and reading 11%. Other makers' chips use their published memory speed.
+
 A dataset has a `name`, the number of `examples`, the average `tokens_each`,
 and optionally `test_share` (0 to 0.5, held back for testing), a `note` and the
 name of the `file` it was counted from. A Hugging Face dataset also has a `link`,

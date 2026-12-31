@@ -746,6 +746,15 @@ def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset,
                      accelerator_count=used, batch_size=setup.batch_size,
                      context_length=setup.sequence_length), chip)
     hours, power = result.runtime_hours, result.it_power_kw
+    runs = None if setup.trains else makers.of(device.chip).inference
+    if runs:
+        # Running a model is mostly reading memory, and testing one is arithmetic.
+        writes = setup.method == "inference"
+        seconds, watts, needed = known.inference(
+            runs, device.chip, setup.model, setup.precision, setup.batch_size,
+            *data.rows(setup.sequence_length, setup.batch_size), writes)
+        batches = max(1.0, data.examples / setup.batch_size) * setup.passes
+        hours, power = seconds * batches / used / 3600, watts * used / 1000
     learned = _learned(device, setup) if learn and setup.trains else None
     if learned:
         hours *= learned["time"]
@@ -762,9 +771,16 @@ def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset,
             loading = min(loading, (maker.load_start + maker.load_per_gb * weights)
                           / (hours * 3600))
         stages = _stages(rounds, setup.passes, train, test, loading)
-    needed = (_memory_gb(setup, length, data.longest(setup.sequence_length), maker)
-              if setup.trains
-              else result.memory_required_gb)
+    if setup.trains:
+        needed = _memory_gb(setup, length, data.longest(setup.sequence_length), maker)
+    elif runs:
+        # Each chip holds its own copy of the model and its own batch.
+        longest = data.longest(setup.sequence_length)
+        needed = used * known.inference(
+            runs, device.chip, setup.model, setup.precision, setup.batch_size,
+            longest, longest ** 2, writes)[2]
+    else:
+        needed = result.memory_required_gb
     cpu_power = device.cpu_power_kw * used / device.count
     held = round(data.examples * data.test_share)
     summary = (f"{tokens / 1e6:,.3g} million tokens" if tokens < 1e9 else
@@ -780,6 +796,9 @@ def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset,
         summary += f", each cut to {setup.sequence_length:,} tokens"
     elif length < 0.99 * data.tokens_each:
         summary += f", with long ones cut to {setup.sequence_length:,} tokens"
+    if runs:
+        summary += (", all counted as written by the model" if writes else
+                    ", all read by the model")
     return {
         "device_id": device.id,
         "setup": setup.stored(),
