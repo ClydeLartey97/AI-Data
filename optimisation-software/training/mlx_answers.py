@@ -313,8 +313,9 @@ class Answerer:
             return  # it only reads, or was stopped before it began
         self._out.close()
         path = self.folder / ANSWERS
-        lines = sorted(path.read_text(encoding="utf-8").splitlines(),
-                       key=lambda line: json.loads(line)["row"])
+        with path.open(encoding="utf-8") as out:
+            # Not splitlines(), which also splits at marks an answer may hold.
+            lines = sorted(out, key=lambda line: json.loads(line)["row"])
         draft = path.with_suffix(".tmp")
-        draft.write_text("".join(line + "\n" for line in lines), encoding="utf-8")
+        draft.write_text("".join(lines), encoding="utf-8")
         os.replace(draft, path)

@@ -22,7 +22,7 @@ function runStatus(run){
   if((run.stage==="answering"||run.stage==="scoring")&&run.results)return run.results.examples.toLocaleString("en-GB")+" of "+run.examples.toLocaleString("en-GB")+" examples "+(run.stage==="answering"?"answered":"read");
   var part=/^(training|testing), pass (\d+)$/.exec(run.stage||"");
   return part?(part[1]==="training"?"Pass "+part[2]+" of "+run.passes+" through the data":"Testing after pass "+part[2]+" of "+run.passes):"Loading the model"}
-function runEnd(run){if(run.status!=="finished")return(run.message||"It did not finish.")+" It got to "+Math.floor(run.progress*100)+"%."+runResults(run);
+function runEnd(run){if(run.status!=="finished")return(run.message||"It did not finish").replace(/\.?$/,".")+" It got to "+Math.floor(run.progress*100)+"%."+runResults(run);
   var t=runTotals(run),m=run.money;return"It took "+runTime(t[1])+" against an estimated "+guessed(run,t[0])+(t[3]==null?"":", and used "+watthours(t[3])+" of electricity"+(m&&m.cost!=null?", which cost "+runCost(m.cost,m.currency):""))+"."+runResults(run)+(m?" "+runSaving(m,true):"")}
 function runCost(value,currency){return Math.abs(value)<1e-9?"nothing":Math.abs(value)<.0001?(value<0?"minus ":"")+"under "+new Intl.NumberFormat("en-GB",{style:"currency",currency:currency,maximumSignificantDigits:1}).format(.0001):smallMoney(value,currency)}
 /* The real cost next to running straight away. The second figure is worked out, because it did not happen. */

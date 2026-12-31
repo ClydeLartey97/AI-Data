@@ -99,7 +99,7 @@ function runNote(job){var run=job.run,name=job.name+": ";if(!job.training)return
 if(!run)return name+(job.training.problem||"kept up to date, but not started.");
 if(run.status==="starting")return name+"getting ready.";if(run.status==="running")return name+"running now, "+Math.floor(run.progress*100)+"% done.";
 if(run.status==="waiting"||run.status==="paused")return name+(run.status==="paused"?"paused at "+Math.floor(run.progress*100)+"% until ":"waiting until ")+when(run.next_start*1000)+". Keep this Mac plugged in with its lid open.";
-return name+(run.status==="finished"?"the job has finished.":"the job ended at "+Math.floor(run.progress*100)+"%. "+(run.message||"")+(job.jobs?"":" Starting it again begins from the first example."))}
+return name+(run.status==="finished"?"the job has finished.":"the job ended at "+Math.floor(run.progress*100)+"%. "+(run.message||"").replace(/([^.])$/,"$1.")+(job.jobs?"":" Starting it again begins from the first example."))}
 function between(start,end){var same=new Date(start).toDateString()===new Date(end).toDateString();return when(start)+" to "+(same?new Date(end).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"}):when(end))}
 function progress(part){return!part.status||part.status==="waiting"&&!part.progress?"Not started":part.status==="finished"?"Finished":part.status==="failed"?"Failed. "+(part.message||""):part.status==="stopped"?"Stopped at "+Math.floor(part.progress*100)+"%":Math.floor(part.progress*100)+"% done"}
 async function send(name,body){var reply=await fetch("/api/v1/long-jobs/"+name,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});var data=await reply.json();if(!reply.ok)throw new Error(data.error||"The request failed");return data}
