@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from itertools import permutations
 
 import pytest
 
@@ -239,3 +240,61 @@ def test_bad_objective_is_refused():
     with pytest.raises(ValueError, match="objective"):
         s.plan_sections([s.SectionedJob(_job(), s.settings_for("batch"))],
                         _policy(), objective="speed")
+
+
+# --- free sections against every possible order -----------------------------
+
+def _ticks_for(prices, hours):
+    """The 15-second grid for one job on these half-hourly prices."""
+    candidate = _candidate(runtime=hours, power=100.0, prices=prices)
+    grid = s._grid(candidate, SiteCapacity("GB", "London", 1000.0), None, False)
+    return s._TickGrid(grid, {}, START, START + timedelta(minutes=30 * len(prices)),
+                       "cost")
+
+
+@pytest.mark.parametrize("levels", [(1.0,), (1.0, 0.7)])
+@pytest.mark.parametrize("stages", [1, 2])
+def test_a_free_job_costs_no_more_than_any_order_of_its_sections(levels, stages):
+    prices = [90, 20, 70, 15, 60, 95, 10, 40, 55, 30]
+    settings = s.settings_for(WorkloadType.DATA_PROCESSING, section_count=5,
+                              attributes={"stage_count": stages})
+    parts = s.split_sections(2.9, 100.0, settings)
+    ticks = _ticks_for(prices, 2.9)
+    placed, proven = s._place_free_at_levels(ticks, parts, levels)
+    assert proven
+    ours = sum(window.cost for _, window, _ in placed)
+    orders = [order for order in permutations(parts)
+              if [p.stage for p in order] == sorted(p.stage for p in order)]
+    by_order = [s._place_chain_at_levels(ticks, order, levels, 0.0, 0.0)
+                for order in orders]
+    assert ours == pytest.approx(
+        min(sum(window.cost for _, window, _ in found) for found in by_order), abs=1e-5)
+
+
+def test_improving_a_few_at_a_time_comes_close_and_keeps_the_rules(monkeypatch):
+    prices = [90, 20, 70, 15, 60, 95, 10, 40, 55, 30, 80, 25, 45, 65, 35, 50]
+    settings = s.settings_for(WorkloadType.DATA_PROCESSING, section_count=9,
+                              attributes={"stage_count": 2})
+    parts = s.split_sections(4.4, 100.0, settings)
+    ticks = _ticks_for(prices, 4.4)
+    best, proven = s._place_free_at_levels(ticks, parts, (1.0,))
+    monkeypatch.setattr(s, "EXACT_WORK", 0)
+    near, guessed = s._place_free_at_levels(ticks, parts, (1.0,))
+    assert proven and not guessed
+    cost = [sum(window.cost for _, window, _ in rows) for rows in (best, near)]
+    assert cost[0] <= cost[1] + 1e-6 and cost[1] <= cost[0] * 1.03
+    for rows in (best, near):
+        assert sorted(option.index for option, _, _ in rows) == list(range(len(parts)))
+        assert [option.stage for option, _, _ in rows] == sorted(
+            option.stage for option, _, _ in rows)
+        assert all(before.finish_time <= after.start_time for (_, before, _), (_, after, _)
+                   in zip(rows, rows[1:]))
+
+
+def test_a_free_job_that_nearly_fills_its_time_still_gets_a_plan():
+    """Placing the heaviest first used to leave gaps too short for the rest."""
+    settings = s.settings_for(WorkloadType.AI_INFERENCE, section_count=4)
+    parts = s.split_sections(3.8, 100.0, settings)
+    placed, _ = s._place_free_at_levels(
+        _ticks_for([80, 30, 60, 10, 70, 20, 90, 40], 3.8), parts, (1.0,))
+    assert placed is not None and len(placed) == len(parts)

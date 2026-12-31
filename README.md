@@ -23,7 +23,7 @@ The scheduling code does not contain anything market-specific. Each electricity 
 
 ### Results
 
-From 466 days of real GB prices, an 8-hour training job with 24 hours to finish cost 26.9% less when power and time were chosen for each section, against 18.3% for only moving the whole job. Prices were known in advance, and the section and slowdown figures are estimates. This is for hardware that would otherwise sit idle: at about 5p to 8p for each GPU hour the total saved is 3.5%, and at £2 the best plan is to run at once. See [`optimisation-software/README.md`](optimisation-software/README.md#results).
+From 468 days of real GB prices, an 8-hour training job with 24 hours to finish cost 27.0% less when power and time were chosen for each section, against 18.3% for only moving the whole job. Prices were known in advance, and the section and slowdown figures are estimates. This is for hardware that would otherwise sit idle: at about 5p to 8p for each GPU hour the total saved is 3.5%, and at £2 the best plan is to run at once. See [`optimisation-software/README.md`](optimisation-software/README.md#results).
 
 From a replay of real job arrivals on 256 accelerators under a power limit:
 

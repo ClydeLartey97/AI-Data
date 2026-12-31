@@ -373,8 +373,10 @@ at full power, so the saving from timing can be told apart from the saving
 from lower power. They are null when the jobs only fit at lower power.
 
 Power is only turned down when that makes the whole schedule better. For one
-ordered job the search covers every level and start. Jobs whose sections can
-move freely, and queues of several jobs, use a search that is not proven best.
+ordered job the search covers every level and start. A job whose sections can
+move freely is placed exactly when it has few enough different sections, and
+`exact` is then true. A larger one is improved a few sections at a time, and
+queues of several jobs one or two jobs at a time. Neither is proven best.
 The curves are ESTIMATED. The value of accelerator time is not counted.
 
 Overview asks for this with every schedule and can show either version.

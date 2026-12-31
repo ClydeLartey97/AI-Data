@@ -28,27 +28,29 @@ A devcontainer is included for Codespaces. It leaves out MLX because MLX has no 
 
 ### Choosing power and time for each section
 
-Electricity cost saved against starting at once at full power, over 466 days of real GB prices (July 2025 to December 2026):
+Electricity cost saved against starting at once at full power, over 468 days of real GB prices (July 2025 to December 2026):
 
 | 8-hour job, 24 hours to finish | Move the whole job | Time each section | Choose power and time |
 |---|---|---|---|
-| Training | 18.3% | 20.3% | 26.9% |
-| Inference | 18.3% | 21.6% | 36.5% |
-| Data processing | 18.3% | 22.2% | 32.8% |
+| Training | 18.3% | 20.3% | 27.0% |
+| Inference | 18.3% | 21.8% | 36.8% |
+| Data processing | 18.3% | 22.9% | 33.5% |
 
 Training used 7.2% less energy and ran for 15% longer. Each job is cut into as many sections as it supports, but most of the saving is there by about eight, because the estimated profiles hold steady for most of a run. Prices are known in advance here, which flatters the result. How power varies inside a job and how much a power limit slows it are estimates, not measurements. Run it with `python scripts/replay_section_power.py`.
 
+`scripts/check_sections.py` compares the plans with the best ones possible, found by going through every way to order the sections, on small made-up jobs and real prices. For one job the plan is the best possible, or within 0.1 points of it: 29.2% saved against 29.3%. For two or three jobs that have to take turns it is within 0.8 points, mostly because two jobs never share a half-hour on a full site.
+
 GB prices go below zero when there is more wind and sun than demand. Those half-hours are included. Until 29 December 2026 they were dropped as missing, which left out about 50 of these days and understated the saving. `python -m core.backfill --repair` fixes days stored before then.
 
-These savings are for hardware that would otherwise sit idle. When the hardware's time has a cost, waiting and slowing down cost money too. At £5 an hour for each 100 kW of hardware, roughly 5p to 8p for each data-centre GPU, the total saved falls to 3.5% for training, 9.4% for inference and 4.9% for data processing (`--hourly 5`). At £2 a GPU hour the best plan is to run at once at full power. Give a device its cost of an hour on Components and Overview counts it, so a plan is not chosen if it costs more in total than running now.
+These savings are for hardware that would otherwise sit idle. When the hardware's time has a cost, waiting and slowing down cost money too. At £5 an hour for each 100 kW of hardware, roughly 5p to 8p for each data-centre GPU, the total saved falls to 3.5% for training, 10.0% for inference and 6.1% for data processing (`--hourly 5`). At £2 a GPU hour the best plan is to run at once at full power. Give a device its cost of an hour on Components and Overview counts it, so a plan is not chosen if it costs more in total than running now.
 
 Training runs in a fixed order, so its sections cannot be rearranged. Overview starts with keeping it running and changing only its power. It shows that next to waiting for cheap hours and running up to a price you set, each with its saving, run time and finish time. On a sample of 857 days across ten years of GB prices (January 2017 to December 2026):
 
 | 8-hour job, 24 hours to finish | Never pauses | Runs for | May wait and pause | Runs for |
 |---|---|---|---|---|
 | Training | 8.6% | 1.15x | 31.6% | 1.16x |
-| Inference | 18.1% | 1.11x | 40.6% | 1.12x |
-| Data processing | 13.2% | 1.15x | 37.2% | 1.18x |
+| Inference | 18.1% | 1.11x | 40.9% | 1.12x |
+| Data processing | 13.2% | 1.15x | 37.8% | 1.17x |
 
 Never pausing saved training between 8.1% and 9.0% in every one of the ten years. Most of that comes from using less energy, not from following the price: on a smaller sample the best single power limit saved 6.2% and changing it with the price saved 7.7%. Run it with `python -m core.backfill --prices-since 2017-01-01`, then `python scripts/replay_section_power.py --history --every 4`.
 

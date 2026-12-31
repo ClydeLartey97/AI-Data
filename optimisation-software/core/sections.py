@@ -31,11 +31,12 @@ sections land in the cheapest hours. `objective="carbon"` ranks by carbon
 first instead. When the site has its own generation, a window's price is what
 the power would cost there: generation left over after the site's base load
 and the jobs already placed, then grid power. Battery power is left out while
-placing and counted in the final totals. A chain is placed exactly with a dynamic programme over
-(section, start slot). A free job is placed heaviest section first into the
-cheapest window left, which is exact when every section is one half hour and
-power is not the limit. Jobs are placed one after another in dependency and
-priority order, so a schedule with several jobs is not exact overall. To
+placing and counted in the final totals. A chain is placed exactly with a dynamic
+programme over (section, start slot). A free job is placed exactly too when it has
+few enough different sections. A larger one starts from a good order and is
+improved a few sections at a time, which `scripts/check_sections.py` compares with
+the true best. Jobs are placed one after another in dependency and priority
+order, so a schedule with several jobs is not exact overall. To
 make sure splitting never does worse than not splitting, each job is also
 placed whole and the cheaper of the two is kept. The finished schedules are
 then improved one job at a time, and compared with an all-whole schedule.
@@ -79,6 +80,7 @@ from bisect import bisect_right
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from enum import Enum
+from itertools import permutations
 
 import numpy as np
 
@@ -101,12 +103,25 @@ IMPROVE_PASSES = 2
 
 OBJECTIVES = frozenset({"cost", "carbon"})
 
+#: Most jobs in a schedule for every two of them to be tried again together.
+MOST_PAIRED = 4
+
 #: Start times per half-hour slot when sections can run at lower power.
 TICKS_PER_SLOT = 120
 TICK_HOURS = PERIOD_HOURS / TICKS_PER_SLOT
 
-#: Times each section of a free job is tried again somewhere else.
-REINSERT_PASSES = 3
+#: Most work the exact placement of a free job may take, in ticks looked at.
+EXACT_WORK = 20_000_000
+
+#: The same for improving a larger free job, a few sections at a time.
+IMPROVE_WORK = 20_000_000
+
+#: The least work for each job in a long queue. It is enough to try every section
+#: again on its own a few times.
+LEAST_WORK = 3_000_000
+
+#: Sections lifted out together while improving.
+LIFTED = 5
 
 #: Later finishes tried for a free job when hardware time has a cost, in hours
 #: after its earliest possible finish.
@@ -612,6 +627,8 @@ class SectionedJobPlan:
     #: The price the job stayed at or below. Above `settings.price_limit` when
     #: the deadline needed more hours.
     price_limit_used: float | None = None
+    #: Nothing cheaper exists for this job with the others where they are.
+    proven: bool = False
 
     @property
     def start_time(self) -> datetime:
@@ -1203,87 +1220,213 @@ def _place_chain_at_levels(ticks: _TickGrid, sections: tuple[Section, ...],
     return placed
 
 
+def _place_exactly(ticks: _TickGrid, sections, levels: tuple[float, ...],
+                   end: int, time_rate: float = 0.0, others=(),
+                   most_work: float = math.inf
+                   ) -> tuple[float, dict[int, tuple[float, int, int, Section]]] | None:
+    """The cheapest way to place free sections, at any level and start.
+
+    Sections of the same stage, length and power are interchangeable, so a state
+    is how many of each kind are done. For every state there is a row: the lowest
+    score with those finished by each tick. `others` are sections already placed,
+    as (stage, start, end), which these go around. Gives nothing if there is no
+    room or it would take more than `most_work`."""
+    kinds: dict[tuple, list[Section]] = {}
+    for section in sorted(sections, key=lambda s: (s.stage, s.index)):
+        kinds.setdefault((section.stage, round(section.hours, 9),
+                          round(section.it_power_kw, 9), section.power_profile),
+                         []).append(section)
+    counts = tuple(len(members) for members in kinds.values())
+    stages = [key[0] for key in kinds]
+    if math.prod(n + 1 for n in counts) * len(counts) * len(levels) * end > most_work:
+        return None
+    busy = np.zeros(end + 1, dtype=np.int64)
+    for _, start, stop in others:
+        busy[start + 1:stop + 1] = 1
+    busy = np.cumsum(busy)
+    choices = []
+    for stage, members in zip(stages, kinds.values()):
+        first = max((stop for other, _, stop in others if other < stage), default=0)
+        last = min((start for other, start, _ in others if other > stage), default=end)
+        options = []
+        for level in levels:
+            option = _at_level(members[0], level)
+            length, scores = ticks.price(option.it_power_kw, option.hours)
+            if length > last - first:
+                continue
+            scores = scores[:end + 1 - length].copy()
+            scores[busy[length:] != busy[:end + 1 - length]] = np.inf
+            scores[:first] = np.inf
+            scores[last - length + 1:] = np.inf
+            options.append((level, length, scores))
+        choices.append(options)
+    rows = {(0,) * len(counts): np.zeros(end + 1)}
+
+    def steps(state):
+        """The states one section earlier, with the ways to place that section."""
+        latest = max(stage for stage, n in zip(stages, state) if n)
+        if any(n < count for n, count, stage in zip(state, counts, stages)
+               if stage < latest):
+            return
+        for kind, n in enumerate(state):
+            if n and stages[kind] == latest:
+                before = rows.get(state[:kind] + (n - 1,) + state[kind + 1:])
+                if before is not None:
+                    yield kind, before
+
+    for state in np.ndindex(*(n + 1 for n in counts)):
+        if state in rows:
+            continue
+        row = np.full(end + 1, np.inf)
+        for kind, before in steps(state):
+            for _, length, scores in choices[kind]:
+                np.minimum(row[length:], before[:end + 1 - length] + scores,
+                           out=row[length:])
+        if np.isfinite(row[np.argmin(row)]):
+            rows[state] = np.minimum.accumulate(row)
+    if counts not in rows:
+        return None
+    total = rows[counts]
+    if time_rate:
+        total = total + np.concatenate((
+            [0.0], ticks.time_cost(time_rate, TICK_HOURS)[:end]))
+    at, state, placed = int(np.argmin(total)), counts, {}
+    score = float(total[at])
+    while any(state):
+        row = rows[state]
+        at = int(np.argmax(row <= row[at]))
+        kind, before, (level, length, scores) = next(
+            (kind, before, option) for kind, before in steps(state)
+            for option in choices[kind] if option[1] <= at
+            and before[at - option[1]] + option[2][at - option[1]] == row[at])
+        state = state[:kind] + (state[kind] - 1,) + state[kind + 1:]
+        section = list(kinds.values())[kind][state[kind]]
+        at -= length
+        placed[section.index] = (float(scores[at]), at, at + length,
+                                 _at_level(section, level))
+    return score, placed
+
+
 def _place_free_at_levels(ticks: _TickGrid, sections: tuple[Section, ...],
-                          levels: tuple[float, ...], end: int | None = None
-                          ) -> list[tuple[Section, _Window, bool]] | None:
-    """Heaviest section first, once at each power level. The cheapest of
-    those is then improved by lifting out one section at a time and trying
-    it at every level and start. Everything ends by tick `end`. Not proven to
-    be the best."""
+                          levels: tuple[float, ...], end: int | None = None,
+                          time_rate: float = 0.0, effort: float = 1.0
+                          ) -> tuple[list[tuple[Section, _Window, bool]] | None, bool]:
+    """Free sections, each at any level and start, and whether that is proven to
+    be the best. Everything ends by tick `end`. `effort` is the share of the usual
+    work to do.
+
+    A job with few enough kinds of section is placed exactly. A larger one starts
+    in its own order, and from heaviest first, and the cheaper is improved: the
+    order it has is placed exactly, then a few sections at a time are lifted out
+    and put back exactly around the rest. In a long queue only one is."""
     size = ticks.size if end is None else min(end, ticks.size)
-    stages = sorted({section.stage for section in sections})
-    by_weight = sorted(sections, key=lambda s: (s.stage, -s.it_energy_kwh, s.index))
-    options = {section.index: [_at_level(section, level) for level in levels]
-               for section in sections}
-    #: section index -> (score, start, end, option)
+    known = {section.index: section for section in sections}
+    #: section index -> (score, start, end, section at its level)
     Placed = dict[int, tuple[float, int, int, Section]]
 
-    def cheapest(choices, busy: np.ndarray, first: int, last: int):
-        found = None
-        total = np.concatenate(([0], np.cumsum(busy)))
-        for option in choices:
-            length, scores = ticks.price(option.it_power_kw, option.hours)
-            stop = last - length + 1
-            if stop <= first:
-                continue
-            free = total[first + length:stop + length] == total[first:stop]
-            row = np.where(free, scores[first:stop], np.inf)
-            at = int(np.argmin(row))
-            if np.isfinite(row[at]) and (found is None or row[at] < found[0]):
-                found = float(row[at]), first + at, first + at + length, option
-        return found
+    def finished(placed: Placed):
+        rows = []
+        for _, start, _, option in placed.values():
+            window = ticks.window(start, ((option.hours, option.it_power_kw),))
+            if window is None:
+                return None
+            rows.append((option, window, False))
+        return sorted(rows, key=lambda row: row[1].start_time)
 
-    def at_one_level(number: int) -> Placed | None:
-        placed: Placed = {}
-        busy = np.zeros(ticks.size, dtype=np.int64)
-        first = 0
-        for stage in stages:
-            later = sum(_ticks(options[s.index][number].hours)
-                        for s in sections if s.stage > stage)
-            for section in (s for s in by_weight if s.stage == stage):
-                found = cheapest([options[section.index][number]], busy, first,
-                                 size - later)
-                if found is None:
-                    return None
-                placed[section.index] = found
-                busy[found[1]:found[2]] = 1
-            first = max(placed[s.index][2] for s in sections if s.stage == stage)
-        return placed
+    def total(placed: Placed) -> float:
+        last = max(row[2] for row in placed.values())
+        return (sum(row[0] for row in placed.values())
+                + float(ticks.time_cost(time_rate, TICK_HOURS)[last - 1]))
 
-    starts = [placed for placed in map(at_one_level, range(len(levels)))
-              if placed is not None]
-    if not starts:
-        return None
-    best = min(starts, key=lambda placed: sum(row[0] for row in placed.values()))
-    busy = np.zeros(ticks.size, dtype=np.int64)
-    for _, start, end, _ in best.values():
-        busy[start:end] = 1
-    stage_of = {section.index: section.stage for section in sections}
-    for _ in range(REINSERT_PASSES):
-        changed = False
-        for section in by_weight:
-            index = section.index
-            score, start, end, _ = best[index]
-            first, last = 0, size
-            if len(stages) > 1:
-                first = max([0] + [row[2] for k, row in best.items()
-                                   if stage_of[k] < section.stage])
-                last = min([last] + [row[1] for k, row in best.items()
-                                     if stage_of[k] > section.stage])
-            busy[start:end] = 0
-            found = cheapest(options[index], busy, first, last)
-            if found is not None and found[0] < score - 1e-12:
-                best[index], changed = found, True
-            busy[best[index][1]:best[index][2]] = 1
-        if not changed:
-            break
-    placed = []
-    for _, start, _, option in best.values():
-        window = ticks.window(start, ((option.hours, option.it_power_kw),))
-        if window is None:
+    def in_order(order) -> Placed | None:
+        ordered = tuple(replace(known[index], can_pause=True) for index in order)
+        found = _place_chain_at_levels(ticks, ordered, levels, 0.0, 0.0, time_rate)
+        if found is None:
             return None
-        placed.append((option, window, False))
-    placed.sort(key=lambda item: item[1].start_time)
+        placed = {}
+        for option, window, _ in found:
+            start = ticks.at(window.start_time)
+            length, scores = ticks.price(option.it_power_kw, option.hours)
+            placed[option.index] = float(scores[start]), start, start + length, option
+        return placed if max(row[2] for row in placed.values()) <= size else None
+
+    exact = _place_exactly(ticks, sections, levels, size, time_rate,
+                           most_work=EXACT_WORK * effort)
+    if exact is not None:
+        return finished(exact[1]), True
+    as_given = [s.index for s in sorted(sections, key=lambda s: (s.stage, s.index))]
+    allowed = max(IMPROVE_WORK * effort, LEAST_WORK)
+    careful = allowed > 4 * len(sections) * len(levels) * size
+    starts = [placed for placed in (_heaviest_first(ticks, sections, level, size)
+                                    for level in levels) if placed is not None]
+    if careful or not starts:
+        starts += [placed for placed in [in_order(as_given)] if placed is not None]
+    if not starts:
+        return None, False
+    best = min(starts, key=total)
+    lifted = LIFTED if careful else 1
+    # The same groups every time, so the same job always gets the same plan.
+    chance = np.random.default_rng(0)
+    work = 0
+    while work < allowed:
+        before = total(best)
+        order = sorted(best, key=lambda index: best[index][1])
+        if careful:
+            again = in_order(order)
+            work += len(order) * len(levels) * size
+            if again is not None and total(again) < total(best):
+                best = again
+            order = sorted(best, key=lambda index: best[index][1])
+        groups = [order[i:i + lifted] for i in range(0, len(order), max(1, lifted - 2))]
+        if careful:
+            groups += [list(chance.choice(order, min(lifted, len(order)),
+                                          replace=False)) for _ in groups]
+        for group in groups:
+            others = [(known[index].stage, row[1], row[2])
+                      for index, row in best.items() if index not in group]
+            now = {**best}
+            # When finishing later costs money, nothing moves past the end.
+            until = max(row[2] for row in best.values()) if time_rate else size
+            found = _place_exactly(ticks, [known[index] for index in group], levels,
+                                   until, 0.0, others)
+            work += 2 ** len(group) * len(levels) * size
+            if found is None:
+                continue
+            now.update(found[1])
+            if total(now) < total(best) - 1e-12:
+                best = now
+            if work >= allowed:
+                break
+        if total(best) > before - 1e-6 * abs(before):
+            break
+    return finished(best), False
+
+
+def _heaviest_first(ticks: _TickGrid, sections, level: float, size: int):
+    """Each section at one level into the cheapest room left, heaviest first."""
+    placed, first = {}, 0
+    busy = np.zeros(size + 1, dtype=np.int64)
+    stages = sorted({section.stage for section in sections})
+    options = {section.index: _at_level(section, level) for section in sections}
+    for stage in stages:
+        last = size - sum(_ticks(options[s.index].hours)
+                          for s in sections if s.stage > stage)
+        for section in sorted((s for s in sections if s.stage == stage),
+                              key=lambda s: (-s.it_energy_kwh, s.index)):
+            option = options[section.index]
+            length, scores = ticks.price(option.it_power_kw, option.hours)
+            if last - length + 1 <= first:
+                return None
+            taken = np.cumsum(busy)
+            row = np.where(taken[first + length:last + 1] == taken[first:last - length + 1],
+                           scores[first:last - length + 1], np.inf)
+            at = int(np.argmin(row))
+            if not np.isfinite(row[at]):
+                return None
+            start = first + at
+            placed[section.index] = float(row[at]), start, start + length, option
+            busy[start + 1:start + length + 1] = 1
+        first = max(placed[s.index][2] for s in sections if s.stage == stage)
     return placed
 
 
@@ -1391,7 +1534,8 @@ def _plan_below_price(item: SectionedJob, grid: _Grid, usage: dict,
 
 def _plan_one(item: SectionedJob, grid: _Grid, usage: dict, earliest: datetime,
               latest: datetime, objective: str, allow_split: bool,
-              levels: tuple[float, ...] = ()) -> SectionedJobPlan | None:
+              levels: tuple[float, ...] = (), effort: float = 1.0
+              ) -> SectionedJobPlan | None:
     job, settings, candidate = item.job, item.settings, grid.candidate
     if not settings.power_adjustable:
         levels = ()
@@ -1414,11 +1558,17 @@ def _plan_one(item: SectionedJob, grid: _Grid, usage: dict, earliest: datetime,
     modes = [(SplitMode.WHOLE, whole_settings)]
     if allow_split and settings.mode is not SplitMode.WHOLE:
         modes.append((settings.mode, settings))
-    # Counted sections can be shorter than a half-hour slot, so they are
-    # placed on the 15-second grid even at full power.
-    fine = settings.section_count is not None and settings.mode is not SplitMode.WHOLE
+    # Counted sections can be shorter than a half-hour slot, and a free job's can
+    # start at any time, so both are placed on the 15-second grid even at full
+    # power. In a long queue half-hour starts are enough for free jobs.
+    fine = (settings.mode is SplitMode.FREE and effort >= 1 / MOST_PAIRED ** 2
+            or settings.section_count is not None
+            and settings.mode is not SplitMode.WHOLE)
     attempts = [(*mode, (1.0,) if fine and mode[0] is not SplitMode.WHOLE else ())
                 for mode in modes]
+    if fine and settings.mode is SplitMode.FREE and settings.section_count is None:
+        # Half-hour starts as well, which are as good when the lengths suit.
+        attempts += [(*mode, ()) for mode in modes[1:]]
     whole_only = ends[-1:]
     ticks = None
     if levels or fine:
@@ -1432,14 +1582,17 @@ def _plan_one(item: SectionedJob, grid: _Grid, usage: dict, earliest: datetime,
     best: tuple | None = None
     for (mode, attempt_settings, tried), end in (
             (row, end) for row in attempts
-            for end in (ends if row[0] is SplitMode.FREE else whole_only)):
+            for end in (ends if row[0] is SplitMode.FREE and not row[2]
+                        else whole_only)):
         sections = split_sections(candidate.runtime_hours, candidate.it_power_kw,
                                   attempt_settings)
+        proven = False
         if tried and mode is SplitMode.FREE:
-            placed = _place_free_at_levels(ticks, sections, tried, ticks.at(end))
-            method = ("heaviest first, then improved over power and start time"
-                      if len(tried) > 1 else
-                      "heaviest first, then improved over start time")
+            placed, proven = _place_free_at_levels(ticks, sections, tried,
+                                                   ticks.at(end), rate, effort)
+            what = "power and start time" if len(tried) > 1 else "start time"
+            method = (f"best {what} for each section" if proven else
+                      f"a few sections at a time, improved over {what}")
         elif tried:
             placed = _place_chain_at_levels(
                 ticks, sections, tried, attempt_settings.restart_hours,
@@ -1460,7 +1613,7 @@ def _plan_one(item: SectionedJob, grid: _Grid, usage: dict, earliest: datetime,
             continue
         plan = SectionedJobPlan(
             job=job, candidate=candidate, settings=settings, mode_used=mode,
-            method=method,
+            method=method, proven=proven and grid.supply is None,
             sections=[_placed(section, window, grid, resumed,
                               attempt_settings.restart_hours)
                       for section, window, resumed in placed],
@@ -1474,6 +1627,25 @@ def _plan_one(item: SectionedJob, grid: _Grid, usage: dict, earliest: datetime,
         return None
     plan, placed = best[1], best[2]
     _add_usage(usage, grid, [window for _, window, _ in placed])
+    return plan
+
+
+def _plan_again(seen: dict, item: SectionedJob, grid: _Grid, usage: dict,
+                earliest: datetime, latest: datetime, objective: str,
+                allow_split: bool, levels: tuple[float, ...]
+                ) -> SectionedJobPlan | None:
+    """`_plan_one`, remembered in `seen`. The same job is often placed again
+    with the other jobs where they were. The more jobs, the more often each is
+    placed, so the less work goes into each time."""
+    key = (item.job_id, grid.candidate.key, earliest, latest, allow_split, levels,
+           frozenset((slot, round(kw, 9)) for slot, kw in usage.items()))
+    if key not in seen:
+        after = dict(usage)
+        plan = _plan_one(item, grid, after, earliest, latest, objective,
+                         allow_split, levels, seen["effort"])
+        seen[key] = plan, after
+    plan, after = seen[key]
+    usage.update(after)
     return plan
 
 
@@ -1506,7 +1678,7 @@ def _placement_order(jobs: list[SectionedJob]) -> list[SectionedJob]:
 
 
 def _run(jobs: list[SectionedJob], policy: PortfolioPolicy, objective: str,
-         allow_split: bool, levels: tuple[float, ...] = ()
+         allow_split: bool, levels: tuple[float, ...], seen: dict
          ) -> tuple[list[SectionedJobPlan], dict[str, str]]:
     ordered = _placement_order(jobs)
     capacity = {item.key: item for item in policy.capacities}
@@ -1547,9 +1719,9 @@ def _run(jobs: list[SectionedJob], policy: PortfolioPolicy, objective: str,
             grid = _grid(candidate, capacity[site], profiles.get(site),
                          policy.price_only)
             trial_usage = dict(usage)
-            plan = _plan_one(item, grid, trial_usage, earliest,
-                             latest_finish[job.job_id], objective, allow_split,
-                             levels)
+            plan = _plan_again(seen, item, grid, trial_usage, earliest,
+                               latest_finish[job.job_id], objective, allow_split,
+                               levels)
             if plan is None:
                 continue
             key = (*_score(objective, plan.cost + candidate.hardware_cost_per_hour
@@ -1639,9 +1811,10 @@ def _whole_plan(item: SectionedJob, grid: _Grid, start_time: datetime
 
 
 def _improve(plans: list[SectionedJobPlan], items: dict[str, SectionedJob],
-             policy: PortfolioPolicy, objective: str,
-             levels: tuple[float, ...] = ()) -> list[SectionedJobPlan]:
-    """Lift one job out at a time and split it into the room that leaves.
+             policy: PortfolioPolicy, objective: str, levels: tuple[float, ...],
+             seen: dict, in_pairs: bool = False) -> list[SectionedJobPlan]:
+    """Lift one job out at a time and split it into the room that leaves. With
+    `in_pairs`, then two at a time, for jobs in each other's way.
 
     A change is kept only when the whole schedule gets better, so the result
     is never worse than the schedule it starts from. Jobs stay between the
@@ -1662,45 +1835,65 @@ def _improve(plans: list[SectionedJobPlan], items: dict[str, SectionedJob],
     order = sorted(current, key=lambda job_id: (
         -current[job_id].facility_energy_kwh, job_id))
     totals = _totals(list(current.values()), _dispatch(plans, policy))
+
+    def placed_again(job_ids) -> dict[str, SectionedJobPlan] | None:
+        """The schedule with these jobs lifted out and put back in this order,
+        each where it is cheapest."""
+        trial = {job_id: plan for job_id, plan in current.items()
+                 if job_id not in job_ids}
+        for job_id in job_ids:
+            item, usage = items[job_id], {}
+            for other, plan in trial.items():
+                grid = grid_for(other, plan.candidate)
+                _add_usage(usage, grid, _windows(plan, grid))
+            earliest = max([item.job.earliest_start] + [
+                trial[dep].finish_time for dep in item.job.depends_on
+                if dep in trial])
+            latest = min([item.job.deadline] + [
+                plan.start_time for plan in trial.values()
+                if job_id in plan.job.depends_on])
+            found = [plan for plan in (
+                _plan_again(seen, item, grid_for(job_id, candidate), dict(usage),
+                            earliest, latest, objective, True, levels)
+                for candidate in item.job.candidates
+                if candidate.memory_ok and candidate.series) if plan is not None]
+            if not found:
+                return None
+            trial[job_id] = min(found, key=lambda plan: (_ranked(
+                objective, (plan.cost, plan.carbon_kg), [plan]), plan.finish_time))
+        return {job_id: trial[job_id] for job_id in current}
+
+    def keep_if_better(trial) -> bool:
+        nonlocal current, totals
+        if trial is None:
+            return False
+        try:
+            found = _totals(list(trial.values()), _dispatch(list(trial.values()), policy))
+        except ValueError:
+            return False
+        if (policy.max_total_cost is not None
+                and found[0] > policy.max_total_cost + 1e-12):
+            return False
+        if (policy.max_total_carbon_kg is not None
+                and found[1] > policy.max_total_carbon_kg + 1e-12):
+            return False
+        if (_ranked(objective, found, trial.values())
+                < _ranked(objective, totals, current.values()) - 1e-9):
+            current, totals = trial, found
+            return True
+        return False
+
+    movable = [job_id for job_id in order
+               if items[job_id].settings.mode is not SplitMode.WHOLE or levels]
+    # Whole jobs count here, because one of them moving can make room for another.
+    pairs = [pair for pair in permutations(order, 2)
+             if pair[0] not in items[pair[1]].job.depends_on
+             and pair[1] not in items[pair[0]].job.depends_on
+             ] if in_pairs and len(order) <= MOST_PAIRED else []
     for _ in range(IMPROVE_PASSES):
         changed = False
-        for job_id in order:
-            item = items[job_id]
-            if item.settings.mode is SplitMode.WHOLE and not levels:
-                continue
-            usage: dict = {}
-            for other, plan in current.items():
-                if other != job_id:
-                    grid = grid_for(other, plan.candidate)
-                    _add_usage(usage, grid, _windows(plan, grid))
-            earliest = max([item.job.earliest_start] + [
-                current[dep].finish_time for dep in item.job.depends_on
-                if dep in current])
-            latest = min([item.job.deadline] + [
-                plan.start_time for plan in current.values()
-                if job_id in plan.job.depends_on])
-            for candidate in item.job.candidates:
-                if not candidate.memory_ok or not candidate.series:
-                    continue
-                plan = _plan_one(item, grid_for(job_id, candidate), dict(usage),
-                                 earliest, latest, objective, True, levels)
-                if plan is None:
-                    continue
-                trial = {**current, job_id: plan}
-                try:
-                    trial_totals = _totals(list(trial.values()),
-                                           _dispatch(list(trial.values()), policy))
-                except ValueError:
-                    continue
-                if (policy.max_total_cost is not None
-                        and trial_totals[0] > policy.max_total_cost + 1e-12):
-                    continue
-                if (policy.max_total_carbon_kg is not None
-                        and trial_totals[1] > policy.max_total_carbon_kg + 1e-12):
-                    continue
-                if (_ranked(objective, trial_totals, trial.values())
-                        < _ranked(objective, totals, current.values()) - 1e-9):
-                    current, totals, changed = trial, trial_totals, True
+        for job_ids in [*((job_id,) for job_id in movable), *pairs]:
+            changed |= keep_if_better(placed_again(job_ids))
         if not changed:
             break
     return list(current.values())
@@ -1765,10 +1958,11 @@ def plan_sections(jobs: list[SectionedJob], policy: PortfolioPolicy,
         return key, plans, rejected, dispatches, totals
 
     errors: list[ValueError] = []
+    seen: dict = {"effort": 1 / len(jobs) ** 2}
 
     def attempt(allow_split: bool, levels: tuple[float, ...] = ()):
         try:
-            return [option(*_run(jobs, policy, objective, allow_split, levels))]
+            return [option(*_run(jobs, policy, objective, allow_split, levels, seen))]
         except ValueError as error:
             errors.append(error)
             return []
@@ -1811,13 +2005,22 @@ def plan_sections(jobs: list[SectionedJob], policy: PortfolioPolicy,
                   if (cost_limit is None or row[4][0] <= cost_limit + 1e-12)
                   and (carbon_limit is None or row[4][1] <= carbon_limit + 1e-12)]
     for _, plans, rejected, _, _ in [*whole, *split]:
-        split.append(option(_improve(plans, items, policy, objective), rejected))
+        split.append(option(
+            _improve(plans, items, policy, objective, (), seen), rejected))
     timing = min([*split, *whole], key=lambda row: row[0], default=None)
+    if timing and len(timing[1]) > 1:
+        timing = option(_improve(timing[1], items, policy, objective, (), seen,
+                                 in_pairs=True), timing[2])
+        split.append(timing)
     if levels:
         starts = attempt(True, levels) + ([timing] if timing else [])
         for _, plans, rejected, _, _ in starts:
             split.append(option(
-                _improve(plans, items, policy, objective, levels), rejected))
+                _improve(plans, items, policy, objective, levels, seen), rejected))
+        if starts and len(split[-1][1]) > 1:
+            _, plans, rejected, _, _ = min(split, key=lambda row: row[0])
+            split.append(option(_improve(plans, items, policy, objective, levels,
+                                         seen, in_pairs=True), rejected))
     if not whole and not split:
         raise errors[0]
     best_split = min(split, key=lambda row: row[0])
@@ -1849,7 +2052,8 @@ def plan_sections(jobs: list[SectionedJob], policy: PortfolioPolicy,
                                  if timing else None),
         power_levels=levels,
         energy_dispatches=dispatches,
-        exact=(len(plans) == 1 and not levels and plans[0].mode_used is not SplitMode.FREE
+        exact=(len(plans) == 1 and (plans[0].proven if plans[0].mode_used is SplitMode.FREE
+                                    else not levels)
                and not any(p.battery for p in policy.energy_profiles)),
         notes=notes,
         carbon_available=not policy.price_only,
