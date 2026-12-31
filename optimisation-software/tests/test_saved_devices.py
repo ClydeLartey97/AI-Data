@@ -100,7 +100,7 @@ def test_the_estimate_is_the_planner_estimate_plus_the_cpu():
 def test_fitted_memory_decides_whether_a_model_fits():
     small, large = (saved.DEVICES.save(_raw(name=str(gb), accelerator="m5-max", count=1,
                                     memory_gb=gb)) for gb in (36, 128))
-    fits = [saved.estimate(d, _setup(model="llama32-3b"), _data())["fits"]
+    fits = [saved.estimate(d, _setup(model="llama31-8b"), _data())["fits"]
             for d in (small, large)]
     assert fits == [False, True]
 

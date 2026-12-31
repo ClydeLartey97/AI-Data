@@ -269,7 +269,11 @@ SCAN_HIDDEN = 896
 def layer_work(maker: makers.Training, params: float, layers: int,
                hidden: int) -> float:
     """How much longer a model takes than its parameters alone suggest."""
-    return 1 + maker.layer_params * layers * hidden / params
+    return layer_factor(maker.layer_params, params, layers, hidden)
+
+
+def layer_factor(each: float, params: float, layers: int, hidden: int) -> float:
+    return 1 + each * layers * hidden / params
 
 
 def batch_work(maker: makers.Training, tokens: float, padded: float,
@@ -293,6 +297,19 @@ def width_power(maker: makers.Training, hidden: int) -> float:
 def batch_power(maker: makers.Training, tokens: float) -> float:
     """The power drawn with this many tokens in a batch against the scan's."""
     return (SCAN_BATCH * SCAN_LENGTH / max(tokens, 1.0)) ** maker.batch_power
+
+
+def full_work(maker: makers.Training, params: float, layers: int, hidden: int,
+              tokens: float, padded: float, squared: float,
+              batch: int) -> tuple[float, float]:
+    """The work of full training for each token, against the scan's rule, and its
+    power against the scan's. The tokens are counted as in `batch_work`."""
+    passing = (layer_factor(maker.full_layer_params, params, layers, hidden)
+               * (padded + maker.full_length_work * squared))
+    updating = maker.update_tokens / batch
+    power = ((maker.full_power * passing + maker.update_power * updating)
+             / (passing + updating))
+    return maker.full_work * (passing + updating) / tokens, power
 
 
 def inference(maker: makers.Inference, chip: catalogue.Device, model: str,

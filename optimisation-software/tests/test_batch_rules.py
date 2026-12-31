@@ -5,6 +5,7 @@ from dataclasses import replace
 
 import pytest
 
+from core import models
 from hardware import catalogue, known, makers, saved
 from training import files
 
@@ -104,3 +105,36 @@ def test_tinyllama_makes_more_tokens_of_the_same_text():
     others, tiny = (_estimate(replace(SETUP, model=model), short)["tokens"]
                     for model in ("smollm2-360m", "tinyllama-1.1b"))
     assert tiny == pytest.approx(1.09 * others, rel=0.01)
+
+
+# One M5 on 31 Dec 2026: seconds and watts for one step of full training.
+@pytest.mark.parametrize("model, batch, length, seconds, watts", [
+    ("smollm2-360m", 2, 64, 0.218, 5.5), ("smollm2-360m", 4, 256, 0.503, 15.1),
+    ("qwen25-0.5b", 2, 64, 0.303, 5.5), ("qwen25-0.5b", 4, 256, 0.656, 14.3),
+    ("smollm2-135m", 8, 128, 0.189, 14.9), ("smollm2-135m", 6, 512, 0.540, 15.3)])
+def test_full_training_is_close_to_what_was_measured(model, batch, length, seconds, watts):
+    setup = replace(SETUP, model=model, method="fine_tuning", batch_size=batch,
+                    sequence_length=length)
+    data = replace(DATA, examples=batch * 100_000, spread=0.0, test_share=0.0,
+                   tokens_each=length / models.TEXT_TOKENS.get(model, 1.0))
+    found = _estimate(setup, data)
+    assert found["runtime_hours"] * 3600 / 100_000 == pytest.approx(seconds, rel=0.12)
+    assert found["it_power_kw"] * 1000 == pytest.approx(watts, rel=0.25)
+
+
+def test_updating_every_weight_makes_small_batches_costly_in_full_training():
+    def slower(method):
+        one, many = (_estimate(replace(SETUP, method=method, batch_size=size))
+                     for size in (1, 16))
+        return one["runtime_hours"] / many["runtime_hours"]
+
+    assert slower("fine_tuning") > 2 * slower("lora")
+
+
+def test_testing_counts_as_measured_on_apple_chips():
+    tested, untested = (_estimate(data=replace(DATA, test_share=share, spread=0.0))
+                        for share in (0.5, 0.0))
+    # Half the tokens at three tenths of the time each.
+    assert tested["runtime_hours"] == pytest.approx(0.65 * untested["runtime_hours"])
+    stages = {stage["label"].split(",")[0]: stage for stage in tested["section_profile"]}
+    assert stages["testing"]["coefficient"] == APPLE.test_power

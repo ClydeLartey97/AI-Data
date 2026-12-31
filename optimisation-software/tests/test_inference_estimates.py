@@ -56,7 +56,7 @@ def test_a_smaller_format_writes_quicker_and_needs_less_memory():
 
 def test_long_answers_take_longer_for_each_token():
     long = replace(DATA, examples=128, tokens_each=2048)
-    setup = replace(WRITE, batch_size=8, sequence_length=2048)
+    setup = replace(WRITE, batch_size=16, sequence_length=2048)
     short, slow = _estimate(setup), _estimate(setup, long)
     assert short["tokens"] == slow["tokens"]
     assert slow["runtime_hours"] > 1.1 * short["runtime_hours"]

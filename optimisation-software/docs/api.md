@@ -502,17 +502,22 @@ sites are opened.
 - Tokens are examples x length x passes. Examples longer than the sequence
   length are cut to it.
 - Training uses the same formula as Plan work. LoRA is counted as two thirds of
-  that work, and testing as one third for each token.
+  that work, and testing as one third for each token. On Apple chips testing has
+  been measured: a fifth of that work, at 19% more power than LoRA training.
+- Full training on Apple chips has its own rule, from 141 short tests on an M5.
+  Every batch ends by updating all the weights, which takes as long as about 800
+  tokens and draws little power, so small batches take much longer for each token.
 - Testing runs after each pass, or 20 times if there are more than 20 passes.
 - Training memory is 16 bytes for each trained parameter. On Apple chips
-  full fine-tuning has been measured: 4.75 copies of the weights while they are
+  full fine-tuning has been measured: 4.85 copies of the weights while they are
   updated, or 3.5 copies plus the batch, whichever is more. LoRA is counted as
   the model itself plus 1% of its parameters being trained. The larger of 20%
   or the batch's layer inputs is added. On Apple chips the batch is counted
   from its longest example, taken as twice the average, using memory measured
   on an M5.
 - `section_profile` lists the stages: loading, then training and testing in
-  turn. Loading time, and the power of loading and testing, are estimates.
+  turn. Loading time and power are estimates. So is the power of testing, except
+  on Apple chips.
 - `basis` says where training speed and power come from: `scan` for a scan of
   this chip, `similar` for an Apple chip using the M5's figures, or null for
   the catalogue.

@@ -57,6 +57,22 @@ class Training:
     #: it updates them, and what it holds while it works through a batch.
     update_copies: float
     step_copies: float
+    #: Full training, which changes every weight. Its time against the rule for
+    #: LoRA, the parameters each layer counts as, and how much longer a token takes
+    #: for each token in its row.
+    full_work: float
+    full_layer_params: float
+    full_length_work: float
+    #: Every batch ends by updating all the weights, which takes as long as this
+    #: many tokens. Small batches spend most of their time on it.
+    update_tokens: float
+    #: Power against the scan's, while working through a batch and while updating.
+    full_power: float
+    update_power: float
+    #: Testing a token against training one from scratch, and its power against
+    #: training with LoRA.
+    test_part: float
+    test_power: float
     #: How long each model tested took against the rest of the rule. A model that
     #: is not here is taken as 1.
     model_time: dict[str, float] = field(default_factory=dict)
@@ -129,8 +145,15 @@ MAKERS = {maker.name: maker for maker in (
                           load_start=1.5, load_per_gb=0.7,
                           batch_tokens=64, length_work=0.0002,
                           batch_memory=0.507, vocabulary_memory=0.0048,
-                          # From 15 short tests of two models on 31 Dec 2026.
-                          update_copies=4.75, step_copies=3.5,
+                          # From 141 short tests of three models of 0.135 to 0.5
+                          # billion parameters on 31 Dec 2026. With each left out
+                          # in turn, time was 3% out and power 7%.
+                          update_copies=4.85, step_copies=3.5,
+                          full_work=0.912, full_layer_params=2500,
+                          full_length_work=0.0004, update_tokens=792,
+                          full_power=1.8, update_power=0.26,
+                          # From the testing in 90 of the runs.
+                          test_part=0.2, test_power=1.19,
                           model_time={
                               "qwen25-0.5b": 1.23, "qwen25-1.5b": 1.08,
                               "qwen3-0.6b": 1.08, "qwen3-1.7b": 0.93,

@@ -629,7 +629,7 @@ def _memory_gb(setup: ModelSetup, length: float, longest: float,
     else:
         held = params * TRAINED_BYTES
     most = 0.0
-    if maker and setup.method == "fine_tuning":
+    if maker and setup.method != "lora":
         # Every value is trained, so none can be kept in fewer than two bytes.
         weights = params * max(2, models.BYTES_PER_PARAM[setup.precision])
         held, most = weights * maker.step_copies, weights * maker.update_copies
@@ -647,7 +647,8 @@ def _memory_gb(setup: ModelSetup, length: float, longest: float,
 
 
 def _stages(rounds: int, passes: int, train: float, test: float,
-            loading: float = LOADING_SHARE) -> list[dict]:
+            loading: float = LOADING_SHARE,
+            testing_power: float = TESTING_POWER) -> list[dict]:
     """Loading, then training and testing in turn, for the section planner."""
     curve = {"power_profile": "mixed"}
     stages = [{"label": "loading", "share": loading,
@@ -661,7 +662,7 @@ def _stages(rounds: int, passes: int, train: float, test: float,
         if test:
             stages.append({"label": f"testing, {name}",
                            "share": whole * test / rounds,
-                           "coefficient": TESTING_POWER, **curve})
+                           "coefficient": testing_power, **curve})
     return stages
 
 
@@ -726,19 +727,33 @@ def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset,
         work = train + test
     # Measured on this maker's chips, or None.
     maker = makers.training_for(device.chip)
+    testing_power = TESTING_POWER
     chip, basis = known.for_training(device.chip) if setup.trains else (device.chip, None)
     if setup.trains and maker:
         params = models.CATALOGUE[setup.model].compute_params_b
         shape = models.architecture_for(setup.model, params)
-        work *= known.layer_work(maker, params * 1e9, shape.layers, shape.hidden)
-        work *= known.batch_work(maker, length, *data.rows(
-            setup.sequence_length, setup.batch_size), setup.batch_size)
-        work *= maker.model_time.get(setup.model, 1.0)
+        size = params * 1e9, shape.layers, shape.hidden
+        rows = data.rows(setup.sequence_length, setup.batch_size)
+        each = (known.layer_work(maker, *size)
+                * known.batch_work(maker, length, *rows, setup.batch_size)
+                * maker.model_time.get(setup.model, 1.0))
+        power = (known.width_power(maker, shape.hidden)
+                 * known.batch_power(maker, setup.batch_size * length))
+        testing_power = maker.test_power
+        test *= maker.test_part / TEST_PART * each
+        if setup.method == "lora":
+            train *= each
+        else:
+            full, full_power = known.full_work(maker, *size, length, *rows,
+                                               setup.batch_size)
+            train *= full
+            testing_power *= power / full_power
+            power = ((train * full_power + test * testing_power * full_power)
+                     / (train + test))
+        work = train + test
         # Never more than the chip draws flat out.
         chip = replace(chip, tdp_watts=min(
-            device.chip.tdp_watts,
-            chip.tdp_watts * known.width_power(maker, shape.hidden)
-            * known.batch_power(maker, setup.batch_size * length)))
+            device.chip.tdp_watts, chip.tdp_watts * power))
     result = estimate_device(
         WorkloadSpec(model_key=setup.model,
                      task="training" if setup.trains else "inference",
@@ -770,7 +785,7 @@ def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset,
             weights = models.CATALOGUE[setup.model].weight_gb(setup.precision)
             loading = min(loading, (maker.load_start + maker.load_per_gb * weights)
                           / (hours * 3600))
-        stages = _stages(rounds, setup.passes, train, test, loading)
+        stages = _stages(rounds, setup.passes, train, test, loading, testing_power)
     if setup.trains:
         needed = _memory_gb(setup, length, data.longest(setup.sequence_length), maker)
     elif runs:
