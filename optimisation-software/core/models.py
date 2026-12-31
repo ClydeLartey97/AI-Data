@@ -41,6 +41,10 @@ class Model:
     notes: str = ""
     confidence: str = "PUBLISHED"
     open_weights: bool = True
+    #: What it reads: "text", "images" or "sound". Every image or clip is made the
+    #: same size first, so it is always read as this many pieces.
+    reads: str = "text"
+    pieces: int = 0
 
     @property
     def compute_params_b(self) -> float:
@@ -124,13 +128,25 @@ CATALOGUE: dict[str, Model] = {m.key: m for m in [
     # --- GPT-OSS ----------------------------------------------------------
     _m("gpt-oss-20b", "GPT-OSS 20B", "GPT-OSS", 21.0, 3.6, "MoE"),
     _m("gpt-oss-120b", "GPT-OSS 120B", "GPT-OSS", 117.0, 5.1, "MoE"),
+
+    # --- Images and sound ---------------------------------------------------
+    # An image of 224 by 224 pixels in squares of 16 is 196 pieces, and one more
+    # for the answer. Sizes with 1,000 answers. Those of B and L are on
+    # torchvision's pages, and S is counted from its shape in the same way.
+    Model("vit-s-16", "ViT-S/16, 22M", "Images", 0.02205, reads="images", pieces=197),
+    Model("vit-b-16", "ViT-B/16, 87M", "Images", 0.08657, reads="images", pieces=197),
+    Model("vit-l-16", "ViT-L/16, 304M", "Images", 0.30433, reads="images", pieces=197),
+    # 10 seconds of sound as a picture 1,024 wide and 128 high, in squares of 16
+    # that overlap by 6, from its published configuration. Two more for the answer.
+    Model("ast-base", "AST, 87M, 10-second clips", "Sound", 0.08659,
+          reads="sound", pieces=1214),
 ]}
 
 
-def families() -> list[str]:
+def families(reads: tuple[str, ...] = ("text",)) -> list[str]:
     seen, out = set(), []
     for m in CATALOGUE.values():
-        if m.family not in seen:
+        if m.reads in reads and m.family not in seen:
             seen.add(m.family)
             out.append(m.family)
     return out
@@ -269,6 +285,10 @@ class Architecture:
 #: Published architectures for the models most likely to be served. Values are
 #: from the model cards / config.json.
 ARCHITECTURES: dict[str, Architecture] = {
+    "vit-s-16":     Architecture(12, 384, 6, 6),
+    "vit-b-16":     Architecture(12, 768, 12, 12),
+    "vit-l-16":     Architecture(24, 1024, 16, 16),
+    "ast-base":     Architecture(12, 768, 12, 12),
     "llama32-1b":   Architecture(16, 2048, 32, 8),
     "llama32-3b":   Architecture(28, 3072, 24, 8),
     "llama31-8b":   Architecture(32, 4096, 32, 8),

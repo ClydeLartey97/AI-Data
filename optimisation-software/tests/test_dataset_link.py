@@ -224,7 +224,7 @@ def test_suggested_changes_fit_and_match_the_estimate():
     setups, datasets = saved.EXAMPLE_SETUPS, saved.EXAMPLE_DATASETS
     found = saved.changes(mac, devices, setups[1], setups, datasets[0], datasets)
     assert {row["id"] for row in found["dataset_id"]} == {
-        item.id for item in datasets[1:]}
+        item.id for item in datasets[1:] if item.kind == "text"}
     music = next(row for row in found["dataset_id"] if row["id"] == "example-music")
     assert music["hours"] == pytest.approx(
         saved.estimate(mac, setups[1], datasets[1])["runtime_hours"])

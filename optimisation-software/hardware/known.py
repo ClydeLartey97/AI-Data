@@ -298,17 +298,17 @@ def batch_power(maker: makers.Training, tokens: float) -> float:
     return (SCAN_BATCH * SCAN_LENGTH / max(tokens, 1.0)) ** maker.batch_power
 
 
-def full_work(maker: makers.Training, params: float, layers: int, hidden: int,
+def full_work(rule: makers.Work, params: float, layers: int, hidden: int,
               tokens: float, padded: float, squared: float,
               batch: int) -> tuple[float, float]:
-    """The work of full training for each token, against the scan's rule, and its
+    """The work of going through a batch for each token, against the scan's rule, and its
     power against the scan's. The tokens are counted as in `batch_work`."""
-    passing = (layer_factor(maker.full_layer_params, params, layers, hidden)
-               * (padded + maker.full_length_work * squared))
-    updating = maker.update_tokens / batch
-    power = ((maker.full_power * passing + maker.update_power * updating)
+    passing = (layer_factor(rule.layer_params, params, layers, hidden)
+               * (padded + rule.length_work * squared))
+    updating = rule.batch_tokens / batch
+    power = ((rule.power * passing + rule.batch_power * updating)
              / (passing + updating))
-    return maker.full_work * (passing + updating) / tokens, power
+    return rule.time * (passing + updating) / tokens, power
 
 
 def inference(maker: makers.Inference, chip: catalogue.Device, model: str,

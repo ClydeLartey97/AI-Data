@@ -463,6 +463,14 @@ name of the `file` it was counted from. A Hugging Face dataset also has a `link`
 with its `dataset`, `config`, `split` and the `columns` to train on. One with a
 copy of its text on this computer has `own` instead.
 
+`kind` is `text` (the default), `images` or `sound`. Images and sound need only
+`name` and `examples`, because the model sets how many pieces each image or
+10-second clip is read as. The model has to read the same kind of data, and `lora`
+is only for text. These jobs can be planned with but not trained on from here. On
+Apple chips their figures come from 118 short tests with made-up data on an M5: time
+was 4% to 6% out on average and at worst 16%. Reading images or sound from the disk
+is not counted, and neither are networks built from convolutions.
+
 The examples include well-known public datasets, from GSM8K (7,473 questions) to
 FineWeb (18.5 trillion tokens). Only their name, size, `licence` and `page` are
 kept, and no data is downloaded. The sizes come from Hugging Face or the

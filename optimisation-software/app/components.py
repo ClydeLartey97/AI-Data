@@ -6,6 +6,7 @@ from urllib.parse import urlencode
 
 from app import simulator, template
 from app.theme import THEME_BOOTSTRAP, THEME_CONTROL, THEME_CSS, product_nav
+from hardware import saved
 
 _PAGE = template.load("components.html")
 
@@ -22,7 +23,8 @@ def render(market: str = "GB", location: str = "national") -> str:
             "plan": "/planner" + query, "hardware": "/simulator" + query,
             "energy": "/grid" + query,
         }),
-        "__MODEL_OPTIONS__": simulator.model_options(simulator.model_specs()),
+        "__MODEL_OPTIONS__": simulator.model_options(
+            simulator.model_specs(saved.READS)),
         "__PRECISION_OPTIONS__": simulator.precision_options(),
         "__DEVICE_OPTIONS__": simulator.device_options(devices),
         "__DEVICES_JSON__": json.dumps(devices),

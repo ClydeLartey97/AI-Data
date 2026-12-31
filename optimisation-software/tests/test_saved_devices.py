@@ -159,7 +159,8 @@ def test_known_datasets_run_from_minutes_to_months():
     assert len({item.id for item in saved.EXAMPLE_DATASETS}) == len(
         saved.EXAMPLE_DATASETS)
     for item in known:
-        assert item.licence and item.page.startswith("https://huggingface.co/datasets/")
+        assert item.licence and item.page.startswith(
+            ("https://huggingface.co/datasets/", "https://research.google.com/"))
         copy = saved.parse_dataset(item.stored(), "saved-1")  # can be edited
         assert copy.stored() == {**item.stored(), "id": "saved-1"}
         # Shuffling the order of a web-sized dataset would fill the memory.
@@ -170,7 +171,7 @@ def test_known_datasets_run_from_minutes_to_months():
              for item in known if item.link]
     assert min(hours) < 1 and max(hours) > 24 * 30
     hours = [saved.estimate(saved.EXAMPLE, setups["example-1b"], item)["runtime_hours"]
-             for item in known]
+             for item in known if item.kind == "text"]
     assert min(hours) < 1 and any(24 < each < 24 * 7 for each in hours)
     assert any(24 * 7 < each < 24 * 30 for each in hours)
 

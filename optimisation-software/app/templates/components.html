@@ -30,6 +30,8 @@ fieldset{border:0;margin:0 0 16px;padding:0;min-width:0}legend{padding:0;margin-
   <div class="saved" id="dataList"></div>
   <form id="dataForm" class="saved-form hide">
     <h3 id="dataFormTitle">Add a dataset</h3>
+    <div class="ctl file"><label for="sKind">What it holds</label><select id="sKind"><option value="text">Text</option><option value="images">Images</option><option value="sound">Sound clips</option></select></div>
+    <div id="sText">
     <div class="ctl file"><label for="sLink">Link to a dataset</label><div class="link-row"><input id="sLink" type="url" autocomplete="off" placeholder="huggingface.co/datasets/…"><button type="button" id="countLink">Count it</button></div></div>
     <p class="note">A public Hugging Face dataset, or one file on GitHub. Training reads the text from Hugging Face a little at a time, so the data is never saved to this computer. A GitHub file is only counted.</p>
     <div class="ctl file"><label for="sFile">Or a file on this computer</label><input id="sFile" type="file" multiple accept=".csv,.tsv,.jsonl,.ndjson,.json,.txt,.parquet"></div>
@@ -37,10 +39,12 @@ fieldset{border:0;margin:0 0 16px;padding:0;min-width:0}legend{padding:0;margin-
     <label class="note"><input id="sKeep" type="checkbox" checked> Keep a copy of the text, so models can train on it. It stays on this computer and is deleted with the dataset. Files with up to 1 GB of text can be kept.</label>
     <p class="note" id="fileStatus" role="status"></p>
     <fieldset id="sColumnBox" class="hide"><legend>Columns the model will read</legend><div id="sColumns"></div></fieldset>
+    </div>
+    <p class="note hide" id="sOther">Images and sound can be planned with, but not trained on from here yet. The model sets the size every image or clip is made, so only their number is needed. The time to read them from the disk is not counted.</p>
     <div class="controls">
       <div class="ctl"><label for="sName">Name</label><input id="sName" maxlength="80" autocomplete="off"></div>
       <div class="ctl"><label for="sExamples">Number of examples</label><input id="sExamples" type="number" min="1" step="1"></div>
-      <div class="ctl"><label for="sTokens">Average tokens in each</label><input id="sTokens" type="number" min="1" max="10000000" step="any"></div>
+      <div class="ctl" id="sTokensBox"><label for="sTokens">Average tokens in each</label><input id="sTokens" type="number" min="1" max="10000000" step="any"></div>
       <div class="ctl"><label for="sTest">Held back for testing, %</label><input id="sTest" type="number" min="0" max="50" step="any"></div>
       <div class="ctl"><label for="sNote">Note</label><input id="sNote" maxlength="200" autocomplete="off"></div>
     </div>
@@ -62,7 +66,7 @@ fieldset{border:0;margin:0 0 16px;padding:0;min-width:0}legend{padding:0;margin-
       <div class="ctl"><label for="mMethod">Method</label><select id="mMethod"><option value="training">Train from scratch</option><option value="fine_tuning">Full fine-tune</option><option value="lora">LoRA fine-tune</option><option value="inference">Run the model</option><option value="evaluation">Test the model</option></select></div>
       <div class="ctl"><label for="mPasses">Passes over the data</label><input id="mPasses" type="number" min="1" max="10000" step="1"></div>
       <div class="ctl"><label for="mBatch">Batch size</label><input id="mBatch" type="number" min="1" max="1000000" step="1"></div>
-      <div class="ctl"><label for="mLength">Sequence length, tokens</label><input id="mLength" type="number" min="1" max="10000000" step="1"></div>
+      <div class="ctl" id="mLengthBox"><label for="mLength">Sequence length, tokens</label><input id="mLength" type="number" min="1" max="10000000" step="1"></div>
       <div class="ctl"><label for="mPrec">Precision</label><select id="mPrec">__PRECISION_OPTIONS__</select></div>
       <div class="ctl"><label for="mUsed">Accelerators to use</label><input id="mUsed" type="number" min="1" max="100000" step="1" placeholder="All"></div>
       <div class="ctl"><label for="mGoal">What it should learn</label><input id="mGoal" maxlength="200" autocomplete="off"></div>
@@ -163,17 +167,22 @@ function shelf(o){
       if(cpu.value)body.cpu_count=Number(el("dCpuCount").value);if(D[chip.value].kind==="SoC")body.memory_gb=Number(el("dMemory").value);return body}});
 })();
 (function(){
+  /* Models of images and sound set the length themselves, and LoRA is only for text. */
+  function reads(){var group=el("mModel").selectedOptions[0].parentNode.label,text=group!=="Images"&&group!=="Sound",method=el("mMethod");
+    el("mLengthBox").classList.toggle("hide",!text);method.querySelector("[value=lora]").disabled=!text;if(!text&&method.value==="lora")method.value="fine_tuning"}
+  el("mModel").addEventListener("change",reads);
   shelf({form:"setupForm",status:"setupStatus",list:"setupList",title:"setupFormTitle",add:"newSetup",cancel:"cancelSetup",path:"/api/v1/model-setups",many:"setups",one:"setup",noun:"model setup",
     fill:function(m){el("mName").value=m&&m.source!=="example"?m.name:"";el("mModel").value=m?m.model:"llama31-8b";el("mMethod").value=m?m.method:"lora";
       el("mPasses").value=m?m.passes:1;el("mBatch").value=m?m.batch_size:8;el("mLength").value=m?m.sequence_length:2048;el("mPrec").value=m?m.precision:"bf16";
-      el("mUsed").value=m&&m.accelerators||"";el("mGoal").value=m?m.goal:""},
+      el("mUsed").value=m&&m.accelerators||"";el("mGoal").value=m?m.goal:"";reads()},
     read:function(){return{name:el("mName").value,model:el("mModel").value,method:el("mMethod").value,passes:Number(el("mPasses").value),batch_size:Number(el("mBatch").value),
       sequence_length:Number(el("mLength").value),precision:el("mPrec").value,accelerators:el("mUsed").value===""?null:Number(el("mUsed").value),goal:el("mGoal").value}}});
 })();
 (function(){
   var file=el("sFile"),save=el("dataForm").querySelector("[type=submit]"),found=null,used="",linked=null,kept=null,spread=0,columns=null,turn=0,sending=null;
   function amount(tokens){return tokens>=1e9?nf(tokens/1e9)+" billion":tokens>=1e6?nf(tokens/1e6)+" million":nf(tokens)}
-  function total(){var examples=Number(el("sExamples").value),tokens=examples*Number(el("sTokens").value);
+  function kind(){var text=el("sKind").value==="text";el("sText").classList.toggle("hide",!text);el("sTokensBox").classList.toggle("hide",!text);el("sOther").classList.toggle("hide",text);total()}
+  function total(){var examples=Number(el("sExamples").value),tokens=el("sKind").value==="text"?examples*Number(el("sTokens").value):0;
     el("dataTotal").textContent=tokens>0?"One pass is about "+amount(tokens)+" tokens.":""}
   function stop(){turn++;if(sending)sending.abort();sending=null;save.disabled=false}
   function chosen(before){return found?found.columns.filter(function(c){return c.use}).map(function(c){return c.name}):before}
@@ -215,11 +224,13 @@ function shelf(o){
   el("countLink").addEventListener("click",count);el("sLink").addEventListener("keydown",function(e){if(e.key==="Enter"){e.preventDefault();count()}});
   ["sExamples","sTokens"].forEach(function(id){el(id).addEventListener("input",total)});
   el("cancelData").addEventListener("click",stop);
+  el("sKind").addEventListener("change",function(){if(el("sKind").value!=="text")clear();kind()});
   shelf({form:"dataForm",status:"dataStatus",list:"dataList",title:"dataFormTitle",add:"newData",cancel:"cancelData",path:"/api/v1/datasets",many:"datasets",one:"dataset",noun:"dataset",
-    fill:function(d,saved){clear();used=saved?d.file:"";linked=d&&d.link||null;kept=saved&&d.own?d.own.files:null;columns=saved&&d.own?d.own.columns:null;spread=d&&d.spread||0;el("fileStatus").textContent=used?"Counted from "+used+". Add a link or file to count again.":"";
+    fill:function(d,saved){clear();el("sKind").value=d&&d.kind||"text";used=saved?d.file:"";linked=d&&d.link||null;kept=saved&&d.own?d.own.files:null;columns=saved&&d.own?d.own.columns:null;spread=d&&d.spread||0;el("fileStatus").textContent=used?"Counted from "+used+". Add a link or file to count again.":"";
       el("sName").value=saved?d.name:"";el("sExamples").value=d?d.examples:"";el("sTokens").value=d?d.tokens_each:"";
-      el("sTest").value=d?Number((d.test_share*100).toPrecision(6)):5;el("sNote").value=saved?d.note:"";total()},
-    read:function(){return{name:el("sName").value,examples:Number(el("sExamples").value),tokens_each:Number(el("sTokens").value),test_share:Number(el("sTest").value)/100,note:el("sNote").value,spread:spread,file:used,own:kept&&{files:kept,columns:chosen(columns)},link:linked&&{dataset:linked.dataset,config:linked.config,split:linked.split,columns:chosen(linked.columns)}}}});
+      el("sTest").value=d?Number((d.test_share*100).toPrecision(6)):5;el("sNote").value=saved?d.note:"";kind()},
+    read:function(){if(el("sKind").value!=="text")return{kind:el("sKind").value,name:el("sName").value,examples:Number(el("sExamples").value),test_share:Number(el("sTest").value)/100,note:el("sNote").value};
+      return{name:el("sName").value,examples:Number(el("sExamples").value),tokens_each:Number(el("sTokens").value),test_share:Number(el("sTest").value)/100,note:el("sNote").value,spread:spread,file:used,own:kept&&{files:kept,columns:chosen(columns)},link:linked&&{dataset:linked.dataset,config:linked.config,split:linked.split,columns:chosen(linked.columns)}}}});
 })();
 (function(){ // scans of this computer
   var timer=null,NAMES={fp16_gflops:"matrix speed",bandwidth_gbs:"memory speed",training_tokens_per_second:"training speed",training_watts:"power in training"};

@@ -16,6 +16,7 @@ Apple's figures are never used for them.
 |---|---|---|
 | `training` | How real training differs from the published figures | From 79 runs of eight models on one M5 |
 | `inference` | How long a trained model takes to read and write text | From 405 short tests of eight models on one M5 |
+| `examples` | The same for models that read images or sound | From 118 short tests of made-up models on one M5 |
 | `trainer` | The program that trains a model on the chip | `training/mlx_trainer.py` |
 | `scan` | A one-minute test of a computer's own chip | `hardware/quick_scan.py` |
 | `meter` | Reads the energy used | `hardware/mac_power.py` |
@@ -28,6 +29,14 @@ filled in, even if nothing can be trained from the app yet.
 mostly waits for memory, so it depends on the memory speed, the size of the model
 and how many answers are written at once. Reading, used to test a model, is mostly
 arithmetic. Without this part, both are estimated from the memory speed alone.
+
+`Training` has a rule for LoRA and another, `full`, for training every weight.
+`examples` uses the same form as `full`: work that grows with the batch, and work done
+once a batch on all the weights.
+
+When the trainer itself gets faster or slower, count `TRAINER` up in
+`training/learned.py`. Runs from before the change are then left out of what the app
+learns from.
 
 ## Filling in NVIDIA
 

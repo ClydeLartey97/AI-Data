@@ -104,6 +104,8 @@ METHOD_NAMES = {"training": "training from scratch",
                 "fine_tuning": "full fine-tuning", "lora": "LoRA fine-tuning",
                 "inference": "inference", "evaluation": "evaluation"}
 TEST_PART = 2 / 6
+#: What datasets hold and models read, and what one example of each is called.
+READS = {"text": "example", "images": "image", "sound": "clip"}
 #: LoRA's added weights, as a share of the model's. ESTIMATED.
 LORA_SHARE = 0.01
 #: Bytes for each trained parameter: its weight, gradient and optimiser state.
@@ -186,6 +188,8 @@ class Dataset:
     spread: float = 0.0
     #: The copies kept on this computer to train on, and which columns to read.
     own: dict | None = None
+    #: One of READS. For images and sound the model sets the length of an example.
+    kind: str = "text"
 
     def cut_length(self, limit: float) -> float:
         """The average length once examples over `limit` tokens are cut to it.
@@ -239,6 +243,8 @@ class Dataset:
 
     @property
     def description(self) -> str:
+        if self.kind != "text":
+            return f"{self.examples:,} {READS[self.kind]}s"
         return (f"{self.examples:,} examples, about {self.tokens_each:,.6g} "
                 "tokens each")
 
@@ -247,7 +253,8 @@ class Dataset:
             "id", "name", "examples", "tokens_each", "test_share", "note",
             "file", "link")}
         return {**kept, **({"spread": self.spread} if self.spread else {}),
-                **({"own": self.own} if self.own else {})}
+                **({"own": self.own} if self.own else {}),
+                **({"kind": self.kind} if self.kind != "text" else {})}
 
     def public(self) -> dict:
         return {**self.stored(), "source": self.source,
@@ -267,6 +274,10 @@ EXAMPLE_SETUPS = (
                passes=1, batch_size=16, source="example"),
     ModelSetup("example-70b-lora", "70B fine-tune", "llama31-70b", "lora",
                passes=1, batch_size=16, source="example"),
+    ModelSetup("example-vit", "Image model from scratch", "vit-s-16", "training",
+               passes=90, batch_size=64, source="example"),
+    ModelSetup("example-ast", "Sound fine-tune", "ast-base", "fine_tuning",
+               passes=5, batch_size=8, source="example"),
 )
 
 
@@ -374,6 +385,20 @@ EXAMPLE_DATASETS = (
     # Length: the page gives 18.5 trillion tokens.
     _known("fineweb", "FineWeb", 25_886_364_489, 715, "ODC-By 1.0",
            "HuggingFaceFW/fineweb", test_share=WEB_TEST),
+    # Images and sound, which can be planned with and not trained on from here. The
+    # numbers of training examples are from each page.
+    Dataset("example-food101", "Food-101 photos", 75_750, 1, 0.05, kind="images",
+            source="example", licence="Research use only",
+            page="https://huggingface.co/datasets/ethz/food101"),
+    Dataset("example-imagenet", "ImageNet-1k photos", 1_281_167, 1, 0.04, kind="images",
+            source="example", licence="Research and teaching only",
+            page="https://huggingface.co/datasets/ILSVRC/imagenet-1k"),
+    Dataset("example-audioset-small", "AudioSet, balanced set", 22_176, 1, 0.05,
+            "10-second clips.", kind="sound", source="example", licence="CC BY 4.0",
+            page="https://research.google.com/audioset/download.html"),
+    Dataset("example-audioset", "AudioSet, everything else", 2_042_985, 1, 0.01,
+            "10-second clips.", kind="sound", source="example", licence="CC BY 4.0",
+            page="https://research.google.com/audioset/download.html"),
 )
 #: Used by the example job until a device is chosen.
 EXAMPLE = SavedDevice("example", "Example GPU cluster", "h100-sxm", 64,
@@ -414,6 +439,9 @@ def parse_setup(raw: dict, setup_id: str) -> ModelSetup:
         raise DeviceError("choose the model from the list")
     if not isinstance(method, str) or method not in METHODS:
         raise DeviceError("choose the method from the list")
+    if method == "lora" and models.CATALOGUE[model].reads != "text":
+        raise DeviceError("LoRA is only for models that read text here, so choose "
+                          "another method")
     if not isinstance(precision, str) or precision not in models.BYTES_PER_PARAM:
         raise DeviceError("choose the precision from the list")
     used = raw.get("accelerators")
@@ -473,6 +501,12 @@ def parse_dataset(raw: dict, dataset_id: str) -> Dataset:
                               f"{label} must be from {low:.0%} to {high:.0%}")
         return value
 
+    kind = raw.get("kind", "text")
+    if not isinstance(kind, str) or kind not in READS:
+        raise DeviceError("choose what the dataset holds from the list")
+    if kind != "text":  # the model sets the length of an example
+        raw = {key: raw.get(key) for key in ("name", "examples", "test_share", "note")
+               if raw.get(key) is not None} | {"tokens_each": 1}
     return Dataset(
         dataset_id, _name(raw, "dataset"),
         _whole(raw, "examples", "the number of examples", 0, 10**12),
@@ -481,7 +515,7 @@ def parse_dataset(raw: dict, dataset_id: str) -> Dataset:
         _text(raw, "note", "the note"), _text(raw, "file", "the file name"),
         _link(raw.get("link")),
         spread=number("spread", "how uneven the lengths are", 0, 5, 0.0),
-        own=_own(raw.get("own")))
+        own=_own(raw.get("own")), kind=kind)
 
 
 def parse(raw: dict, device_id: str) -> SavedDevice:
@@ -717,6 +751,14 @@ def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset,
     their share of the CPU, are not counted. Finished runs on the same device
     correct the time and power, unless `learn` is False."""
     used = _used(device, setup)
+    model = models.CATALOGUE[setup.model]
+    if model.reads != data.kind:
+        raise DeviceError(f"{model.name} reads {model.reads}, but {data.name} "
+                          f"holds {data.kind}, so change one of them")
+    pieces = model.reads != "text"
+    if pieces:
+        data = replace(data, tokens_each=model.pieces, spread=0.0)
+        setup = replace(setup, sequence_length=model.pieces)
     data = replace(data, tokens_each=data.tokens_each
                    * models.TEXT_TOKENS.get(setup.model, 1.0))
     # Longer examples are cut to the sequence length.
@@ -734,8 +776,25 @@ def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset,
     # Measured on this maker's chips, or None.
     maker = makers.training_for(device.chip)
     testing_power = TESTING_POWER
-    chip, basis = known.for_training(device.chip) if setup.trains else (device.chip, None)
-    if setup.trains and maker:
+    rule = makers.of(device.chip).examples if pieces else None
+    chip, basis = (known.for_training(device.chip) if setup.trains or rule
+                   else (device.chip, None))
+    if pieces and not setup.trains:
+        test = tokens * TEST_PART
+        work = test
+    if rule:
+        shape = models.architecture_for(setup.model, model.params_b)
+        size = model.params_b * 1e9, shape.layers, shape.hidden
+        row = length, length, length ** 2, setup.batch_size
+        (each, power), (testing, running_power) = (
+            known.full_work(part, *size, *row) for part in (rule.training, rule.running))
+        train *= each
+        test *= testing / TEST_PART
+        work = train + test
+        testing_power = running_power / power
+        chip = replace(chip, tdp_watts=min(device.chip.tdp_watts, chip.tdp_watts * (
+            train * power + test * running_power) / work))
+    elif setup.trains and maker:
         params = models.CATALOGUE[setup.model].compute_params_b
         shape = models.architecture_for(setup.model, params)
         size = params * 1e9, shape.layers, shape.hidden
@@ -750,7 +809,7 @@ def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset,
         if setup.method == "lora":
             train *= each
         else:
-            full, full_power = known.full_work(maker, *size, length, *rows,
+            full, full_power = known.full_work(maker.full, *size, length, *rows,
                                                setup.batch_size)
             train *= full
             test *= maker.full_test_part
@@ -764,12 +823,12 @@ def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset,
             device.chip.tdp_watts, chip.tdp_watts * power))
     result = estimate_device(
         WorkloadSpec(model_key=setup.model,
-                     task="training" if setup.trains else "inference",
+                     task="training" if setup.trains or pieces else "inference",
                      precision=setup.precision, tokens=work,
                      accelerator_count=used, batch_size=setup.batch_size,
                      context_length=setup.sequence_length), chip)
     hours, power = result.runtime_hours, result.it_power_kw
-    runs = None if setup.trains else makers.of(device.chip).inference
+    runs = None if setup.trains or pieces else makers.of(device.chip).inference
     if runs:
         # Running a model is mostly reading memory, and testing one is arithmetic.
         writes = setup.method == "inference"
@@ -778,14 +837,17 @@ def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset,
             *data.rows(setup.sequence_length, setup.batch_size), writes)
         batches = max(1.0, data.examples / setup.batch_size) * setup.passes
         hours, power = seconds * batches / used / 3600, watts * used / 1000
-    learned = _learned(device, setup) if learn and setup.trains else None
+    # Runs of text say nothing about images or sound.
+    learned = _learned(device, setup) if learn and setup.trains and not pieces else None
     if learned:
         hours *= learned["time"]
         # Never more than the chips draw flat out.
         power = min(power * learned["power"],
                     max(power, device.chip.tdp_watts * used / 1000))
     miss, range_runs = 0.0, 0
-    if learn and setup.trains:
+    if learn and pieces:
+        miss = UNTESTED_MISS[basis]
+    elif learn and setup.trains:
         miss, range_runs = _miss(device, basis, learned["time"] if learned else 1.0)
     if setup.trains:
         loading = LOADING_SHARE
@@ -794,7 +856,16 @@ def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset,
             loading = min(loading, (maker.load_start + maker.load_per_gb * weights)
                           / (hours * 3600))
         stages = _stages(rounds, setup.passes, train, test, loading, testing_power)
-    if setup.trains:
+    if rule:
+        copies, values, spare = (rule.training_memory if setup.trains
+                                 else rule.running_memory)
+        wide = max(2, models.BYTES_PER_PARAM[setup.precision])
+        needed = used * (spare + wide / 1e9 * (
+            copies * model.params_b * 1e9 + values * shape.layers * shape.hidden
+            * setup.batch_size * length))
+    elif pieces and not setup.trains:
+        needed = model.weight_gb(setup.precision) * (1 + SPARE)
+    elif setup.trains:
         needed = _memory_gb(setup, length, data.longest(setup.sequence_length), maker)
     elif runs:
         # Each chip holds its own copy of the model and its own batch.
@@ -808,7 +879,9 @@ def estimate(device: SavedDevice, setup: ModelSetup, data: Dataset,
     held = round(data.examples * data.test_share)
     summary = (f"{tokens / 1e6:,.3g} million tokens" if tokens < 1e9 else
                f"{tokens / 1e9:,.3g} billion tokens")
-    summary += f": {data.examples:,} examples"
+    each_one = READS[data.kind]
+    summary = (f"{data.examples:,} {each_one}s" if pieces else
+               f"{summary}: {data.examples:,} examples")
     if setup.passes > 1:
         summary += f", {setup.passes:,} passes"
     if setup.trains and held:

@@ -60,9 +60,11 @@ def device_specs() -> dict:
     return specs
 
 
-def model_specs() -> dict:
+def model_specs(reads: tuple[str, ...] = ("text",)) -> dict:
     out = {}
     for k, m in model_catalog.CATALOGUE.items():
+        if m.reads not in reads:
+            continue
         arch = model_catalog.architecture_for(k, m.params_b)
         out[k] = {
             "name": m.name, "family": m.family, "params": m.params_b,
@@ -140,7 +142,8 @@ def _grouped(items: dict, field: str, groups) -> str:
 
 
 def model_options(models: dict) -> str:
-    return _grouped(models, "family", model_catalog.families())
+    return _grouped(models, "family",
+                    dict.fromkeys(m["family"] for m in models.values()))
 
 
 def device_options(devices: dict) -> str:

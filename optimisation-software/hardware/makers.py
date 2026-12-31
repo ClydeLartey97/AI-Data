@@ -22,6 +22,36 @@ from hardware import catalogue
 
 
 @dataclass(frozen=True)
+class Work:
+    """The time and power of going through a batch."""
+
+    #: The time against the rule for LoRA, the parameters each layer counts as, and
+    #: how much longer a token takes for each token in its row.
+    time: float
+    layer_params: float
+    length_work: float
+    #: Every batch ends with work on all the weights, such as updating them, which
+    #: takes as long as this many tokens. Small batches spend most of their time on it.
+    batch_tokens: float
+    #: Power against the scan's, for each of those two parts.
+    power: float
+    batch_power: float
+
+
+@dataclass(frozen=True)
+class Examples:
+    """Models that read images or sound, measured with random data. An example is
+    read as a fixed number of pieces, which stand where tokens do for text."""
+
+    training: Work
+    running: Work
+    #: Memory to train and to run: copies of the weights, how many times over a
+    #: layer's values are held for each piece, and GB that are always needed.
+    training_memory: tuple[float, float, float]
+    running_memory: tuple[float, float, float]
+
+
+@dataclass(frozen=True)
 class Training:
     """How real training differs from the published figures, measured by
     training models of several sizes on one of the maker's chips."""
@@ -57,18 +87,8 @@ class Training:
     #: it updates them, and what it holds while it works through a batch.
     update_copies: float
     step_copies: float
-    #: Full training, which changes every weight. Its time against the rule for
-    #: LoRA, the parameters each layer counts as, and how much longer a token takes
-    #: for each token in its row.
-    full_work: float
-    full_layer_params: float
-    full_length_work: float
-    #: Every batch ends by updating all the weights, which takes as long as this
-    #: many tokens. Small batches spend most of their time on it.
-    update_tokens: float
-    #: Power against the scan's, while working through a batch and while updating.
-    full_power: float
-    update_power: float
+    #: Full training, which changes every weight.
+    full: Work
     #: Testing a token against training one from scratch, and its power against
     #: training with LoRA.
     test_part: float
@@ -124,6 +144,7 @@ class Maker:
     name: str
     training: Training | None = None
     inference: Inference | None = None
+    examples: Examples | None = None
     #: Where the code is, as "module:name". None until it is written.
     trainer: str | None = None
     scan: str | None = None
@@ -151,9 +172,9 @@ MAKERS = {maker.name: maker for maker in (
                           # billion parameters on 31 Dec 2026. With each left out
                           # in turn, time was 4% out.
                           update_copies=4.85, step_copies=3.5,
-                          full_work=0.928, full_layer_params=2500,
-                          full_length_work=0.0005, update_tokens=355,
-                          full_power=1.45, update_power=0.37,
+                          full=Work(time=0.928, layer_params=2500,
+                                    length_work=0.0005, batch_tokens=355,
+                                    power=1.45, batch_power=0.37),
                           # From the testing in 90 of the runs.
                           test_part=0.2, test_power=1.19,
                           # From the testing in four real runs on 31 Dec 2026.
@@ -185,6 +206,18 @@ MAKERS = {maker.name: maker for maker in (
                             reading_power=(0.88, 0.41, 0.69),
                             spare_memory=0.12, history_memory=1.6,
                             word_memory=14, small_format=0.0625),
+        # From 59 sizes of transformer from 0.9 to 87 million parameters on one M5 on
+        # 31 Dec 2026, on 64 to 1,500 pieces of made-up data. With each width left out
+        # in turn, training was 5% out on average and 15% at worst, and running 7%
+        # and 18%. Power was 10% and 3% out, and memory 14% and 3%. Networks built
+        # from convolutions took three to five times as long, so they are not here.
+        examples=Examples(
+            training=Work(time=0.308, layer_params=20000, length_work=0.0007,
+                          batch_tokens=997, power=0.895, batch_power=2.16),
+            running=Work(time=0.127, layer_params=8000, length_work=0.0003,
+                         batch_tokens=494, power=1.54, batch_power=1.90),
+            training_memory=(3.67, 42.6, 0.31),
+            running_memory=(1.09, 11.5, 0.02)),
         trainer="training.mlx_trainer:Trainer", scan="hardware.quick_scan:scan",
         meter="hardware.mac_power:EnergyMeter",
         meter_reads="GPU of the whole Mac and CPU of the training program",
