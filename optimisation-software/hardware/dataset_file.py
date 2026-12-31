@@ -88,7 +88,9 @@ def words(value) -> str:
     if value is None or isinstance(value, (bytes, bytearray)):
         return ""
     if isinstance(value, str):
-        return value
+        # Text that was cut in the middle of an emoji holds half of one. Models and
+        # files refuse those, so it becomes a question mark.
+        return value.encode("utf-8", "replace").decode("utf-8")
     if isinstance(value, dict):
         return "\n".join(filter(None, map(words, value.values())))
     if isinstance(value, (list, tuple)):

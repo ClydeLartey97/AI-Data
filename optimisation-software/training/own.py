@@ -12,6 +12,7 @@ import time
 import uuid
 from pathlib import Path
 
+from hardware import dataset_file
 from training import files
 
 #: The trainer holds the text in memory, so a copy cannot be very large.
@@ -114,7 +115,8 @@ def examples(kept: dict) -> list[tuple[str, str]]:
         with _path(name).open(encoding="utf-8") as lines:
             for line in lines:
                 row = json.loads(line)
-                text = "\n\n".join(filter(None, map(row.get, kept["columns"])))
+                text = "\n\n".join(filter(None, (
+                    dataset_file.words(row.get(name)) for name in kept["columns"])))
                 if text.strip():
                     found.append(split(text))
     return found

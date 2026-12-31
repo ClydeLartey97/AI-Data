@@ -61,6 +61,17 @@ def test_every_format_gives_the_same_text(name, data):
         "Name a café in Zürich\n\nI do not know\nof any."]
 
 
+def test_half_an_emoji_becomes_a_question_mark():
+    cut = json.dumps({"q": "Nice \ud83d", "a": ["\ude00 and \U0001f600"]}).encode()
+    copy = keep(cut)
+    assert ["".join(row) for row in own.examples(dataset(copy)["own"])] == [
+        "Nice ?\n\n? and \U0001f600"]
+    # A copy made before this was put right.
+    own._path(copy).write_text(json.dumps({"q": "Nice \ud83d", "a": ""}) + "\n")
+    assert own.examples(dataset(copy)["own"])[0][0].strip() == "Nice"
+    assert "".join(own.examples(dataset(copy)["own"])[0]) == "Nice ?"
+
+
 def test_only_the_chosen_columns_are_read_from_every_file():
     kept = {"files": [keep(), keep(b"just a line of text\n", "b.txt")], "columns": ["a"]}
     assert ["".join(row) for row in own.examples(kept)] == [
