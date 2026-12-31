@@ -18,6 +18,7 @@ def _own_prices(tmp_path, monkeypatch):
     monkeypatch.setenv("GB_DAY_AHEAD_COPY", str(tmp_path / "day-ahead.json"))
     monkeypatch.setenv("GB_DEMAND_COPY", str(tmp_path / "demand.json"))
     monkeypatch.setenv("GB_WIND_COPY", str(tmp_path / "wind.json"))
+    monkeypatch.setenv("GB_BIG_WIND_COPY", str(tmp_path / "big-wind.json"))
     monkeypatch.setenv("FORECAST_RECORD", str(tmp_path / "forecasts.sqlite"))
 
 

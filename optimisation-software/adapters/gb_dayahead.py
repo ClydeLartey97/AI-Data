@@ -38,7 +38,7 @@ ATTRIBUTION = ("Contains N2EX day-ahead prices published by the National Energy 
 #: reached the copy is as good for the days it covers.
 DEFAULT_COPY = (Path(__file__).resolve().parents[1]
                 / "data" / "cache" / "gb-day-ahead.json")
-COPY_DAYS = 70
+COPY_DAYS = 130
 #: Days asked for at once. The portal is slow with more.
 CHUNK_DAYS = 14
 RETRY_AFTER = 1.5

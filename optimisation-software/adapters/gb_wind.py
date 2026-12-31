@@ -3,8 +3,8 @@ Energy System Operator (NESO).
 
 NESO forecasts the output of the small wind farms on local networks for up to
 14 days, every hour, and keeps every forecast since 2019. The large farms have
-their own forecast, but its past issues are not kept, so nothing could be
-learned from them. The small farms are spread over the country, so the share of
+their own forecast, which reaches two days and is in `adapters.gb_big_wind`. The
+small farms are spread over the country, so the share of
 their capacity in use says how windy it is for all of them.
 
 Same data portal and licence as the day-ahead prices, keyless.

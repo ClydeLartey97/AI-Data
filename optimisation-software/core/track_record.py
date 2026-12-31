@@ -54,7 +54,7 @@ def keep(kept: sqlite3.Connection, month: Outlook, made: datetime) -> bool:
         part = slice(begins + day.ahead * pf.SLOTS, begins + (day.ahead + 1) * pf.SLOTS)
         if part.stop <= len(month):
             rows.append((first.isoformat(), day.day.isoformat(),
-                         pf.KINDS[day.uses_demand + day.uses_wind],
+                         pf.KINDS[day.forecasts],
                          *(json.dumps(np.round(values[part], 2).tolist())
                            for values in (month.price, month.low, month.high)),
                          made.isoformat()))

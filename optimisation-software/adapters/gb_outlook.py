@@ -31,7 +31,7 @@ FIRST_AHEAD, LAST_AHEAD = 2, 14
 FEWEST_POINTS = 6
 #: Rows for one day made: 13 days ahead, 11 points, up to a few issues.
 ROWS_A_DAY = 700
-COPY = ForecastCopy("gb-demand.json", "GB_DEMAND_COPY")
+COPY = ForecastCopy("gb-demand.json", "GB_DEMAND_COPY", days=130)
 
 
 class OutlookError(RuntimeError):

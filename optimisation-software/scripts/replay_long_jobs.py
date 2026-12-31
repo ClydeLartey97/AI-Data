@@ -1,6 +1,7 @@
 """What long jobs would have cost, planned with the forecast and replanned daily.
 
     python scripts/replay_long_jobs.py
+    python scripts/replay_long_jobs.py --without-big-wind    # to see what it adds
 
 Jobs start at midnight on past days. Each day the published prices for that day
 are used, later days are estimated from what was known then, and the rest of the
@@ -36,10 +37,10 @@ RELEARN_DAYS = 90
 
 def estimate(history: np.ndarray, first: date, days: int, inputs, model
              ) -> tuple[np.ndarray, float]:
-    (recent, coming), (windy, wind) = inputs
+    (recent, coming), (windy, wind), near = inputs
     made = pf.forecast(history, first, days, recent, coming, model,
                        recent_wind=None if model.wind_weights is None else windy,
-                       coming_wind=wind)
+                       coming_wind=wind, near=near)
     return made.price, pf.usual_pattern(history, first, 1)[1]
 
 
@@ -91,6 +92,10 @@ def main() -> None:
     first, prices = train.load_prices()
     demand = train.load_demand(first, len(prices))
     wind = train.load_wind(first, len(prices))
+    big_wind = train.load_big_wind(first, len(prices))
+    near = {day: train.near_for(day, first, prices, demand, big_wind)
+            if "--without-big-wind" not in sys.argv else None
+            for day in range((train.FIRST_SCORED - first).days, len(prices))}
     _, samples, windy = train.examples(first, prices, demand, wind)
     start = (train.FIRST_SCORED - first).days
     kept = pf.load_model()
@@ -105,7 +110,7 @@ def main() -> None:
                 tasks.append((prices[day - pf.HISTORY_DAYS:day + days],
                               first + timedelta(days=day),
                               [(train.inputs_for(day + i + 1, first, demand),
-                                train.wind_for(day + i + 1, wind))
+                                train.wind_for(day + i + 1, wind), near[day + i + 1])
                                for i in range(days - 1)], work, models[known]))
             rows = list(pool.map(replay, tasks, chunksize=4))
             now = np.array([row["at once"] for row in rows])

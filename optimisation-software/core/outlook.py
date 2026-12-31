@@ -106,7 +106,8 @@ def build(prices: dict[datetime, float], now: datetime, days: int = 30,
           coming_demand: np.ndarray | None = None,
           model: pf.Model | None = None, *,
           recent_wind: np.ndarray | None = None,
-          coming_wind: np.ndarray | None = None) -> Outlook:
+          coming_wind: np.ndarray | None = None,
+          near: np.ndarray | None = None) -> Outlook:
     """Prices from the half-hour `now` is in, for `days` days."""
     now = now.astimezone(timezone.utc)
     start = now.replace(minute=30 if now.minute >= 30 else 0, second=0, microsecond=0)
@@ -127,7 +128,7 @@ def build(prices: dict[datetime, float], now: datetime, days: int = 30,
         raise ValueError("the days asked for are already published")
     made = pf.forecast(history, first, -(-needed // pf.SLOTS), recent_demand,
                        coming_demand, model, recent_wind=recent_wind,
-                       coming_wind=coming_wind)
+                       coming_wind=coming_wind, near=near)
 
     def join(rows: np.ndarray) -> np.ndarray:
         return np.concatenate([published, rows.ravel()[:needed]])

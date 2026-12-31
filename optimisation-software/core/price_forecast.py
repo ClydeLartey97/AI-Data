@@ -2,7 +2,7 @@
 
 Published prices stop at the end of today or tomorrow. After that this gives a
 price for every half-hour, a range it is likely to fall in, and what it is based
-on. Four things go into it:
+on. Five things go into it:
 
 * The usual pattern. How far each half-hour has been above or below the week's
   average over the last 28 days, weekdays and weekends apart, around a price
@@ -13,6 +13,10 @@ on. Four things go into it:
   published at the time, not from what demand turned out to be.
 * The wind forecast. NESO publishes one for the next 13 days. Windy days are
   cheaper, and how much cheaper is learned the same way.
+* A second estimate for the first day only. It is learned again each time from the
+  last 112 days, which lets it follow the market as it is now, and it uses the
+  forecast for the large wind farms, which reaches only that day. The price is the
+  average of the two.
 * Past misses. The range at each distance ahead is how far off this same method
   was on past days it had not seen.
 
@@ -43,6 +47,11 @@ LEVEL_KEPT = 0.95
 DEMAND_DAYS = 13
 #: Wind forecasts are used for this many days. Past a week they did not help.
 WIND_DAYS = 7
+#: Days the second estimate for the first day is learned from, the share of them
+#: that must have every forecast, and how strongly its weights are held near 0.
+NEAR_DAYS = 112
+NEAR_KNOWN = 0.7
+NEAR_HOLD = 10.0
 #: Past days with a forecast that are needed, out of the last 28.
 FEWEST_DEMAND_DAYS = 24
 #: Hours of the day that are fitted together.
@@ -135,13 +144,59 @@ def moved(made: np.ndarray, spread: float, inputs: np.ndarray,
     return moved
 
 
+def near_estimate(prices: np.ndarray, first: date, demand: np.ndarray,
+                  big_wind: np.ndarray) -> np.ndarray | None:
+    """A second estimate for `first`, learned from the NEAR_DAYS days before it.
+    `prices` ends the day before `first` and starts a week before those days.
+    `demand` and `big_wind`, in GW, are the forecasts made two days before each of
+    those days and, last, before `first`. None if too many are missing."""
+    count = NEAR_DAYS + 1
+    if (prices.shape != (NEAR_DAYS + 7, SLOTS) or demand.shape != (count, SLOTS)
+            or big_wind.shape != (count, SLOTS)):
+        raise ValueError(f"the second estimate needs {NEAR_DAYS} days and a week")
+    before = prices[6:6 + count]
+    week = np.array([prices[i:i + 7].mean(0) for i in range(count)])
+    like = prices[:count]  # the same day a week earlier
+    rows = [demand, demand ** 2, big_wind, big_wind ** 2, demand * big_wind]
+    for past in (before, week, like):
+        level = past.mean(1, keepdims=True)
+        rows.append(past - level)
+        if past is not like:
+            rows.append(np.repeat(level, SLOTS, axis=1))
+    rows.append(np.repeat([[float(weekend(first - timedelta(days=NEAR_DAYS - i)))]
+                           for i in range(count)], SLOTS, axis=1))
+    inputs = np.stack(rows, -1)
+    whole = np.isfinite(inputs).all(axis=(1, 2))
+    learn = np.flatnonzero(whole[:-1])
+    if not whole[-1] or len(learn) < NEAR_KNOWN * NEAR_DAYS:
+        return None
+    # A day half as long ago counts for twice as much.
+    counts = 0.5 ** ((learn[-1] - learn) / (NEAR_DAYS / 2))
+    share = counts / counts.sum()
+    made = np.empty(SLOTS)
+    for block in range(BLOCKS[-1] + 1):
+        hours = BLOCKS == block
+        x, y = inputs[learn][:, hours], prices[7:][learn][:, hours]
+        middle, size = x.mean((0, 1)), x.std((0, 1)) + 1e-6
+        x = (x - middle) / size
+        usual, normal = np.tensordot(share, y, 1), np.tensordot(share, x, 1)
+        x, y = x - normal, y - usual
+        most = 5 * max(LEAST_SPREAD, float(np.abs(y).mean()))
+        y = np.clip(y, -most, most).ravel()
+        x = x.reshape(-1, x.shape[-1])
+        weighed = x * np.repeat(counts, hours.sum())[:, None]
+        weights = np.linalg.solve(weighed.T @ x + NEAR_HOLD * np.eye(x.shape[1]),
+                                  weighed.T @ y)
+        made[hours] = usual + ((inputs[-1, hours] - middle) / size - normal) @ weights
+    return made
+
+
 @dataclass(frozen=True)
 class Model:
     #: For the demand forecast alone, and for demand and wind together.
     weights: np.ndarray
     wind_weights: np.ndarray
-    #: [pattern, with demand, or with wind too; score group, block, quantile],
-    #: in spreads.
+    #: [what it is based on, as in KINDS; score group, block, quantile], in spreads.
     ranges: np.ndarray
     #: One row for each score group; see `scripts/train_price_forecast.py`.
     scores: tuple[dict, ...]
@@ -157,7 +212,7 @@ def load_model(path: Path = MODEL_PATH) -> Model:
 
 
 #: The names of the scores, by what a day's price is based on.
-KINDS = ("pattern", "with_demand", "with_wind")
+KINDS = ("pattern", "with_demand", "with_wind", "with_big_wind")
 
 
 def score_group(ahead: int) -> int:
@@ -174,6 +229,13 @@ class DayBasis:
     uses_demand: bool
     score: dict
     uses_wind: bool = False
+    #: Averaged with the second estimate, which knows about the large wind farms.
+    uses_big_wind: bool = False
+
+    @property
+    def forecasts(self) -> int:
+        """How many forecasts it uses, which is its place in KINDS."""
+        return self.uses_demand + self.uses_wind + self.uses_big_wind
 
     @property
     def confidence(self) -> str:
@@ -181,6 +243,10 @@ class DayBasis:
 
     @property
     def basis(self) -> str:
+        if self.uses_big_wind:
+            return ("The usual pattern of the last 28 days, moved by the national "
+                    "demand and wind forecasts for that day, averaged with an "
+                    f"estimate learned from the last {NEAR_DAYS} days")
         if self.uses_wind:
             return ("The usual pattern of the last 28 days, moved by the national "
                     "demand and wind forecasts for that day")
@@ -217,8 +283,10 @@ def forecast(history: np.ndarray, first: date, days: int,
              coming_demand: np.ndarray | None = None,
              model: Model | None = None, *,
              recent_wind: np.ndarray | None = None,
-             coming_wind: np.ndarray | None = None) -> Forecast:
-    """Prices for `days` days from `first`, from what is known the day before."""
+             coming_wind: np.ndarray | None = None,
+             near: np.ndarray | None = None) -> Forecast:
+    """Prices for `days` days from `first`, from what is known the day before.
+    `near` is what `near_estimate` gave for the first day."""
     if history.ndim != 2 or history.shape[1] != SLOTS or len(history) < HISTORY_DAYS:
         raise ValueError(f"needs {HISTORY_DAYS} whole days of prices")
     if not np.isfinite(history[-HISTORY_DAYS:]).all():
@@ -247,12 +315,15 @@ def forecast(history: np.ndarray, first: date, days: int,
         else:
             price[:windy] = moved(usual, spread, terms(demand[:windy], wind),
                                   model.wind_weights)[:windy]
+            if near is not None:
+                price[0] = (price[0] + near) / 2
     bands = np.empty((len(QUANTILES), days, SLOTS))
     basis = []
     for ahead in range(days):
         group = score_group(ahead)
-        used = (ahead < covered) + (ahead < windy)
+        used = ((ahead < covered) + (ahead < windy)
+                + (ahead == 0 and windy > 0 and near is not None))
         bands[:, ahead] = price[ahead] + spread * model.ranges[used, group][BLOCKS].T
         basis.append(DayBasis(first + timedelta(days=ahead), ahead, used > 0,
-                              model.scores[group][KINDS[used]], used > 1))
+                              model.scores[group][KINDS[used]], used > 1, used > 2))
     return Forecast(first, price, bands[0], bands[1], tuple(basis))

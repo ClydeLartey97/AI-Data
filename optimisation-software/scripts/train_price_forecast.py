@@ -5,8 +5,8 @@
 
 The prices are the N2EX day-ahead auction results the app plans with, which NESO
 holds from September 2021. The demand forecasts NESO published start a year
-earlier, and its wind forecasts are used from January 2022. All are fetched once
-and kept in `data/cache/forecast_history.sqlite`.
+earlier, and its wind forecasts are used from January 2022. The forecasts for the
+large wind farms come from Elexon, from May 2022. All are fetched once and kept in `data/cache/forecast_history.sqlite`.
 
 Every past day is forecast with only what was known two days before it. The
 weights used on a day come from earlier days only, and are learned again every 60
@@ -26,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import numpy as np  # noqa: E402
 
-from adapters import gb_dayahead, gb_outlook, gb_wind  # noqa: E402
+from adapters import gb_big_wind, gb_dayahead, gb_outlook, gb_wind  # noqa: E402
 from core import price_forecast as pf  # noqa: E402
 from core.track_record import cheapest_quarter  # noqa: E402
 from core import store  # noqa: E402
@@ -35,6 +35,7 @@ HISTORY_DB = store.DB_PATH.with_name("forecast_history.sqlite")
 FIRST_PRICE = date(2021, 9, 20)
 FIRST_DEMAND = date(2020, 9, 22)
 FIRST_WIND = date(2022, 1, 1)
+FIRST_BIG_WIND = date(2022, 5, 1)
 #: Days whose wind forecasts are asked for at once, and seconds between requests.
 WIND_STEP, WIND_PAUSE = 26, 20
 #: Days of examples the weights are learned from, and how often.
@@ -146,6 +147,45 @@ def load_wind(first: date, days: int, path: Path = HISTORY_DB) -> np.ndarray:
     return found
 
 
+def load_big_wind(first: date, days: int, path: Path = HISTORY_DB) -> np.ndarray:
+    """[day made, half-hour]: what each day said the large wind farms would make
+    two days later, in GW. NaN where there is none."""
+    kept = sqlite3.connect(path)
+    kept.execute("CREATE TABLE IF NOT EXISTS big_wind (made TEXT PRIMARY KEY, gw TEXT)")
+    have = {row[0] for row in kept.execute("SELECT made FROM big_wind")}
+    last = first + timedelta(days=days - 1)
+    wanted = [FIRST_BIG_WIND + timedelta(days=i)
+              for i in range((last - FIRST_BIG_WIND).days + 1)]
+    wanted = [day for day in wanted if day.isoformat() not in have]
+    for start in range(0, len(wanted), 180):
+        ask = wanted[start:start + 180]
+        found = gb_big_wind.fetch_past(ask)
+        kept.executemany("INSERT INTO big_wind VALUES (?, ?)", [
+            (made.isoformat(), json.dumps([round(float(value), 3)
+                                           for about in found.get(made, {}).values()
+                                           for value in about]))
+            for made in ask if made in found or (last - made).days > 14])
+        kept.commit()
+        print(f"  large wind farm forecasts up to {ask[-1]}", flush=True)
+    rows = np.full((days, pf.SLOTS), np.nan)
+    for made, text in kept.execute("SELECT made, gw FROM big_wind WHERE gw != '[]'"):
+        index = (date.fromisoformat(made) - first).days
+        if 0 <= index < days:
+            rows[index] = json.loads(text)
+    kept.close()
+    return rows
+
+
+def near_for(day: int, first: date, prices: np.ndarray, demand: np.ndarray,
+             big_wind: np.ndarray) -> np.ndarray | None:
+    """The second estimate for this day, from what was known two days before."""
+    since = day - pf.NEAR_DAYS
+    if since < 7:
+        return None
+    return pf.near_estimate(prices[since - 7:day], first + timedelta(days=day),
+                            demand[since - 2:day - 1, 2], big_wind[since - 2:day - 1])
+
+
 def wind_for(day: int, wind: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """The wind figures used to forecast from this day: the next-day forecast for
     each of the 28 days before, and what was known two days before it."""
@@ -240,13 +280,14 @@ def main() -> None:
     first, prices = load_prices()
     demand = load_demand(first, len(prices))
     wind = load_wind(first, len(prices))
+    big_wind = load_big_wind(first, len(prices))
     plain, samples, windy = examples(first, prices, demand, wind)
     ahead = pf.SCORE_GROUPS[-1][1]
     scored = [day for day in samples if day >= (FIRST_SCORED - first).days
               and day + ahead <= len(prices)]
     misses, raw, shares, used_on = ({kind: [] for kind in pf.KINDS} for _ in range(4))
-    # The same days without the wind forecast, to say what it adds.
-    beside = []
+    # The same days without the newest input, to say what it adds.
+    beside = {"with_wind": [], "with_big_wind": []}
     weights = wind_weights = None
     learned = -10**9
     for day in scored:
@@ -259,6 +300,9 @@ def main() -> None:
         if wind_weights is not None and day in windy:
             guesses["with_wind"] = pf.moved(made, spread, windy[day][0],
                                             wind_weights)[:pf.WIND_DAYS]
+            near = near_for(day, first, prices, demand, big_wind)
+            if near is not None:
+                guesses["with_big_wind"] = ((guesses["with_wind"][0] + near) / 2)[None]
         for kind, guess in guesses.items():
             real = prices[day:day + len(guess)]
             misses[kind].append((real - guess) / spread)
@@ -266,16 +310,19 @@ def main() -> None:
             shares[kind].append([cheapest_quarter(guess[a:b], real[a:b])
                                  for a, b in pf.SCORE_GROUPS if a < len(guess)])
             used_on[kind].append(day)
-        if "with_wind" in guesses:
-            guess, real = guesses["with_demand"][:pf.WIND_DAYS], prices[day:][:pf.WIND_DAYS]
-            beside.append((np.abs(real - guess).mean(1),
-                           [cheapest_quarter(guess[a:b], real[a:b])
-                            for a, b in pf.SCORE_GROUPS if a < pf.WIND_DAYS]))
+        for kind, less in (("with_wind", "with_demand"), ("with_big_wind", "with_wind")):
+            if kind in guesses:
+                reach = len(guesses[kind])
+                guess, real = guesses[less][:reach], prices[day:day + reach]
+                beside[kind].append((np.abs(real - guess).mean(1),
+                                     [cheapest_quarter(guess[a:b], real[a:b])
+                                      for a, b in pf.SCORE_GROUPS if a < reach]))
     print(f"{len(scored)} past days scored, {first + timedelta(days=scored[0])} to "
           f"{first + timedelta(days=scored[-1])}")
     days = used_on["with_wind"]
     print(f"{len(days)} of them with wind, {first + timedelta(days=days[0])} to "
-          f"{first + timedelta(days=days[-1])}")
+          f"{first + timedelta(days=days[-1])}, and {len(used_on['with_big_wind'])} "
+          "with the large wind farms")
 
     kept, scores = [], [dict(days_ahead=[a + 1, b]) for a, b in pf.SCORE_GROUPS]
     for kind in pf.KINDS:
@@ -306,13 +353,14 @@ def main() -> None:
                 "inside_range": round(float(inside), 3),
                 "confidence": confidence(found),
             }
-            print(f"  days {a + 1:2} to {min(b, reach):2} {kind:12} misses by £{miss:5.1f}, "
+            print(f"  days {a + 1:2} to {min(b, reach):2} {kind:13} misses by £{miss:5.1f}, "
                   f"finds {found:.0%} of the possible saving, {inside:.0%} of prices "
                   "inside the 80% range")
-            if kind == "with_wind":
-                every, picked, best = np.array([row[1][group] for row in beside]).mean(0)
-                miss = np.array([row[0] for row in beside])[:, a:min(b, reach)].mean()
-                scores[group][kind]["same_days_without_wind"] = {
+            if kind in beside:
+                rest = beside[kind]
+                every, picked, best = np.array([row[1][group] for row in rest]).mean(0)
+                miss = np.array([row[0] for row in rest])[:, a:min(b, reach)].mean()
+                scores[group][kind]["same_days_without_it"] = {
                     "average_miss": round(float(miss), 1),
                     "share_of_possible": round(float((every - picked)
                                                      / (every - best)), 3)}

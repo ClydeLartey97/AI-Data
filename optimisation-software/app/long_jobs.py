@@ -149,7 +149,7 @@ def _basis(job: rules.LongJob, month) -> list[dict]:
         day = (month.basis(slot + offset)
                if job.estimated[slot] and 0 <= slot + offset < len(month) else None)
         key = ((-1, 0) if day is None else  # the best based come first
-               (pf.score_group(day.ahead), -day.uses_demand - day.uses_wind))
+               (pf.score_group(day.ahead), -day.forecasts))
         row = groups.setdefault(key, {"hours": 0.0, "confidence": "published"}
                                 if day is None else {
             "hours": 0.0, "confidence": day.confidence, "basis": day.basis,

@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from adapters import gb_outlook, gb_wind
+from adapters import gb_big_wind, gb_outlook, gb_wind
 from app import gb_month
 from core import outlook
 from core import price_forecast as pf
@@ -105,6 +105,49 @@ def test_wind_is_not_used_without_demand_or_with_too_little_history():
     assert [(day.uses_demand, day.uses_wind) for day in made.days] == [(True, False)] * 5
 
 
+def _near(days: int = pf.NEAR_DAYS + 1) -> tuple[np.ndarray, ...]:
+    """Prices that fall by £3 for each GW the large wind farms make."""
+    draw = np.random.default_rng(3)
+    wind = np.repeat(draw.uniform(2, 20, (days, 1)), pf.SLOTS, axis=1)
+    demand = 28 + draw.normal(0, 1, (days, pf.SLOTS))
+    prices = np.concatenate([np.full((7, pf.SLOTS), 80.0), 120 - 3 * wind[:-1]])
+    return prices + draw.normal(0, 1, prices.shape), demand, wind
+
+
+def test_the_second_estimate_learns_what_wind_does_to_the_price():
+    prices, demand, wind = _near()
+    for gigawatts in (4.0, 11.0, 18.0):
+        wind[-1] = gigawatts
+        made = pf.near_estimate(prices, FIRST, demand, wind)
+        assert made == pytest.approx(np.full(pf.SLOTS, 120 - 3 * gigawatts), abs=4)
+
+
+def test_the_second_estimate_needs_most_days_and_the_day_itself():
+    prices, demand, wind = _near()
+    some = wind.copy()
+    some[:20] = np.nan
+    assert np.isfinite(pf.near_estimate(prices, FIRST, demand, some)).all()
+    some[:50] = np.nan
+    assert pf.near_estimate(prices, FIRST, demand, some) is None
+    wind[-1, 5] = np.nan
+    assert pf.near_estimate(prices, FIRST, demand, wind) is None
+    with pytest.raises(ValueError, match="112 days and a week"):
+        pf.near_estimate(prices[1:], FIRST, demand, wind)
+
+
+def test_only_the_first_day_is_averaged_with_the_second_estimate():
+    near = np.full(pf.SLOTS, 200.0)
+    alone = pf.forecast(_history(), FIRST, 5, *_demand(), **_wind())
+    both = pf.forecast(_history(), FIRST, 5, *_demand(), **_wind(), near=near)
+    assert both.price[0] == pytest.approx((alone.price[0] + near) / 2)
+    assert np.array_equal(both.price[1:], alone.price[1:])
+    assert [day.forecasts for day in both.days] == [3, 2, 2, 2, 2]
+    assert "112 days" in both.days[0].basis and "112" not in both.days[1].basis
+    assert both.days[0].score["average_miss"] < alone.days[0].score["average_miss"]
+    # Without the wind forecast its range has not been measured.
+    assert not pf.forecast(_history(), FIRST, 5, *_demand(), near=near).days[0].uses_big_wind
+
+
 def test_too_little_recent_demand_is_not_used():
     recent, coming = _demand()
     recent[:8] = np.nan
@@ -116,7 +159,8 @@ def test_the_range_holds_the_price_and_the_figures_are_kept_with_it():
     assert (made.low < made.high).all()
     assert ((made.low <= made.price) & (made.price <= made.high)).mean() > 0.95
     for group in pf.load_model().scores:
-        assert set(pf.KINDS) - set(group) <= {"with_wind"}  # it stops at 7 days
+        # Wind stops at 7 days, and the large wind farms after the first.
+        assert set(pf.KINDS) - set(group) <= {"with_wind", "with_big_wind"}
         for name in set(pf.KINDS) & set(group):
             assert 0.7 < group[name]["inside_range"] < 0.9
             assert group[name]["confidence"] in {"good", "fair", "low"}
@@ -298,14 +342,84 @@ def test_wind_already_held_is_kept_when_the_portal_is_down(monkeypatch):
         gb_wind.known_next_day(days[1:])
 
 
+def _farms(day: date, hours: int, megawatts: float = 9000) -> list[dict]:
+    return [{"startTime": f"{day}T{hour:02}:00:00Z", "generation": megawatts + hour}
+            for hour in range(hours)]
+
+
+def test_large_wind_farm_forecasts_are_filled_to_the_end_of_the_day():
+    day = date(2026, 11, 3)
+    rows = (_farms(day, 21) + _farms(day + timedelta(days=1), 12)
+            + [{"startTime": "bad"}, {}])
+    found = gb_big_wind.parse_records(rows)
+    assert list(found) == [day] and len(found[day]) == 48
+    assert found[day][[0, 1, 2, 41, 47]] == pytest.approx([9, 9, 9.001, 9.020, 9.020])
+
+
+def test_large_wind_farm_forecasts_already_held_are_not_asked_for_again(monkeypatch):
+    days, asked = [date(2026, 11, day) for day in range(1, 11)], []
+
+    class Client:
+        def __init__(self, **_):
+            pass
+
+        def get(self, path, params):
+            asked.append(params["publishTime"])
+            made = date.fromisoformat(params["publishTime"][:10])
+            if made == days[3]:
+                return {"data": []}
+            if made > days[-1]:
+                raise gb_big_wind.ElexonApiError("down")
+            return {"data": _farms(made + timedelta(days=2), 21)}
+    monkeypatch.setattr(gb_big_wind, "ElexonClient", Client)
+    found = gb_big_wind.known_two_ahead(days)
+    assert set(found) == {*days} - {days[3]}
+    assert sorted(asked)[0] == "2026-11-01T09:00Z" and len(asked) == 10
+    gb_big_wind.known_two_ahead(days)
+    assert asked[10:] == ["2026-11-04T09:00Z"]
+    with pytest.raises(gb_big_wind.BigWindError):
+        gb_big_wind.known_two_ahead([days[-1] + timedelta(days=1)])
+
+
+def test_the_app_gathers_what_the_second_estimate_needs(monkeypatch):
+    prices, demand, wind = _near()
+    wind[-1] = 18.0
+    days = [FIRST - timedelta(days=i) for i in range(pf.NEAR_DAYS, 0, -1)]
+    two = timedelta(days=2)
+    hourly = {datetime(day.year, day.month, day.day, hour, tzinfo=UTC): float(row[2 * hour])
+              for day, row in zip([FIRST - timedelta(days=i)
+                                   for i in range(pf.NEAR_DAYS + 7, 0, -1)], prices)
+              for hour in range(24)}
+    del hourly[max(hourly)]  # the newest day comes without its last hour
+    monkeypatch.setattr(gb_month, "published_day_ahead", lambda start, end: {
+        at: price for at, price in hourly.items() if start <= at.date() <= end})
+    monkeypatch.setattr(gb_month, "known_demand", lambda made, ahead: {
+        day - two: {day: row} for day, row in zip(days, demand)})
+    monkeypatch.setattr(gb_month, "known_two_ahead", lambda made: {
+        day - two: {day: row} for day, row in zip(days, wind)})
+    monkeypatch.setattr(gb_month, "fetch_at", lambda now: {FIRST: wind[-1]})
+    now = datetime(2026, 11, 1, 9, tzinfo=UTC)
+    made = gb_month.near_for(FIRST, now, demand[-1:])
+    assert made == pytest.approx(np.full(pf.SLOTS, 66.0), abs=4)
+    monkeypatch.setattr(gb_month, "fetch_at", lambda now: {})
+    assert gb_month.near_for(FIRST, now, demand[-1:]) is None
+
+
 def test_the_month_is_still_made_without_the_wind_forecast(monkeypatch):
     now = datetime(2026, 11, 1, 9, tzinfo=UTC)
     monkeypatch.setattr(gb_month, "published_day_ahead",
                         lambda *_: _published(FIRST - timedelta(days=1)))
     monkeypatch.setattr(gb_month, "demand_for", lambda first: _demand())
     monkeypatch.setattr(gb_month, "wind_for", lambda first: tuple(_wind(0.7).values()))
+    monkeypatch.setattr(gb_month, "near_for", lambda *_: np.full(pf.SLOTS, 80.0))
     month, _, note = gb_month.load(now)
-    assert note == "" and month.days[0].uses_wind
+    assert note == "" and [day.forecasts for day in month.days[:2]] == [3, 2]
+
+    def farms_down(*_):
+        raise gb_big_wind.BigWindError("down")
+    monkeypatch.setattr(gb_month, "near_for", farms_down)
+    month, _, note = gb_month.load(now)
+    assert "large wind farms" in note and month.days[0].forecasts == 2
 
     def down(first):
         raise gb_wind.WindError("portal down")
